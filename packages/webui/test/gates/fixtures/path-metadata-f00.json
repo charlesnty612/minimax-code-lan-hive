@@ -581,6 +581,15 @@
       "home": "target"
     },
     {
+      "path": "client/features/channel/ui/channel.css",
+      "layers": [
+        "bindings"
+      ],
+      "role": "feature-ui",
+      "business": "channel",
+      "home": "target"
+    },
+    {
       "path": "client/features/composer/application/command-workflows.ts",
       "layers": [
         "application"
