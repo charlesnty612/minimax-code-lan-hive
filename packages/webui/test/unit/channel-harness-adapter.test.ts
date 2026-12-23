@@ -233,6 +233,29 @@ describe("the 接入 IM adapter", () => {
     expect(result).toEqual({ success: true });
   });
 
+  it("carries the prepared connection target the runtime named", async () => {
+    const port = adapterWith(
+      bridgeStub({
+        prepareConnection: async () => ({
+          ok: true,
+          connection: {
+            connectionId: "connection_reused",
+            channel: "wechat",
+            agentName: "mavis",
+            projectKey: null,
+            state: "configured",
+            createdAt: 1,
+            updatedAt: 2,
+          },
+        }),
+      }),
+    );
+
+    const result = await port.prepareChannelConnection({ platform: "wechat" });
+
+    expect(result).toEqual({ success: true, connectionId: "connection_reused" });
+  });
+
   it("reports a refused bot creation as the runtime's own code", async () => {
     const port = adapterWith(
       bridgeStub({

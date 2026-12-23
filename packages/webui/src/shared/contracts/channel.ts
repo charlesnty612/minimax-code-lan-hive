@@ -66,6 +66,13 @@ export interface WebuiChannelConnectionList {
 export interface WebuiChannelOperationResult {
   readonly success: boolean;
   readonly error?: string;
+  /**
+   * The prepared bot this operation targets, when the runtime names one.
+   *
+   * `prepareChannelConnection` answers it so a create flow can select the exact
+   * connection the host reused or created; the other mutations omit it.
+   */
+  readonly connectionId?: string;
 }
 
 export interface WebuiChannelConnectRequest {

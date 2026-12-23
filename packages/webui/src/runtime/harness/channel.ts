@@ -216,7 +216,7 @@ function membersFromRuntimeBridge(bridge: WebuiRuntimeChannelBridge): WebuiChann
         platform: request.platform,
         ...(request.agent === undefined ? {} : { agent: request.agent }),
       });
-      return toOperationResult(outcome);
+      return toPrepareResult(outcome);
     },
     connectChannel: async (request) =>
       toOperationResult(
@@ -428,6 +428,20 @@ function toOperationResult(outcome: {
   return {
     success: outcome.ok === true,
     ...(detail === undefined ? {} : { error: detail }),
+  };
+}
+
+function toPrepareResult(outcome: {
+  readonly ok: boolean;
+  readonly connection?: WebuiRuntimeConnection;
+  readonly error?: string;
+  readonly code?: string;
+}): WebuiChannelOperationResult {
+  const result = toOperationResult(outcome);
+  if (outcome.connection === undefined) return result;
+  return {
+    ...result,
+    connectionId: requiredText(outcome.connection.connectionId, "connectionId"),
   };
 }
 

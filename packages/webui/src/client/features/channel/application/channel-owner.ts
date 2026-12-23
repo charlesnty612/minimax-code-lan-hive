@@ -446,10 +446,21 @@ export function createWebuiChannelOwner(
       if (snapshot.status === "error") {
         return { ok: false, message: snapshot.error ?? WEBUI_CHANNEL_READ_FAILED };
       }
-      const created =
-        snapshot.connections.find(
+      const targetId = answer.connectionId;
+      let created: WebuiChannelConnection | undefined;
+      if (targetId !== undefined) {
+        const target = snapshot.connections.find(
+          (entry) => entry.connectionId === targetId,
+        );
+        if (target !== undefined && target.channel === platform) created = target;
+      } else {
+        // An older host does not name the connection it prepared. Only one new
+        // bot for this platform is unambiguous; an old row is never a guess.
+        const added = snapshot.connections.filter(
           (entry) => !known.has(entry.connectionId) && entry.channel === platform,
         );
+        if (added.length === 1) created = added[0];
+      }
       if (!created) {
         publish({ ...snapshot, actionError: WEBUI_CHANNEL_CREATED_NOT_LISTED });
         return { ok: false, message: WEBUI_CHANNEL_CREATED_NOT_LISTED };

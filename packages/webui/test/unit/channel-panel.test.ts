@@ -537,6 +537,138 @@ describe("the 接入 IM owner", () => {
     expect(owner.getSnapshot().authorization?.connectionId).toBe("connection_new");
   });
 
+  it("reuses the exact existing connection the prepare answer names", async () => {
+    const started: string[] = [];
+    const owner = createWebuiChannelOwner({
+      port: {
+        listChannelConnections: async () => ({
+          connections: [
+            boundWechat({ connectionId: "connection_old_a" }),
+            connection({
+              connectionId: "connection_old_b",
+              channel: "wechat",
+              state: "configured",
+            }),
+          ],
+        }),
+        prepareChannelConnection: async () => ({
+          success: true,
+          connectionId: "connection_old_b",
+        }),
+        startChannelWechatBind: async (request) => {
+          started.push(request.connectionId ?? "");
+          return { ok: true, sessionId: "sess-reuse", qrContent: "https://liteapp.weixin.qq.com/q/reuse" };
+        },
+      },
+    });
+
+    await owner.load();
+    await owner.select("connection_old_a");
+    const result = await owner.addBot("wechat");
+
+    expect(result).toEqual({ ok: true });
+    expect(owner.getSnapshot().selectedId).toBe("connection_old_b");
+    expect(owner.getSnapshot().authorization?.connectionId).toBe("connection_old_b");
+    expect(started).toEqual(["connection_old_b"]);
+  });
+
+  it("does not choose another bot when the prepare answer names a missing connection", async () => {
+    let prepared = false;
+    const started: string[] = [];
+    const owner = createWebuiChannelOwner({
+      port: {
+        listChannelConnections: async () => ({
+          connections: [
+            boundWechat({ connectionId: "connection_old_a" }),
+            boundWechat({ connectionId: "connection_old_b" }),
+            ...(prepared
+              ? [
+                  connection({
+                    connectionId: "connection_new_other",
+                    channel: "wechat",
+                    state: "configured",
+                  }),
+                ]
+              : []),
+          ],
+        }),
+        prepareChannelConnection: async () => {
+          prepared = true;
+          return { success: true, connectionId: "connection_missing" };
+        },
+        startChannelWechatBind: async (request) => {
+          started.push(request.connectionId ?? "");
+          return { ok: true, sessionId: "unused" };
+        },
+      },
+    });
+
+    await owner.load();
+    await owner.select("connection_old_a");
+    const result = await owner.addBot("wechat");
+
+    expect(result).toEqual({ ok: false, message: WEBUI_CHANNEL_CREATED_NOT_LISTED });
+    expect(owner.getSnapshot().selectedId).toBe("connection_old_a");
+    expect(owner.getSnapshot().actionError).toBe(WEBUI_CHANNEL_CREATED_NOT_LISTED);
+    expect(started).toEqual([]);
+  });
+
+  it("rejects a prepare target on a different platform", async () => {
+    const owner = createWebuiChannelOwner({
+      port: {
+        listChannelConnections: async () => ({
+          connections: [
+            boundWechat({ connectionId: "connection_old_a" }),
+            connection({ connectionId: "connection_old_feishu", state: "configured" }),
+          ],
+        }),
+        prepareChannelConnection: async () => ({
+          success: true,
+          connectionId: "connection_old_feishu",
+        }),
+      },
+    });
+
+    await owner.load();
+    await owner.select("connection_old_a");
+    const result = await owner.addBot("wechat");
+
+    expect(result).toEqual({ ok: false, message: WEBUI_CHANNEL_CREATED_NOT_LISTED });
+    expect(owner.getSnapshot().selectedId).toBe("connection_old_a");
+    expect(owner.getSnapshot().actionError).toBe(WEBUI_CHANNEL_CREATED_NOT_LISTED);
+  });
+
+  it("does not guess when an older host adds more than one new candidate", async () => {
+    let prepared = false;
+    const owner = createWebuiChannelOwner({
+      port: {
+        listChannelConnections: async () => ({
+          connections: [
+            boundWechat({ connectionId: "connection_old_a" }),
+            ...(prepared
+              ? [
+                  connection({ connectionId: "connection_new_1", channel: "wechat", state: "configured" }),
+                  connection({ connectionId: "connection_new_2", channel: "wechat", state: "configured" }),
+                ]
+              : []),
+          ],
+        }),
+        prepareChannelConnection: async () => {
+          prepared = true;
+          return { success: true };
+        },
+      },
+    });
+
+    await owner.load();
+    await owner.select("connection_old_a");
+    const result = await owner.addBot("wechat");
+
+    expect(result).toEqual({ ok: false, message: WEBUI_CHANNEL_CREATED_NOT_LISTED });
+    expect(owner.getSnapshot().selectedId).toBe("connection_old_a");
+    expect(owner.getSnapshot().actionError).toBe(WEBUI_CHANNEL_CREATED_NOT_LISTED);
+  });
+
   it("starts the authorization of an unbound bot as soon as its card is shown", async () => {
     const started: string[] = [];
     const owner = createWebuiChannelOwner({
