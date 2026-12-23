@@ -151,14 +151,14 @@ function DetailSection(props: {
 }): ReactElement {
   return (
     <section
-      className="flex min-h-[72px] items-center justify-between gap-6 border-t-[0.5px] border-border_default py-3"
+      className="webui-channel-detail-section flex min-h-[72px] items-center justify-between border-t-[0.5px] border-border_default py-3"
       data-webui-channel-section={props.testId}
     >
       <div className="min-w-0">
         <p className="text-sm leading-5 text-text_default_primary">{props.title}</p>
         <p className="mt-1 text-xs leading-4 text-text_default_secondary">{props.description}</p>
       </div>
-      <WebuiInline gap="small" className="shrink-0">{props.children}</WebuiInline>
+      <WebuiInline gap="small" className="webui-channel-detail-controls shrink-0">{props.children}</WebuiInline>
     </section>
   );
 }

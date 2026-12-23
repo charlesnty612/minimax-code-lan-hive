@@ -509,6 +509,11 @@
   .webui-agent-list-item {
     align-items: center;
     min-height: 44px;
+  }
+  /* The shared row size gives every row 10px right padding; the agent row's
+   * action strip overlays the right edge, so this more specific rule keeps the
+   * 64px reserve and a long name cannot run under the icon buttons. */
+  .webui-agent-list-row > .webui-agent-list-item {
     padding-right: 64px;
   }
   .webui-agent-list-row {

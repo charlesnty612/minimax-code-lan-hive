@@ -6562,6 +6562,7 @@
     "packages/webui/test/browser/visual-baselines.spec.mjs-snapshots/transcript-and-composer-darwin.png",
     "packages/webui/test/browser/visual-baselines.spec.mjs-snapshots/transcript-and-composer-linux.png",
     "packages/webui/test/browser/visual-baselines.spec.mjs-snapshots/transcript-and-composer-win32.png",
+    "packages/webui/test/browser/webui-ui23-layout.spec.mjs",
     "packages/webui/test/browser/workspace-canvas.spec.mjs",
     "packages/webui/test/browser/workspace-panel-actions.spec.mjs",
     "packages/webui/test/browser/workspace-panel-robustness.spec.mjs",

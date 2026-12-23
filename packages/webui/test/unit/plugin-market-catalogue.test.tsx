@@ -88,7 +88,8 @@ describe("plugin marketplace catalogue", () => {
     expect(touch).toMatch(
       /\.webui-agent-row-actions\s*\{[\s\S]*?opacity:\s*1;[\s\S]*?pointer-events:\s*auto;/,
     );
-    const itemRule = pluginsCss.match(/\.webui-agent-list-item\s*\{([^}]*)\}/u)?.[1] ?? "";
+    const itemRule =
+      pluginsCss.match(/\.webui-agent-list-row > \.webui-agent-list-item\s*\{([^}]*)\}/u)?.[1] ?? "";
     expect(itemRule).toContain("padding-right: 64px;");
   });
 
