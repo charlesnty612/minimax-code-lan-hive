@@ -1,6 +1,16 @@
 import { expect } from "@playwright/test";
 import { configureFixture, openApp, test } from "./harness.mjs";
 
+/** Reveal a tile's action row like a pointer user, then wait until it is usable. */
+async function revealActions(page, nodeId) {
+  const item = page.locator(`[data-webui-space-item="${nodeId}"]`);
+  const actions = item.locator(".webui-space-row-actions");
+  await item.locator(".webui-space-name-button").hover();
+  await expect(actions).toHaveCSS("opacity", "1");
+  await expect(actions).toHaveCSS("pointer-events", "auto");
+  return item;
+}
+
 test("资料空间 closes the mobile drawer and keeps actions inside waterfall tiles", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await configureFixture(page, () => {
@@ -23,7 +33,7 @@ test("资料空间 closes the mobile drawer and keeps actions inside waterfall t
   await expect(page.locator('[data-webui-space-open="note-4"] .webui-space-name')).toHaveText("4.txt");
 
   await page.setViewportSize({ width: 980, height: 780 });
-  await page.locator('[data-webui-space-open="note-4"]').hover();
+  await revealActions(page, "note-4");
   await page.locator('[data-webui-space-rename="note-4"]').click();
   await expect(page.getByTestId("webui-space-name-dialog")).toBeVisible();
 });
@@ -200,6 +210,7 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
   await expect(tile.locator(".webui-space-name")).toHaveText("photo.png");
   await tile.focus();
   await expect(tile.locator("..").locator('[data-webui-space-favorite]').locator("..")).toHaveCSS("opacity", "1");
+  await expect(tile.locator("..").locator(".webui-space-row-actions")).toHaveCSS("pointer-events", "auto");
 
   const downloadHref = await page
     .locator('[data-webui-space-download="file-notes"]')
@@ -235,6 +246,7 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
   await expect(page.locator('[data-webui-space-item="file-notes"]')).toBeVisible();
 
   // Favorite and the favorites view.
+  await revealActions(page, "file-notes");
   await page.locator('[data-webui-space-favorite="file-notes"]').click();
   await expect(page.locator('[data-webui-space-favorite="file-notes"]')).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => page.evaluate(() => window.__fixture.requests.filter((request) => request.operation === "space" && request.body?.action === "favorite").at(-1)?.body)).toEqual({
@@ -264,6 +276,7 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
 
   await page.locator('[data-webui-space-category="all"]').click();
   // Rename writes and updates the list.
+  await revealActions(page, "file-notes");
   await page.locator('[data-webui-space-rename="file-notes"]').click();
   const renameDialog = page.getByTestId("webui-space-name-dialog");
   await renameDialog.locator('[data-webui-space-name-input]').fill("renamed.txt");
@@ -277,6 +290,7 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
   });
 
   // Delete preview then confirmation; the row disappears after confirmation.
+  await revealActions(page, "file-notes");
   await page.locator('[data-webui-space-delete="file-notes"]').click();
   const deleteDialog = page.getByTestId("webui-space-delete-dialog");
   await expect(deleteDialog).toBeVisible();
@@ -514,6 +528,7 @@ for (const theme of ["light", "dark"]) {
     await expect(actions).toHaveCSS("opacity", "0");
     await page.locator('[data-webui-space-open="file-bright"]').focus();
     await expect(actions).toHaveCSS("opacity", "1");
+    await expect(actions).toHaveCSS("pointer-events", "auto");
     await expect(actions).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await page.locator('[data-webui-space-rename="file-bright"]').click();
     const dialog = page.getByTestId("webui-space-name-dialog");
@@ -573,6 +588,7 @@ test.describe("touch interaction", () => {
     await expect(item.locator(".webui-space-name-block")).toHaveCSS("opacity", "1");
     await expect(item.locator(".webui-space-name")).toHaveText("touch-a.txt");
     await expect(actions).toHaveCSS("opacity", "1");
+    await expect(actions).toHaveCSS("pointer-events", "auto");
 
     await item.locator('[data-webui-space-favorite="touch-a"]').tap();
     await expect(item.locator('[data-webui-space-favorite="touch-a"]')).toHaveAttribute("aria-pressed", "true");
@@ -633,6 +649,7 @@ test("瀑布流在键盘聚焦时显示操作栏并可用", async ({ page }) => 
   await expect(actions).toHaveCSS("opacity", "0");
   await item.locator('[data-webui-space-open="key-a"]').focus();
   await expect(actions).toHaveCSS("opacity", "1");
+  await expect(actions).toHaveCSS("pointer-events", "auto");
 
   await page.keyboard.press("Tab");
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-webui-space-favorite"))).toBe("key-a");
@@ -646,4 +663,257 @@ test("瀑布流在键盘聚焦时显示操作栏并可用", async ({ page }) => 
   await expect(dialog).toBeVisible();
   await dialog.locator('[data-webui-space-name-cancel="true"]').click();
   await expect(dialog).toHaveCount(0);
+});
+
+test("瀑布流隐藏操作不可被同坐标快速点击误触，悬停可见后可正常操作", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route("**/space-content**", (route) => {
+    const url = new URL(route.request().url());
+    const fill = url.searchParams.get("nodeId") === "hidden-a" ? "#91a4b6" : "#c7d3df";
+    return route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      headers: { "x-content-type-options": "nosniff" },
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="${fill}"/></svg>`,
+    });
+  });
+  await configureFixture(page, () => {
+    const files = [
+      {
+        nodeId: "hidden-a",
+        path: "/a.svg",
+        name: "相似照片-a.svg",
+        type: "file",
+        mimeType: "image/svg+xml",
+        sizeBytes: 120,
+        updatedAt: 1_700_000_000_000,
+        readonly: false,
+        favorited: false,
+      },
+      {
+        nodeId: "hidden-b",
+        path: "/b.svg",
+        name: "相似照片-b.svg",
+        type: "file",
+        mimeType: "image/svg+xml",
+        sizeBytes: 120,
+        updatedAt: 1_700_000_000_100,
+        readonly: false,
+        favorited: false,
+      },
+    ];
+    window.__fixture.setSpaceState({
+      folders: { "/": files },
+      contents: {
+        "hidden-a": '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#91a4b6"/></svg>',
+        "hidden-b": '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#c7d3df"/></svg>',
+      },
+    });
+  });
+  await openSpace(page);
+  await expect(page.locator("[data-webui-space-item]")).toHaveCount(2);
+  await expect(page.locator(".webui-space-cover img")).toHaveCount(2);
+  await expect.poll(() => page.locator(".webui-space-cover img").evaluateAll((images) =>
+    images.every((image) => image.complete && image.naturalWidth > 0),
+  )).toBe(true);
+
+  const actionSelectors = [
+    "[data-webui-space-favorite]",
+    "[data-webui-space-download]",
+    "[data-webui-space-rename]",
+    "[data-webui-space-delete]",
+  ];
+  for (const nodeId of ["hidden-a", "hidden-b"]) {
+    const item = page.locator(`[data-webui-space-item="${nodeId}"]`);
+    const actions = item.locator(".webui-space-row-actions");
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.mouse.move(0, 0);
+    await expect(actions).toHaveCSS("opacity", "0");
+
+    for (const selector of actionSelectors) {
+      const box = await item.locator(selector).evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      });
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.height).toBeGreaterThan(0);
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const hiddenHit = await page.evaluate(({ x, y }) => {
+        const target = document.elementFromPoint(x, y);
+        const item = target?.closest("[data-webui-space-item]");
+        const row = item?.querySelector(".webui-space-row-actions");
+        return {
+          inActions: Boolean(target?.closest(".webui-space-row-actions")),
+          tag: target?.tagName ?? null,
+          rowOpacity: row ? getComputedStyle(row).opacity : null,
+          rowPointerEvents: row ? getComputedStyle(row).pointerEvents : null,
+        };
+      }, { x, y });
+      expect(hiddenHit.inActions).toBe(false);
+      expect(hiddenHit.rowPointerEvents).toBe("none");
+
+      await page.evaluate(() => {
+        window.__spaceHiddenProbe = { pointerDown: null, click: null };
+        const capture = (type) => (event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          const action = target?.closest(
+            "[data-webui-space-favorite], [data-webui-space-download], [data-webui-space-rename], [data-webui-space-delete]",
+          );
+          const item = target?.closest("[data-webui-space-item]");
+          const row = item?.querySelector(".webui-space-row-actions");
+          window.__spaceHiddenProbe[type] = {
+            inActions: Boolean(target?.closest(".webui-space-row-actions")),
+            action: action
+              ? action
+                  .getAttributeNames()
+                  .find((name) => name.startsWith("data-webui-space-"))
+              : null,
+            rowOpacity: row ? getComputedStyle(row).opacity : null,
+            rowPointerEvents: row ? getComputedStyle(row).pointerEvents : null,
+          };
+        };
+        document.addEventListener("pointerdown", capture("pointerDown"), { capture: true, once: true });
+        document.addEventListener("click", capture("click"), { capture: true, once: true });
+      });
+
+      // Same-coordinate fast click: the pointer moves in and clicks before the
+      // row's reveal transition has finished, so the hit must stay on the tile.
+      await page.mouse.click(x, y);
+      const probe = await page.evaluate(() => window.__spaceHiddenProbe);
+      expect(probe.pointerDown).toBeTruthy();
+      expect(probe.click).toBeTruthy();
+      expect(probe.pointerDown.inActions).toBe(false);
+      expect(probe.click.inActions).toBe(false);
+      expect(probe.pointerDown.rowPointerEvents).toBe("none");
+      expect(Number.parseFloat(probe.pointerDown.rowOpacity)).toBeLessThan(1);
+
+      await expect(page.getByTestId("webui-space-name-dialog")).toHaveCount(0);
+      await expect(page.getByTestId("webui-space-delete-dialog")).toHaveCount(0);
+      await expect(item.locator('[data-webui-space-favorite]')).toHaveAttribute("aria-pressed", "false");
+      expect(await page.evaluate(() => window.__fixture.requests.filter((request) =>
+        request.operation === "space" &&
+        ["favorite", "rename", "deleteConfirm"].includes(request.body?.action),
+      ).length)).toBe(0);
+
+      const preview = page.getByTestId("webui-space-preview-dialog");
+      await expect(preview).toBeVisible();
+      await preview.getByRole("button", { name: "关闭文件预览" }).click();
+      await expect(preview).toHaveCount(0);
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      await page.mouse.move(0, 0);
+      await expect(actions).toHaveCSS("opacity", "0");
+      await expect(actions).toHaveCSS("pointer-events", "none");
+    }
+  }
+
+  // Normal path after the fast probes: hover until the row is really visible,
+  // then its actions work.
+  const first = await revealActions(page, "hidden-a");
+  await first.locator('[data-webui-space-favorite="hidden-a"]').click();
+  await expect(first.locator('[data-webui-space-favorite="hidden-a"]')).toHaveAttribute("aria-pressed", "true");
+  const second = await revealActions(page, "hidden-b");
+  await second.locator('[data-webui-space-rename="hidden-b"]').click();
+  const renameDialog = page.getByTestId("webui-space-name-dialog");
+  await expect(renameDialog).toBeVisible();
+  await renameDialog.locator('[data-webui-space-name-cancel="true"]').click();
+  await expect(renameDialog).toHaveCount(0);
+});
+
+test("瀑布流在 reduced-motion、零时长及取消过渡后显示即可用", async ({ page }) => {
+  await configureFixture(page, () => {
+    const files = [
+      {
+        nodeId: "reduced-a",
+        path: "/reduced-a.txt",
+        name: "reduced-a.txt",
+        type: "file",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        updatedAt: 1_700_000_000_200,
+        readonly: false,
+        favorited: false,
+      },
+      {
+        nodeId: "reduced-b",
+        path: "/reduced-b.txt",
+        name: "reduced-b.txt",
+        type: "file",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        updatedAt: 1_700_000_000_100,
+        readonly: false,
+        favorited: false,
+      },
+    ];
+    window.__fixture.setSpaceState({
+      folders: { "/": files },
+      contents: { "reduced-a": "alpha", "reduced-b": "beta" },
+    });
+  });
+  await openSpace(page);
+  const item = page.locator('[data-webui-space-item="reduced-a"]');
+  const actions = item.locator(".webui-space-row-actions");
+  const favorite = item.locator('[data-webui-space-favorite="reduced-a"]');
+
+  const reveal = async () => {
+    await item.locator(".webui-space-name-button").hover();
+    await expect(actions).toHaveCSS("opacity", "1");
+    await expect(actions).toHaveCSS("pointer-events", "auto", { timeout: 2000 });
+  };
+  const hide = async () => {
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.mouse.move(0, 0);
+    await expect(actions).toHaveCSS("opacity", "0");
+    await expect(actions).toHaveCSS("pointer-events", "none");
+  };
+
+  // Reduced motion collapses the token to a near-zero duration.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await reveal();
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-pressed", "true");
+  await hide();
+
+  // A zero-duration transition changes opacity without firing transitionend.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const zeroDuration = await page.addStyleTag({
+    content: ".webui-space-row-actions { transition-duration: 0s !important; }",
+  });
+  await reveal();
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-pressed", "false");
+  await hide();
+  await zeroDuration.evaluate((node) => node.remove());
+
+  // Leaving during the fade cancels the transition; the next hover has to
+  // reveal and enable the actions again.
+  const slow = await page.addStyleTag({
+    content: ".webui-space-row-actions { transition-duration: 1s !important; }",
+  });
+  const box = await item.locator(".webui-space-name-button").boundingBox();
+  expect(box).toBeTruthy();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(80);
+  const mid = await actions.evaluate((element) => ({
+    opacity: Number.parseFloat(getComputedStyle(element).opacity),
+    pointerEvents: getComputedStyle(element).pointerEvents,
+  }));
+  expect(mid.opacity).toBeGreaterThan(0);
+  expect(mid.opacity).toBeLessThan(1);
+  expect(mid.pointerEvents).toBe("none");
+  await page.mouse.move(0, 0);
+  await expect(actions).toHaveCSS("opacity", "0");
+  await expect(actions).toHaveCSS("pointer-events", "none");
+  await slow.evaluate((node) => node.remove());
+  await reveal();
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-pressed", "true");
 });
