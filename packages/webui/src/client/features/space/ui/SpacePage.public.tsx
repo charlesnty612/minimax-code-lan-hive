@@ -645,6 +645,7 @@ function SpaceTile({
   const isFolder = item.type === "folder";
   const isLink = item.link !== undefined;
   const favorite = item.favorited === true;
+  const [actionsReady, setActionsReady] = useState(false);
   return (
     <div
       role="listitem"
@@ -660,6 +661,15 @@ function SpaceTile({
         className="webui-space-tile"
         onMouseEnter={isVideo ? () => setVideoRequested(true) : undefined}
         onFocus={isVideo ? () => setVideoRequested(true) : undefined}
+        onPointerLeave={(event) => {
+          if (event.currentTarget.matches(":focus-within")) return;
+          setActionsReady(false);
+        }}
+        onBlur={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) return;
+          if (event.currentTarget.matches(":hover")) return;
+          setActionsReady(false);
+        }}
       >
         <button
           type="button"
@@ -681,7 +691,14 @@ function SpaceTile({
           </WebuiMotionSlot>
         </button>
         <WebuiMotionSlot kind="feedback-opacity">
-          <span className="webui-space-row-actions">
+          <span
+            className="webui-space-row-actions"
+            data-webui-space-actions-ready={actionsReady ? "true" : undefined}
+            onTransitionEnd={(event) => {
+              if (event.target !== event.currentTarget || event.propertyName !== "opacity") return;
+              setActionsReady(Number.parseFloat(getComputedStyle(event.currentTarget).opacity) >= 1);
+            }}
+          >
             <WebuiIconButton
               tone="bare"
               size="micro"

@@ -415,12 +415,18 @@
   @media (hover: hover) and (pointer: fine) {
     /* The waterfall tile always shows its name: a thumbnail alone cannot tell
      * similar files apart. The actions wait for the pointer or keyboard on a
-     * hover-capable device, while a touch surface keeps them visible. */
+     * hover-capable device, while a touch surface keeps them visible. Pointer
+     * events stay off until the fade has finished, so a hidden or just-revealed
+     * control cannot be hit from outside the tile. */
     .webui-space-row-actions {
       opacity: 0;
+      pointer-events: none;
     }
     .webui-space-tile:is(:hover, :focus-within) .webui-space-row-actions {
       opacity: 1;
+    }
+    .webui-space-tile:is(:hover, :focus-within) .webui-space-row-actions[data-webui-space-actions-ready="true"] {
+      pointer-events: auto;
     }
   }
 
