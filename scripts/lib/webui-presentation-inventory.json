@@ -233,7 +233,7 @@
     "features/interactions/ui/PlanModeCards.public.tsx": "8471880bc02a4a0a",
     "features/interactions/ui/PlanModeCards.tsx": "6b13f5bd21a42923",
     "features/interactions/ui/PluginPreparationCard.tsx": "346bf32785933b4d",
-    "features/miniapp/ui/MiniAppAppsPage.public.tsx": "2108a86c2f1c0cd8",
+    "features/miniapp/ui/MiniAppAppsPage.public.tsx": "1fbedb50df5e0f90",
     "features/miniapp/ui/MiniAppPicker.public.tsx": "60a9f2fbb6d425f0",
     "features/miniapp/ui/MiniAppStandalone.public.tsx": "cb4684d8ffa3f32f",
     "features/miniapp/ui/MiniAppToolApprovals.public.tsx": "a123d341198a1b26",

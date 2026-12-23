@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import { MiniAppAppsPage } from "../../src/client/features/miniapp/ui/MiniAppAppsPage.public.js";
 import {
   webuiMiniAppCoverTone,
+  webuiMiniAppCreationCanStop,
   webuiMiniAppCreationStatusLabel,
+  webuiMiniAppCreationTime,
   webuiMiniAppFilterRows,
   webuiMiniAppStackOffset,
 } from "../../src/client/features/miniapp/projection/miniapp-apps-view.js";
@@ -86,6 +88,21 @@ describe("the unified apps page projections", () => {
     expect(webuiMiniAppCoverTone("demo.miniapp")).toBeGreaterThanOrEqual(0);
     expect(webuiMiniAppCoverTone("demo.miniapp")).toBeLessThan(6);
   });
+
+  it("stops only active creations and formats a record time", () => {
+    expect(webuiMiniAppCreationCanStop("building")).toBe(true);
+    expect(webuiMiniAppCreationCanStop("waiting")).toBe(true);
+    expect(webuiMiniAppCreationCanStop("ready")).toBe(false);
+    expect(webuiMiniAppCreationCanStop("failed")).toBe(false);
+    expect(webuiMiniAppCreationCanStop("interrupted")).toBe(false);
+    const createdAt = Date.UTC(2023, 10, 15, 6, 13, 20);
+    const date = new Date(createdAt);
+    const pad = (value: number): string => String(value).padStart(2, "0");
+    expect(webuiMiniAppCreationTime(createdAt)).toBe(
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`,
+    );
+    expect(webuiMiniAppCreationTime(Number.NaN)).toBe("");
+  });
 });
 
 describe("the Mini App publish link", () => {
@@ -103,6 +120,67 @@ describe("the Mini App publish link", () => {
 });
 
 describe("the unified apps page", () => {
+  it("centres the stack loading state and keeps the grid skeleton announced once", () => {
+    const workflows = createWebuiMiniAppWorkflows({
+      port: {
+        listMiniApps: () => new Promise(() => undefined),
+        openMiniApp: async ({ pluginId }) => ({ pluginId, viewUrl: "http://127.0.0.1:49152" }),
+        stopMiniApp: async () => ({ success: true as const }),
+      },
+    });
+    void workflows.loadListing();
+    const stack = renderPage(workflows);
+    expect(stack).toContain('data-testid="miniapp-stack-loading"');
+    expect(stack).toContain("加载中…");
+    expect(stack).toContain('data-testid="miniapp-apps-page"');
+
+    const grid = renderPage(workflows, { initialMode: "grid" });
+    const statusAt = grid.indexOf('data-testid="miniapp-apps-loading-status"');
+    const skeletonAt = grid.indexOf('data-testid="miniapp-apps-loading"');
+    expect(statusAt).toBeGreaterThan(-1);
+    expect(skeletonAt).toBeGreaterThan(statusAt);
+    expect(grid).toContain('aria-hidden="true" data-testid="miniapp-apps-loading"');
+    expect(grid).toContain("正在加载应用…");
+  });
+
+  it("distinguishes an initial listing failure from empty, retries it, and keeps old rows on a refresh failure", async () => {
+    let failing = true;
+    const workflows = createWebuiMiniAppWorkflows({
+      port: {
+        listMiniApps: async () => {
+          if (failing) throw new Error("连接断开");
+          return { miniApps: [row("one")] };
+        },
+        openMiniApp: async ({ pluginId }) => ({ pluginId, viewUrl: "http://127.0.0.1:49152" }),
+        stopMiniApp: async () => ({ success: true as const }),
+      },
+    });
+    await workflows.loadListing();
+    const stackError = renderPage(workflows);
+    expect(stackError).toContain('data-testid="miniapp-stack-error"');
+    expect(stackError).toContain("应用列表加载失败：连接断开");
+    expect(stackError).toContain('data-testid="miniapp-stack-retry"');
+    expect(stackError).not.toContain("暂无已安装的 Mini App");
+
+    const gridError = renderPage(workflows, { initialMode: "grid" });
+    expect(gridError).toContain('data-testid="miniapp-grid-error"');
+    expect(gridError).toContain("应用列表加载失败：连接断开");
+    expect(gridError).toContain('data-testid="miniapp-grid-retry"');
+    expect(gridError).not.toContain("暂无已安装的 Mini App");
+
+    failing = false;
+    await workflows.loadListing();
+    const recovered = renderPage(workflows);
+    expect(recovered).toContain('data-testid="miniapp-stack-card-one"');
+    expect(recovered).not.toContain('data-testid="miniapp-stack-error"');
+
+    failing = true;
+    await workflows.loadListing();
+    const stale = renderPage(workflows);
+    expect(stale).toContain('data-testid="miniapp-stack-card-one"');
+    expect(stale).not.toContain('data-testid="miniapp-stack-error"');
+  });
+
   it("defaults to the stack presentation with a prominent mode switch", async () => {
     const workflows = createWebuiMiniAppWorkflows({
       port: {

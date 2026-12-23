@@ -1002,8 +1002,12 @@ describe("the Mini App surfaces report their failures through the toast", () => 
     expect(apps).toContain("useWebuiToastError(");
     expect(apps).toContain("miniapp-app-refusal-");
     expect(apps).toContain("state.unavailable");
-    // And the page draws neither of them in its own layout any more.
-    expect(apps).not.toContain("FeedbackError");
+    // A read that failed before any rows arrived is a state that stays until
+    // the retry succeeds, so the page draws it in place with a retry action;
+    // refusing a toast-or-inline duplicate for a refresh over existing rows.
+    expect(apps).toContain("error && rows.length > 0");
+    expect(apps).toContain("miniapp-stack-error");
+    expect(apps).toContain("miniapp-grid-error");
 
     const picker = source("MiniAppPicker.public.tsx");
     expect(picker).toContain("useWebuiToastError(");

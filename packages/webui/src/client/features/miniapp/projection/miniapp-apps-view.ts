@@ -34,6 +34,33 @@ export function webuiMiniAppCreationStatusLabel(
 }
 
 /**
+ * Whether a creation still has an active authoring turn to stop.
+ *
+ * Only the in-flight states can be stopped. A settled record — including an
+ * interrupted one — offers no stop action; it is removed or maintained through
+ * its own controls.
+ */
+export function webuiMiniAppCreationCanStop(
+  status: WebuiMiniAppCreationSummary["status"] | WebuiMiniAppCreationStatus,
+): boolean {
+  return status === "building" || status === "waiting";
+}
+
+/**
+ * The creation time a record row shows beside its title.
+ *
+ * Records with the same title prefix are common because the title comes from
+ * the person's first words; the local creation time and an expandable full
+ * summary keep them distinguishable without truncating the stored summary.
+ */
+export function webuiMiniAppCreationTime(createdAt: number): string {
+  if (!Number.isFinite(createdAt)) return "";
+  const date = new Date(createdAt);
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/**
  * The fan offset of one card around the selected index.
  *
  * The window wraps at `count / 2`, so a list of five or more always puts the

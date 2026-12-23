@@ -11,6 +11,7 @@
     "packages/webui/src/client/features/goal/ui/goal.css": [],
     "packages/webui/src/client/features/interactions/ui/interactions.css": [],
     "packages/webui/src/client/features/interactions/ui/plan-mode.css": [],
+    "packages/webui/src/client/features/miniapp/ui/miniapp-apps.css": [],
     "packages/webui/src/client/features/models/ui/models.css": [],
     "packages/webui/src/client/features/plugins/ui/plugins.css": [],
     "packages/webui/src/client/features/remote-control/ui/remote-control.css": [],

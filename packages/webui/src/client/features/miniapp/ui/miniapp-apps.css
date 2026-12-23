@@ -61,6 +61,7 @@
     flex: 1 1 auto;
     flex-direction: column;
     overflow: hidden;
+    scrollbar-gutter: auto;
     container: apps-body / size;
   }
 
@@ -75,6 +76,7 @@
     flex-direction: column;
     align-items: center;
     overflow: clip;
+    scrollbar-width: none;
     padding: 0 var(--spacing_24) clamp(10px, 2vh, 24px);
     background:
       radial-gradient(ellipse 58% 46% at 50% 42%, color-mix(in srgb, var(--blue_75) 42%, transparent), transparent),
@@ -97,9 +99,9 @@
     /* The controls and dock keep their natural height. The fan consumes
        only the remaining space, including after the header wraps. */
     container: fan / size;
-    min-height: 156px;
+    min-height: clamp(72px, 22cqh, 156px);
     max-height: 424px;
-    flex: 1 1 auto;
+    flex: 1 1 0;
     margin-top: auto;
     outline: none;
     transform-origin: center top;
@@ -342,6 +344,7 @@
     box-shadow: 0 5px 25px rgb(52 68 95 / 10%);
     padding: 9px 15px;
     margin-bottom: auto;
+    scroll-margin-block: 12px;
     scrollbar-width: none;
   }
 
@@ -385,12 +388,22 @@
     height: 6px;
     flex: 0 0 6px;
     border-radius: 50%;
-    background: var(--icon_interaction_accent_selected, var(--blue_400));
+    background: var(--icon_default_secondary, var(--gray_500));
   }
 
   .webui-miniapp-status[data-status="running"] .webui-miniapp-status-dot { background: var(--text_interaction_success, #21b486); }
+  .webui-miniapp-status[data-status="stopped"] .webui-miniapp-status-dot { background: var(--icon_default_secondary, var(--gray_500)); }
   .webui-miniapp-status[data-status="failed"] .webui-miniapp-status-dot { background: var(--text_label_danger_primary, #e5484d); }
   .webui-miniapp-status[data-status="disabled"] .webui-miniapp-status-dot { background: var(--icon_default_tertiary, var(--gray_300)); }
+
+  .webui-miniapp-stack-loading {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    flex: 1 1 auto;
+    place-items: center;
+    padding: var(--spacing_32);
+  }
 
   .webui-miniapp-empty {
     display: grid;
@@ -481,8 +494,11 @@
     box-shadow: 0 5px 24px rgb(0 0 0 / 28%);
   }
 
-  .webui-miniapp-composer textarea {
+  .webui-miniapp-composer .webui-miniapp-composer-field {
     min-height: 64px;
+    max-height: min(180px, 28vh);
+    overflow-y: auto;
+    resize: none;
     border: 0;
     background: transparent;
     box-shadow: none;
@@ -650,48 +666,73 @@
 
   /* Creation records. */
   .webui-miniapp-records {
-    position: relative;
-    z-index: 5;
     display: flex;
-    max-height: 38%;
-    flex: 0 0 auto;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    gap: var(--spacing_12);
+  }
+
+  .webui-miniapp-records-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spacing_12);
+    color: var(--text_default_secondary);
+    font-size: var(--size_14);
+    line-height: var(--line_height_22, 22px);
+  }
+  .webui-miniapp-records-empty p { margin: 0; }
+
+  .webui-miniapp-records-list {
+    display: flex;
+    max-height: min(56vh, 460px);
+    margin: 0;
+    padding: 0 2px 0 0;
     flex-direction: column;
     gap: var(--spacing_8);
     overflow-y: auto;
-    border-bottom: 1px solid var(--border_default);
-    background: var(--bg_default_secondary);
-    padding: var(--spacing_12) var(--spacing_32);
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    list-style: none;
   }
-
-  .webui-miniapp-records-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing_12);
-  }
-
-  .webui-miniapp-records-head > div { display: flex; align-items: baseline; gap: var(--spacing_8); }
-  .webui-miniapp-records-head h2 { margin: 0; font-size: var(--size_14); font-weight: 600; }
-  .webui-miniapp-records-head span { color: var(--text_default_tertiary); font-size: var(--size_12); }
-  .webui-miniapp-records-empty { margin: 0; color: var(--text_default_tertiary); font-size: var(--size_12); }
-
-  .webui-miniapp-records-list { display: flex; margin: 0; padding: 0; flex-direction: column; gap: var(--spacing_8); list-style: none; }
 
   .webui-miniapp-records-list li {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--spacing_12);
+    min-width: 0;
+    flex-direction: column;
+    gap: var(--spacing_8);
     border: 1px solid var(--border_default);
     border-radius: var(--radius_12);
     background: var(--bg_default_primary);
     padding: var(--spacing_8) var(--spacing_12);
   }
 
-  .webui-miniapp-record-copy { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+  .webui-miniapp-record-main {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spacing_12);
+  }
+  .webui-miniapp-record-copy { display: flex; min-width: 0; flex: 1 1 180px; flex-direction: column; gap: 2px; }
   .webui-miniapp-record-copy strong { overflow: hidden; font-size: var(--size_14); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-  .webui-miniapp-record-copy span { color: var(--text_default_tertiary); font-size: var(--size_12); }
-  .webui-miniapp-record-actions { display: flex; flex: 0 0 auto; align-items: center; gap: var(--spacing_8); }
+  .webui-miniapp-record-meta { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--spacing_8); color: var(--text_default_tertiary); font-size: var(--size_12); line-height: var(--line_height_16, 16px); }
+  .webui-miniapp-record-meta span { color: var(--text_default_tertiary); font-size: var(--size_12); }
+  .webui-miniapp-record-time { color: var(--text_default_tertiary); font-size: var(--size_12); font-variant-numeric: tabular-nums; }
+  .webui-miniapp-record-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--spacing_8); }
+  .webui-miniapp-record-detail { min-width: 0; border-top: 1px solid var(--border_light); padding-top: var(--spacing_8); }
+  .webui-miniapp-record-detail p {
+    max-height: 220px;
+    margin: 0;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    color: var(--text_default_secondary);
+    font-size: 13px;
+    line-height: var(--line_height_20, 20px);
+  }
 
   .webui-miniapp-permission-row {
     display: flex;
@@ -743,7 +784,7 @@
     .webui-miniapp-stack-card.is-side .webui-miniapp-stack-card-name { font-size: var(--size_12); }
     .webui-miniapp-stack-meta h2 { font-size: var(--size_24); }
     .webui-miniapp-search { width: 100%; }
-    .webui-miniapp-records { padding: var(--spacing_12) var(--spacing_16); }
+    .webui-miniapp-records-list { max-height: min(50vh, 420px); }
   }
 
   @container fan (height < 255px) {
@@ -754,5 +795,11 @@
      room for even the smallest stage, keep all actions reachable. */
   @container apps-body (height < 440px) {
     .webui-miniapp-stack-layout { overflow-y: auto; overflow-x: hidden; }
+  }
+  @container apps-body (height < 360px) {
+    .webui-miniapp-stack-meta { gap: 2px; padding-bottom: 8px; }
+    .webui-miniapp-stack-meta h2 { font-size: var(--size_24); line-height: 30px; }
+    .webui-miniapp-stack-controls { margin-top: 4px; }
+    .webui-miniapp-stack-dock { padding: 6px 12px; }
   }
 }

@@ -10,6 +10,7 @@ import { useWebuiPortSlice } from "../../../bindings/port-slices-context.js";
 import { webuiMiniAppPublishUrl } from "../../../../shared/miniapp-links.js";
 import type {
   WebuiMiniAppCreation,
+  WebuiMiniAppCreationLookup,
   WebuiMiniAppCreationMaintenanceInput,
   WebuiMiniAppCreationMutation,
   WebuiMiniAppIdeasResult,
@@ -21,6 +22,8 @@ import type {
 
 export interface WebuiMiniAppLaunchpadCommands {
   readonly list: () => Promise<WebuiMiniAppLaunchpadState>;
+  /** Read one record in full when the host exposes the detail read. */
+  readonly detail?: (lookup: WebuiMiniAppCreationLookup) => Promise<WebuiMiniAppCreation>;
   readonly create: (input: {
     readonly requestId: string;
     readonly requirements: string;
@@ -54,6 +57,7 @@ export function useWebuiMiniAppLaunchpad(): WebuiMiniAppLaunchpadCommands | unde
     if (!port) return undefined;
     const {
       listMiniAppLaunchpad,
+      getMiniAppCreation,
       startMiniAppCreation,
       stopMiniAppCreation,
       removeMiniAppCreation,
@@ -72,6 +76,12 @@ export function useWebuiMiniAppLaunchpad(): WebuiMiniAppLaunchpadCommands | unde
       return undefined;
     return {
       list: () => listMiniAppLaunchpad.call(port),
+      ...(typeof getMiniAppCreation === "function"
+        ? {
+            detail: (lookup: WebuiMiniAppCreationLookup) =>
+              getMiniAppCreation.call(port, lookup),
+          }
+        : {}),
       create: (input) => startMiniAppCreation.call(port, input),
       stop: (creationId) => stopMiniAppCreation.call(port, { creationId }),
       remove: (creationId) => removeMiniAppCreation.call(port, { creationId }),

@@ -45,7 +45,9 @@ import {
 } from "../projection/miniapp-view.js";
 import {
   webuiMiniAppCoverTone,
+  webuiMiniAppCreationCanStop,
   webuiMiniAppCreationStatusLabel,
+  webuiMiniAppCreationTime,
   webuiMiniAppFilterRows,
   webuiMiniAppStackDepth,
   webuiMiniAppStackOffset,
@@ -69,7 +71,6 @@ import {
 import {
   WebuiIconChevronLeft,
   WebuiIconChevronRight,
-  WebuiIconClose,
   WebuiIconSearch,
   WebuiIconSend,
   WebuiIconSites,
@@ -86,6 +87,7 @@ import { ToggleSwitch } from "../../../ui/ToggleSwitch.js";
 import {
   FeedbackBusy,
   FeedbackEmpty,
+  FeedbackError,
   FeedbackLiveRegion,
 } from "../../../ui/feedback.js";
 import {
@@ -122,6 +124,12 @@ const MODE_OPTIONS: readonly { readonly value: WebuiMiniAppPageMode; readonly la
   { value: "stack", label: "堆叠" },
   { value: "grid", label: "网格" },
 ];
+
+interface WebuiMiniAppRecordDetail {
+  readonly loading: boolean;
+  readonly creation?: WebuiMiniAppCreation;
+  readonly error?: string;
+}
 
 export interface MiniAppAppsPageProps {
   /** The presentation the page opens in; stack unless a caller asked for grid. */
@@ -170,7 +178,7 @@ function MiniAppIcon({
   return (
     <span
       className={`webui-miniapp-app-icon ${ICON_SIZE_CLASS[size]}`}
-      data-webui-card-motion={size === "card" ? "icon" : undefined}
+      data-webui-motion-card={size === "card" ? "icon" : undefined}
       data-testid={`miniapp-app-icon-${size}-${row.pluginId}`}
       aria-hidden="true"
     >
@@ -194,7 +202,7 @@ function MiniAppCover({ row }: { readonly row: WebuiMiniAppRow }): ReactElement 
     <div className={`webui-miniapp-cover ${COVER_TONE_CLASS[tone] ?? COVER_TONE_CLASS[0]}`}>
       <svg
         className="webui-miniapp-cover-art"
-        data-webui-card-motion="art"
+        data-webui-motion-card="art"
         viewBox="0 0 330 262"
         preserveAspectRatio="xMidYMid slice"
         aria-hidden="true"
@@ -217,7 +225,7 @@ function MiniAppCover({ row }: { readonly row: WebuiMiniAppRow }): ReactElement 
           opacity="0.28"
         />
       </svg>
-      <div className="webui-miniapp-cover-mark" data-webui-card-motion="icon">
+      <div className="webui-miniapp-cover-mark" data-webui-motion-card="icon">
         <MiniAppIcon row={row} size="cover" />
       </div>
     </div>
@@ -255,6 +263,10 @@ export function MiniAppAppsPage({
   const [permissionsPluginId, setPermissionsPluginId] = useState<string>();
   const [connectorProvider, setConnectorProvider] = useState<string>();
   const [showRecords, setShowRecords] = useState(false);
+  const [expandedRecordId, setExpandedRecordId] = useState<string>();
+  const [recordDetails, setRecordDetails] = useState<
+    Readonly<Record<string, WebuiMiniAppRecordDetail>>
+  >({});
 
   const [requirements, setRequirements] = useState("");
   const [creations, setCreations] = useState<readonly WebuiMiniAppCreationSummary[]>([]);
@@ -265,6 +277,8 @@ export function MiniAppAppsPage({
   const [creationError, setCreationError] = useState<string>();
   const requestSeq = useRef(0);
   const createFieldRef = useRef<HTMLTextAreaElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  const focusComposerAfterRecords = useRef(false);
   const revision = useSyncExternalStore(
     subscribeLaunchpadRevision,
     getLaunchpadRevision,
@@ -275,7 +289,10 @@ export function MiniAppAppsPage({
   const permissionSlice =
     permissionsPluginId === undefined ? undefined : state.permissions[permissionsPluginId];
 
-  useWebuiToastError(error);
+  // An initial read failure is a state both presentations draw in place with
+  // a retry; a refresh that failed over existing rows keeps the rows and says
+  // so once through the toast.
+  useWebuiToastError(error && rows.length > 0 ? error : undefined);
   useWebuiToastError(state.unavailable);
   useWebuiToastError(permissionSlice?.error);
   useWebuiToastError(creationError, { testId: "miniapp-launchpad-error" });
@@ -302,6 +319,22 @@ export function MiniAppAppsPage({
       clearInterval(timer);
     };
   }, [available, launchpad, revision]);
+
+  // The composer textarea grows with its content up to the stylesheet's
+  // limit, then scrolls internally; emptying it returns it to the minimum.
+  useEffect(() => {
+    if (mode !== "grid") return;
+    const field = createFieldRef.current;
+    if (!field) return;
+    const style = window.getComputedStyle(field);
+    const maxHeight = Number.parseFloat(style.maxHeight);
+    const minHeight = Number.parseFloat(style.minHeight);
+    const limit = Number.isFinite(maxHeight) ? maxHeight : 180;
+    const floor = Number.isFinite(minHeight) ? minHeight : 64;
+    field.style.height = "auto";
+    const next = Math.max(floor, Math.min(field.scrollHeight, limit));
+    field.style.height = `${next}px`;
+  }, [mode, requirements]);
 
   const visibleRows = useMemo(
     () => webuiMiniAppFilterRows(rows, query),
@@ -330,6 +363,37 @@ export function MiniAppAppsPage({
     setSelectedPluginId(pluginId);
   }, []);
 
+  // Keep the selected dock icon visible by scrolling only the dock itself.
+  // ScrollIntoView would also move every ancestor; the controlled scrollLeft
+  // leaves the page and the stack layout where they are.
+  useEffect(() => {
+    if (mode !== "stack") return;
+    const dock = dockRef.current;
+    const pluginId = selectedRow?.pluginId;
+    if (!dock || !pluginId) return;
+    const item = Array.from(dock.children).find(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement && child.dataset.miniappDockId === pluginId,
+    );
+    if (!item) return;
+    const dockRect = dock.getBoundingClientRect();
+    const itemRect = item.getBoundingClientRect();
+    const style = window.getComputedStyle(dock);
+    const leftEdge =
+      dockRect.left +
+      dock.clientLeft +
+      (Number.parseFloat(style.paddingLeft) || 0);
+    const rightEdge =
+      dockRect.right -
+      dock.clientLeft -
+      (Number.parseFloat(style.paddingRight) || 0);
+    if (itemRect.left < leftEdge) {
+      dock.scrollLeft -= Math.ceil(leftEdge - itemRect.left);
+    } else if (itemRect.right > rightEdge) {
+      dock.scrollLeft += Math.ceil(itemRect.right - rightEdge);
+    }
+  }, [mode, selectedRow?.pluginId, visibleRows.length]);
+
   const handleStackKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
       if (openMenuPluginId !== undefined || event.defaultPrevented) return;
@@ -347,7 +411,7 @@ export function MiniAppAppsPage({
   const toSummary = (creation: WebuiMiniAppCreation): WebuiMiniAppCreationSummary => ({
     id: creation.id,
     pluginId: creation.pluginId,
-    title: (creation.requirements || creation.sourceTitle || creation.pluginId).slice(0, 160),
+    title: creation.requirements || creation.sourceTitle || creation.pluginId,
     status: creation.status,
     createdAt: creation.createdAt,
     ...(creation.sessionId ? { sessionId: creation.sessionId } : {}),
@@ -356,11 +420,65 @@ export function MiniAppAppsPage({
   });
 
   const rememberCreation = (creation: WebuiMiniAppCreation): void => {
+    setRecordDetails((current) => ({
+      ...current,
+      [creation.id]: { loading: false, creation },
+    }));
     setCreations((current) => [
       toSummary(creation),
       ...current.filter((item) => item.id !== creation.id),
     ]);
-    setShowRecords(true);
+  };
+
+  const toggleRecordDetail = async (
+    creation: WebuiMiniAppCreationSummary,
+  ): Promise<void> => {
+    if (expandedRecordId === creation.id) {
+      setExpandedRecordId(undefined);
+      return;
+    }
+    setExpandedRecordId(creation.id);
+    const current = recordDetails[creation.id];
+    if (current?.creation || current?.loading) return;
+    const readDetail = launchpad?.detail;
+    if (!readDetail) return;
+    setRecordDetails((existing) => ({
+      ...existing,
+      [creation.id]: { loading: true },
+    }));
+    try {
+      const creationDetail = await readDetail({ creationId: creation.id });
+      setRecordDetails((existing) => ({
+        ...existing,
+        [creation.id]: { loading: false, creation: creationDetail },
+      }));
+    } catch (failure) {
+      setRecordDetails((existing) => ({
+        ...existing,
+        [creation.id]: {
+          loading: false,
+          error: failure instanceof Error ? failure.message : "无法读取完整摘要",
+        },
+      }));
+    }
+  };
+
+  const retryListing = (): void => {
+    void workflows?.loadListing();
+  };
+
+  const goToCreationFromRecords = (): void => {
+    focusComposerAfterRecords.current = true;
+    setShowRecords(false);
+    setMode("grid");
+  };
+
+  // The dialog's focus restoration returns focus to the toggle after exit;
+  // focusing the composer on the next frame lands after that cleanup.
+  const focusComposerAfterRecordsExit = (): void => {
+    if (!focusComposerAfterRecords.current) return;
+    focusComposerAfterRecords.current = false;
+    requestAnimationFrame(() => createFieldRef.current?.focus());
   };
 
   const nextRequestId = (): string => {
@@ -669,90 +787,166 @@ export function MiniAppAppsPage({
       : "已停用";
 
   const renderRecords = (): ReactElement => (
-    <section className="webui-miniapp-records" data-testid="miniapp-creation-records">
-      <header className="webui-miniapp-records-head">
-        <div>
-          <h2>创建记录</h2>
-          <span>{creations.length > 0 ? `${creations.length} 条` : "暂无记录"}</span>
-        </div>
-        <WebuiIconButton
-          label="关闭创建记录"
-          title="关闭"
-          tone="bare"
-          size="compact"
-          onClick={() => setShowRecords(false)}
-        >
-          <WebuiIconClose />
-        </WebuiIconButton>
-      </header>
+    <div className="webui-miniapp-records">
       {creations.length === 0 ? (
-        <p className="webui-miniapp-records-empty">还没有创建记录，在上方描述想做的应用即可开始。</p>
+        <div className="webui-miniapp-records-empty" data-testid="miniapp-records-empty">
+          <p>还没有创建记录。描述想做的应用后，创建记录会显示在这里。</p>
+          <WebuiButton
+            variant="primary"
+            size="compact"
+            data-testid="miniapp-records-create"
+            onClick={goToCreationFromRecords}
+          >
+            去创建应用
+          </WebuiButton>
+        </div>
       ) : (
         <ul className="webui-miniapp-records-list" data-testid="miniapp-launchpad-list">
-          {creations.map((creation) => (
-            <li key={creation.id} data-testid={`miniapp-launchpad-item-${creation.id}`}>
-              <div className="webui-miniapp-record-copy">
-                <strong>{creation.title}</strong>
-                <span data-status={creation.status}>{webuiMiniAppCreationStatusLabel(creation.status)}</span>
-              </div>
-              <div className="webui-miniapp-record-actions">
-                {creation.status !== "ready" ? (
-                  <>
+          {creations.map((creation) => {
+            const expanded = expandedRecordId === creation.id;
+            const detailState = recordDetails[creation.id];
+            const detailText =
+              detailState?.creation?.requirements ||
+              detailState?.creation?.sourceSummary ||
+              detailState?.creation?.sourceTitle ||
+              creation.title;
+            const detailId = `miniapp-record-detail-${creation.id}`;
+            const createdAtIso = Number.isFinite(creation.createdAt)
+              ? new Date(creation.createdAt).toISOString()
+              : undefined;
+            return (
+              <li key={creation.id} data-testid={`miniapp-launchpad-item-${creation.id}`}>
+                <div className="webui-miniapp-record-main">
+                  <div className="webui-miniapp-record-copy">
+                    <strong title={detailText}>{creation.title}</strong>
+                    <div className="webui-miniapp-record-meta">
+                      <span data-status={creation.status}>
+                        {webuiMiniAppCreationStatusLabel(creation.status)}
+                      </span>
+                      {createdAtIso ? (
+                        <time
+                          className="webui-miniapp-record-time"
+                          dateTime={createdAtIso}
+                        >
+                          {webuiMiniAppCreationTime(creation.createdAt)}
+                        </time>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="webui-miniapp-record-actions">
                     <WebuiButton
                       variant="quiet-subtle"
                       size="compact"
-                      disabled={busy === creation.id}
-                      data-testid={`miniapp-launchpad-stop-${creation.id}`}
-                      onClick={() => void runCreation(creation.id, () => launchpad!.stop(creation.id))}
+                      aria-expanded={expanded}
+                      aria-controls={expanded ? detailId : undefined}
+                      data-testid={`miniapp-launchpad-detail-toggle-${creation.id}`}
+                      onClick={() => void toggleRecordDetail(creation)}
                     >
-                      停止
+                      {expanded ? "收起摘要" : "展开摘要"}
                     </WebuiButton>
-                    <WebuiButton
-                      variant="quiet-subtle"
-                      size="compact"
-                      disabled={busy === creation.id}
-                      data-testid={`miniapp-launchpad-remove-${creation.id}`}
-                      onClick={() => void runCreation(creation.id, () => launchpad!.remove(creation.id))}
-                    >
-                      移除
-                    </WebuiButton>
-                  </>
-                ) : null}
-                {creation.status === "ready" && launchpad?.maintain ? (
-                  <WebuiButton
-                    variant="secondary"
-                    size="compact"
-                    disabled={busy === `maintain-${creation.id}`}
-                    data-testid={`miniapp-launchpad-maintain-${creation.id}`}
-                    onClick={() => void maintain(creation, false)}
+                    {webuiMiniAppCreationCanStop(creation.status) ? (
+                      <WebuiButton
+                        variant="quiet-subtle"
+                        size="compact"
+                        disabled={busy === creation.id}
+                        data-testid={`miniapp-launchpad-stop-${creation.id}`}
+                        onClick={() =>
+                          void runCreation(creation.id, () => launchpad!.stop(creation.id))
+                        }
+                      >
+                        停止
+                      </WebuiButton>
+                    ) : null}
+                    {creation.status !== "ready" ? (
+                      <WebuiButton
+                        variant="quiet-subtle"
+                        size="compact"
+                        disabled={busy === creation.id}
+                        data-testid={`miniapp-launchpad-remove-${creation.id}`}
+                        onClick={() =>
+                          void runCreation(creation.id, () => launchpad!.remove(creation.id))
+                        }
+                      >
+                        移除
+                      </WebuiButton>
+                    ) : null}
+                    {creation.status === "ready" && launchpad?.maintain ? (
+                      <WebuiButton
+                        variant="secondary"
+                        size="compact"
+                        disabled={busy === `maintain-${creation.id}`}
+                        data-testid={`miniapp-launchpad-maintain-${creation.id}`}
+                        onClick={() => void maintain(creation, false)}
+                      >
+                        维护
+                      </WebuiButton>
+                    ) : null}
+                    {creation.status === "ready" &&
+                    launchpad?.maintain &&
+                    recoverPluginId === creation.pluginId ? (
+                      <WebuiButton
+                        variant="secondary"
+                        size="compact"
+                        disabled={busy === `maintain-${creation.id}`}
+                        data-testid={`miniapp-launchpad-recover-${creation.id}`}
+                        onClick={() => void maintain(creation, true)}
+                      >
+                        恢复维护
+                      </WebuiButton>
+                    ) : null}
+                  </div>
+                </div>
+                {expanded ? (
+                  <div
+                    className="webui-miniapp-record-detail"
+                    id={detailId}
+                    data-testid={`miniapp-launchpad-detail-${creation.id}`}
                   >
-                    维护
-                  </WebuiButton>
+                    {detailState?.loading ? (
+                      <FeedbackBusy label="正在读取完整摘要…" />
+                    ) : (
+                      <p>
+                        {detailState?.error
+                          ? `无法读取完整摘要：${detailState.error}`
+                          : detailText}
+                      </p>
+                    )}
+                  </div>
                 ) : null}
-                {creation.status === "ready" &&
-                launchpad?.maintain &&
-                recoverPluginId === creation.pluginId ? (
-                  <WebuiButton
-                    variant="secondary"
-                    size="compact"
-                    disabled={busy === `maintain-${creation.id}`}
-                    data-testid={`miniapp-launchpad-recover-${creation.id}`}
-                    onClick={() => void maintain(creation, true)}
-                  >
-                    恢复维护
-                  </WebuiButton>
-                ) : null}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
-    </section>
+    </div>
   );
 
   const renderStack = (): ReactElement => {
     if (loading && rows.length === 0) {
-      return <FeedbackBusy label="加载中…" />;
+      return (
+        <div className="webui-miniapp-stack-loading" data-testid="miniapp-stack-loading">
+          <FeedbackBusy label="加载中…" />
+        </div>
+      );
+    }
+    if (error && rows.length === 0) {
+      return (
+        <div className="webui-miniapp-empty" data-testid="miniapp-stack-error">
+          <FeedbackError
+            message={`应用列表加载失败：${error}`}
+            action={
+              <WebuiButton
+                variant="secondary"
+                size="compact"
+                data-testid="miniapp-stack-retry"
+                onClick={retryListing}
+              >
+                重试
+              </WebuiButton>
+            }
+          />
+        </div>
+      );
     }
     if (visibleRows.length === 0) {
       return (
@@ -815,7 +1009,7 @@ export function MiniAppAppsPage({
                   style={style}
                   data-testid={`miniapp-stack-card-${row.pluginId}`}
                   data-selected={selected ? "true" : "false"}
-                  data-webui-card-motion="lift"
+                  data-webui-motion-card="lift"
                   data-openable={row.enabled && !primaryDisabled(row)}
                   data-offset={offset}
                   aria-hidden={ariaHidden}
@@ -892,7 +1086,13 @@ export function MiniAppAppsPage({
           </div>
         ) : null}
 
-        <div className="webui-miniapp-stack-dock" role="navigation" aria-label="应用 Dock" data-testid="miniapp-stack-dock">
+        <div
+          ref={dockRef}
+          className="webui-miniapp-stack-dock"
+          role="navigation"
+          aria-label="应用 Dock"
+          data-testid="miniapp-stack-dock"
+        >
           {visibleRows.map((row) => {
             const current = row.pluginId === selectedRow?.pluginId;
             return (
@@ -900,6 +1100,7 @@ export function MiniAppAppsPage({
                 type="button"
                 key={`dock-${row.pluginId}`}
                 className={`webui-miniapp-dock-item${current ? " is-current" : ""}`}
+                data-miniapp-dock-id={row.pluginId}
                 aria-label={row.name}
                 aria-pressed={current}
                 data-testid={`miniapp-dock-${row.pluginId}`}
@@ -948,6 +1149,7 @@ export function MiniAppAppsPage({
             <div className="webui-miniapp-composer" data-testid="miniapp-create-composer">
               <WebuiTextarea
                 ref={createFieldRef}
+                className="webui-miniapp-composer-field"
                 controlSize="compact"
                 rows={2}
                 value={requirements}
@@ -1022,18 +1224,39 @@ export function MiniAppAppsPage({
           </div>
         </header>
         {loading && rows.length === 0 ? (
-          <div className="webui-miniapp-grid" aria-hidden="true" data-testid="miniapp-apps-loading">
+          <>
             <FeedbackLiveRegion screenReaderOnly testId="miniapp-apps-loading-status">
               正在加载应用…
             </FeedbackLiveRegion>
-            {Array.from({ length: 6 }, (_, index) => (
-              <div className="webui-miniapp-card-skeleton" key={`loading-${index}`}>
-                <WebuiSkeleton />
-                <WebuiSkeleton />
-                <WebuiSkeleton />
-              </div>
-            ))}
-          </div>
+            <div
+              className="webui-miniapp-grid"
+              aria-hidden="true"
+              data-testid="miniapp-apps-loading"
+            >
+              {Array.from({ length: 6 }, (_, index) => (
+                <div className="webui-miniapp-card-skeleton" key={`loading-${index}`}>
+                  <WebuiSkeleton />
+                  <WebuiSkeleton />
+                  <WebuiSkeleton />
+                </div>
+              ))}
+            </div>
+          </>
+        ) : error && rows.length === 0 ? (
+          <FeedbackError
+            testId="miniapp-grid-error"
+            message={`应用列表加载失败：${error}`}
+            action={
+              <WebuiButton
+                variant="secondary"
+                size="compact"
+                data-testid="miniapp-grid-retry"
+                onClick={retryListing}
+              >
+                重试
+              </WebuiButton>
+            }
+          />
         ) : visibleRows.length === 0 ? (
           <FeedbackEmpty
             testId="miniapp-grid-empty"
@@ -1055,7 +1278,7 @@ export function MiniAppAppsPage({
                   data-status={row.enabled ? row.status : "disabled"}
                 >
                   <WebuiMotionSlot kind="feedback">
-                    <WebuiCard as="article" className="webui-miniapp-card" data-webui-card-motion="lift" data-openable={row.enabled && !primaryDisabled(row)}>
+                    <WebuiCard as="article" className="webui-miniapp-card" data-webui-motion-card="lift" data-openable={row.enabled && !primaryDisabled(row)}>
                       {row.enabled && !primaryDisabled(row) ? (
                         <button
                           type="button"
@@ -1176,11 +1399,23 @@ export function MiniAppAppsPage({
         </div>
       </header>
 
-      {showRecords && available ? renderRecords() : null}
-
       <div className="webui-miniapp-apps-body">
         {mode === "stack" ? renderStack() : renderGrid()}
       </div>
+
+      <WebuiDialog
+        id="miniapp-creation-records"
+        testId="miniapp-creation-records"
+        open={showRecords && available}
+        portalTarget={dom.portalTarget()}
+        title="创建记录"
+        description={creations.length > 0 ? `${creations.length} 条` : "暂无记录"}
+        dismissOnEscape
+        onClose={() => setShowRecords(false)}
+        onExitComplete={focusComposerAfterRecordsExit}
+      >
+        {renderRecords()}
+      </WebuiDialog>
 
       <WebuiDialog
         id="miniapp-permissions"
