@@ -263,6 +263,16 @@ test("the same long failure repeated near its deadline refreshes in place with a
   await page.waitForTimeout(5000);
   await tree.getByRole("button", { name: /same-2\.txt/u }).click();
   await expect(cards).toHaveCount(1);
+  // The repeated saying replaces the message element through React; wait for
+  // that render before holding the second element, so the comparison cannot
+  // race the state update.
+  await expect.poll(async () => {
+    const current = await cards.first().locator(".webui-toast-message").elementHandle();
+    if (!current) return false;
+    const differs = await firstMessage.evaluate((node, other) => node !== other, current);
+    await current.dispose();
+    return differs;
+  }).toBe(true);
   const secondMessage = await cards.first().locator(".webui-toast-message").elementHandle();
   expect(secondMessage).toBeTruthy();
   expect(await firstMessage.evaluate((node) => node.isConnected)).toBe(false);
