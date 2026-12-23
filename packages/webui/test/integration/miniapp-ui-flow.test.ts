@@ -98,6 +98,48 @@ describe("the Mini App management surface against the real host", () => {
     }
   }, 60_000);
 
+  it("opens a standalone tab from a short-window apps page and shows the real Mini App content", async () => {
+    const host = await bootRealHost({ dev: true, serveBuiltClient: true });
+    const client = await connect(host.url);
+    await publishLocalPackage(host.dataDir, PLUGIN);
+    await client.call("pluginManagement", {
+      action: "enablePlugin", input: { pluginName: PLUGIN, source: LOCAL_SOURCE },
+    });
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({
+        locale: "zh-CN",
+        viewport: { width: 1440, height: 900 },
+      });
+      await page.goto(`http://127.0.0.1:${host.tcpPort}/?token=miniapp-real-flow-token`);
+      await browserExpect(page.locator("#webui-root")).toBeVisible();
+      await page.getByRole("button", { name: "应用", exact: true }).click();
+      await browserExpect(page.getByTestId("miniapp-apps-page")).toBeVisible();
+      await browserExpect(page.getByTestId(`miniapp-app-status-${PLUGIN}`)).toHaveAttribute(
+        "data-status",
+        "stopped",
+      );
+
+      // Short window: the open action stays reachable, and the standalone tab
+      // shows the synthetic Mini App's own page rather than only the shell.
+      await page.setViewportSize({ width: 900, height: 320 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+      const open = page.getByTestId("miniapp-stack-open");
+      await open.scrollIntoViewIfNeeded();
+      await browserExpect(open).toBeInViewport({ ratio: 1 });
+      const popupPromise = page.waitForEvent("popup");
+      await open.click();
+      const popup = await popupPromise;
+      await popup.waitForLoadState("domcontentloaded");
+      await browserExpect(popup.frameLocator("iframe").getByText(PAGE_MARKER).first()).toBeVisible();
+      await browserExpect(popup.getByTestId("miniapp-standalone-session-ended")).toHaveCount(0);
+      await browserExpect(page.getByTestId("miniapp-apps-page")).toBeVisible();
+      await popup.close();
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
+
   for (const scenario of ["home", "return", "stop"] as const) {
     it(`the apps page handles ${scenario} without reloading the main document`, async () => {
       const host = await bootRealHost({ dev: true, serveBuiltClient: true });
