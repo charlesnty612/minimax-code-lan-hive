@@ -414,3 +414,239 @@ test("资料空间 explains sign-in and permission errors and retries", async ({
   await expect(dialog).toContainText("当前账号没有权限执行这个操作。");
   await dialog.locator('[data-webui-space-name-cancel]').click();
 });
+
+for (const theme of ["light", "dark"]) {
+  test(`瀑布流在${theme === "dark" ? "深色" : "浅色"}主题的明暗缩略图上常显文件名与操作`, async ({ page }) => {
+    await page.addInitScript((value) => window.localStorage.setItem("webui-theme", value), theme);
+    await page.route("**/space-content**", (route) => {
+      const url = new URL(route.request().url());
+      const fill = url.searchParams.get("nodeId") === "file-bright" ? "#ffffff" : "#000000";
+      return route.fulfill({
+        status: 200,
+        contentType: "image/svg+xml",
+        headers: { "x-content-type-options": "nosniff" },
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="${fill}"/></svg>`,
+      });
+    });
+    await configureFixture(page, () => {
+      const updatedAt = 1_700_000_000_000;
+      const files = [
+        {
+          nodeId: "file-bright",
+          path: "/bright.svg",
+          name: "明亮预览.svg",
+          type: "file",
+          mimeType: "image/svg+xml",
+          sizeBytes: 120,
+          updatedAt: updatedAt + 20,
+          readonly: false,
+          favorited: false,
+        },
+        {
+          nodeId: "file-dark",
+          path: "/dark.svg",
+          name: "深色预览.svg",
+          type: "file",
+          mimeType: "image/svg+xml",
+          sizeBytes: 120,
+          updatedAt: updatedAt + 10,
+          readonly: false,
+          favorited: false,
+        },
+      ];
+      window.__fixture.setSpaceState({
+        folders: { "/": files },
+        contents: {
+          "file-bright": '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#ffffff"/></svg>',
+          "file-dark": '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#000000"/></svg>',
+        },
+      });
+    });
+    await openApp(page);
+    await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(theme === "dark");
+    await page.locator('[data-webui-nav-item="资料空间"]').click();
+    await expect(page.getByTestId("space-page")).toBeVisible();
+    await expect(page.locator("[data-webui-space-item]")).toHaveCount(2);
+    await expect(page.getByTestId("space-layout-flow")).toHaveAttribute("aria-pressed", "true");
+
+    for (const [nodeId, name] of [["file-bright", "明亮预览.svg"], ["file-dark", "深色预览.svg"]]) {
+      const item = page.locator(`[data-webui-space-item="${nodeId}"]`);
+      const cover = item.locator(".webui-space-cover img");
+      await expect(cover).toBeVisible();
+      await expect.poll(() => cover.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+      const view = await item.locator(".webui-space-name-block").evaluate((block, expectedName) => {
+        const style = getComputedStyle(block);
+        const name = block.querySelector(".webui-space-name");
+        const blockRect = block.getBoundingClientRect();
+        const tileRect = block.closest(".webui-space-tile").getBoundingClientRect();
+        const nameRect = name.getBoundingClientRect();
+        return {
+          nameText: name.textContent,
+          opacity: style.opacity,
+          color: style.color,
+          backgroundImage: style.backgroundImage,
+          textShadow: style.textShadow,
+          nameColor: getComputedStyle(name).color,
+          insideTile:
+            blockRect.left >= tileRect.left - 1 &&
+            blockRect.right <= tileRect.right + 1 &&
+            blockRect.top >= tileRect.top - 1 &&
+            blockRect.bottom <= tileRect.bottom + 1,
+          nameInsideBlock: nameRect.top >= blockRect.top - 1 && nameRect.bottom <= blockRect.bottom + 1,
+        };
+      }, name);
+      expect(view).toMatchObject({
+        nameText: name,
+        opacity: "1",
+        color: "rgb(255, 255, 255)",
+        nameColor: "rgb(255, 255, 255)",
+        insideTile: true,
+        nameInsideBlock: true,
+      });
+      expect(view.backgroundImage).toContain("linear-gradient");
+      expect(view.textShadow).not.toBe("none");
+    }
+
+    // The action row is the tile's menu; on a hover-capable pointer it
+    // reveals on focus and opens the rename dialog in either theme.
+    const firstItem = page.locator('[data-webui-space-item="file-bright"]');
+    const actions = firstItem.locator(".webui-space-row-actions");
+    await expect(actions).toHaveCSS("opacity", "0");
+    await page.locator('[data-webui-space-open="file-bright"]').focus();
+    await expect(actions).toHaveCSS("opacity", "1");
+    await expect(actions).toHaveCSS("pointer-events", "auto");
+    await expect(actions).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.locator('[data-webui-space-rename="file-bright"]').click();
+    const dialog = page.getByTestId("webui-space-name-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.locator('[data-webui-space-name-cancel="true"]').click();
+    await expect(dialog).toHaveCount(0);
+  });
+}
+
+test.describe("touch interaction", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("瀑布流在触摸设备上常显文件名与操作并能打开", async ({ page }) => {
+    await configureFixture(page, () => {
+      const files = [
+        {
+          nodeId: "touch-a",
+          path: "/touch-a.txt",
+          name: "touch-a.txt",
+          type: "file",
+          mimeType: "text/plain",
+          sizeBytes: 5,
+          updatedAt: 1_700_000_000_200,
+          readonly: false,
+          favorited: false,
+        },
+        {
+          nodeId: "touch-b",
+          path: "/touch-b.txt",
+          name: "touch-b.txt",
+          type: "file",
+          mimeType: "text/plain",
+          sizeBytes: 5,
+          updatedAt: 1_700_000_000_100,
+          readonly: false,
+          favorited: false,
+        },
+      ];
+      window.__fixture.setSpaceState({
+        folders: { "/": files },
+        contents: { "touch-a": "alpha", "touch-b": "beta" },
+      });
+    });
+    await openApp(page);
+    await page.getByRole("button", { name: "展开导航栏" }).tap();
+    await page.locator('[data-webui-nav-item="资料空间"]').tap();
+    await expect(page.locator("[data-webui-rail-scrim]")).toBeHidden();
+    await expect(page.getByTestId("space-page")).toBeVisible();
+    const media = await page.evaluate(() => ({
+      hover: matchMedia("(hover: hover)").matches,
+      fine: matchMedia("(pointer: fine)").matches,
+    }));
+    expect(media).toEqual({ hover: false, fine: false });
+
+    const item = page.locator('[data-webui-space-item="touch-a"]');
+    const actions = item.locator(".webui-space-row-actions");
+    await expect(item.locator(".webui-space-name-block")).toHaveCSS("opacity", "1");
+    await expect(item.locator(".webui-space-name")).toHaveText("touch-a.txt");
+    await expect(actions).toHaveCSS("opacity", "1");
+    await expect(actions).toHaveCSS("pointer-events", "auto");
+
+    await item.locator('[data-webui-space-favorite="touch-a"]').tap();
+    await expect(item.locator('[data-webui-space-favorite="touch-a"]')).toHaveAttribute("aria-pressed", "true");
+    await item.locator('[data-webui-space-rename="touch-a"]').tap();
+    const dialog = page.getByTestId("webui-space-name-dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.locator('[data-webui-space-name-cancel="true"]').tap();
+    await expect(dialog).toHaveCount(0);
+
+    await item.locator('[data-webui-space-open="touch-a"]').tap();
+    const preview = page.getByTestId("webui-space-preview-dialog");
+    await expect(preview).toBeVisible();
+    await expect(preview.locator('[data-webui-space-preview-text]')).toHaveText("alpha");
+    await preview.getByRole("button", { name: "关闭文件预览" }).tap();
+    await expect(preview).toHaveCount(0);
+  });
+});
+
+test("瀑布流在键盘聚焦时显示操作栏并可用", async ({ page }) => {
+  await configureFixture(page, () => {
+    const files = [
+      {
+        nodeId: "key-a",
+        path: "/key-a.txt",
+        name: "key-a.txt",
+        type: "file",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        updatedAt: 1_700_000_000_200,
+        readonly: false,
+        favorited: false,
+      },
+      {
+        nodeId: "key-b",
+        path: "/key-b.txt",
+        name: "key-b.txt",
+        type: "file",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        updatedAt: 1_700_000_000_100,
+        readonly: false,
+        favorited: false,
+      },
+    ];
+    window.__fixture.setSpaceState({
+      folders: { "/": files },
+      contents: { "key-a": "alpha", "key-b": "beta" },
+    });
+  });
+  await openApp(page);
+  await page.locator('[data-webui-nav-item="资料空间"]').click();
+  await expect(page.getByTestId("space-page")).toBeVisible();
+  await expect(page.getByTestId("space-layout-flow")).toHaveAttribute("aria-pressed", "true");
+
+  const item = page.locator('[data-webui-space-item="key-a"]');
+  const actions = item.locator(".webui-space-row-actions");
+  await expect(item.locator(".webui-space-name-block")).toHaveCSS("opacity", "1");
+  await expect(actions).toHaveCSS("opacity", "0");
+  await item.locator('[data-webui-space-open="key-a"]').focus();
+  await expect(actions).toHaveCSS("opacity", "1");
+  await expect(actions).toHaveCSS("pointer-events", "auto");
+
+  await page.keyboard.press("Tab");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-webui-space-favorite"))).toBe("key-a");
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (await page.evaluate(() => document.activeElement?.getAttribute("data-webui-space-rename") === "key-a")) break;
+    await page.keyboard.press("Tab");
+  }
+  expect(await page.evaluate(() => document.activeElement?.getAttribute("data-webui-space-rename"))).toBe("key-a");
+  await page.keyboard.press("Enter");
+  const dialog = page.getByTestId("webui-space-name-dialog");
+  await expect(dialog).toBeVisible();
+  await dialog.locator('[data-webui-space-name-cancel="true"]').click();
+  await expect(dialog).toHaveCount(0);
+});
