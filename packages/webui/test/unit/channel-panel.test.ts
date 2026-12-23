@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createWebuiChannelOwner,
+  WEBUI_CHANNEL_CREATED_NOT_LISTED,
   WEBUI_CHANNEL_UNAVAILABLE,
   type WebuiChannelSnapshot,
 } from "../../src/client/features/channel/application/channel-owner.js";
@@ -430,6 +431,110 @@ describe("the 接入 IM owner", () => {
     expect(owner.getSnapshot().actionError).toBe(
       "CHANNEL_CONNECTIONS_UNAVAILABLE: no connection store",
     );
+  });
+
+  it("keeps the current selection and reports failure when the post-create refresh fails", async () => {
+    let fail = false;
+    const started: string[] = [];
+    const owner = createWebuiChannelOwner({
+      port: {
+        listChannelConnections: async () => {
+          if (fail) throw new Error("the channel list went away");
+          return {
+            connections: [
+              boundWechat({ connectionId: "connection_old_a" }),
+              boundWechat({ connectionId: "connection_old_b" }),
+            ],
+          };
+        },
+        prepareChannelConnection: async () => {
+          fail = true;
+          return { success: true };
+        },
+        startChannelWechatBind: async (request) => {
+          started.push(request.connectionId ?? "");
+          return { ok: true, sessionId: "unused" };
+        },
+      },
+    });
+
+    await owner.load();
+    await owner.select("connection_old_a");
+    const result = await owner.addBot("wechat");
+
+    expect(result).toEqual({ ok: false, message: "the channel list went away" });
+    expect(owner.getSnapshot().selectedId).toBe("connection_old_a");
+    expect(owner.getSnapshot().status).toBe("error");
+    expect(started).toEqual([]);
+  });
+
+  it("keeps the current selection when the post-create refresh omits the new bot", async () => {
+    const started: string[] = [];
+    const owner = createWebuiChannelOwner({
+      port: {
+        listChannelConnections: async () => ({
+          connections: [
+            boundWechat({ connectionId: "connection_old_a" }),
+            boundWechat({ connectionId: "connection_old_b" }),
+          ],
+        }),
+        prepareChannelConnection: async () => ({ success: true }),
+        startChannelWechatBind: async (request) => {
+          started.push(request.connectionId ?? "");
+          return { ok: true, sessionId: "unused" };
+        },
+      },
+    });
+
+    await owner.load();
+    await owner.select("connection_old_a");
+    const result = await owner.addBot("wechat");
+
+    expect(result.ok).toBe(false);
+    expect(owner.getSnapshot().selectedId).toBe("connection_old_a");
+    expect(owner.getSnapshot().status).toBe("ready");
+    expect(owner.getSnapshot().actionError).toBe(WEBUI_CHANNEL_CREATED_NOT_LISTED);
+    expect(started).toEqual([]);
+  });
+
+  it("selects the newly created bot instead of the previous selection", async () => {
+    let prepared = false;
+    const owner = createWebuiChannelOwner({
+      port: {
+        listChannelConnections: async () => ({
+          connections: [
+            boundWechat({ connectionId: "connection_old_a" }),
+            boundWechat({ connectionId: "connection_old_b" }),
+            ...(prepared
+              ? [
+                  connection({
+                    connectionId: "connection_new",
+                    channel: "wechat",
+                    state: "configured",
+                  }),
+                ]
+              : []),
+          ],
+        }),
+        prepareChannelConnection: async () => {
+          prepared = true;
+          return { success: true };
+        },
+        startChannelWechatBind: async () => ({
+          ok: true,
+          sessionId: "sess-new",
+          qrContent: "https://liteapp.weixin.qq.com/q/new",
+        }),
+      },
+    });
+
+    await owner.load();
+    await owner.select("connection_old_a");
+    const result = await owner.addBot("wechat");
+
+    expect(result).toEqual({ ok: true });
+    expect(owner.getSnapshot().selectedId).toBe("connection_new");
+    expect(owner.getSnapshot().authorization?.connectionId).toBe("connection_new");
   });
 
   it("starts the authorization of an unbound bot as soon as its card is shown", async () => {

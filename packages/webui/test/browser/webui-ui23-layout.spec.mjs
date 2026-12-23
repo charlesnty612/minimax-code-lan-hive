@@ -296,7 +296,7 @@ test.describe("UI-23 C narrow layouts", () => {
     await expect(list).toBeHidden();
     await expect(detail).toBeVisible();
     await expect(back).toBeVisible();
-    await expect(back.evaluate((node) => getComputedStyle(node).display)).toBe("inline-flex");
+    expect(await back.evaluate((node) => getComputedStyle(node).display)).toBe("inline-flex");
     await expect(page.getByTestId("authorization-qr-code")).toBeVisible();
     await expect(detail).toContainText("扫描二维码绑定");
     await expect.poll(() => page.evaluate(() =>
@@ -305,6 +305,130 @@ test.describe("UI-23 C narrow layouts", () => {
       ),
     )).toBe(true);
     await page.screenshot({ path: testInfo.outputPath("channel-narrow-create-next-step.png"), fullPage: true });
+  });
+
+  test("14c: a create whose list refresh fails keeps the narrow list instead of opening an old bot", async ({ page }, testInfo) => {
+    await configureFixture(page, () => {
+      window.__fixture.setResponse("listChannelConnections", {
+        connections: [
+          {
+            connectionId: "old-a",
+            channel: "wechat",
+            agentName: "mavis",
+            projectKey: null,
+            state: "bound",
+            binding: { bindingId: "binding-old-a", externalId: "wechat:old-a", currentSessionId: "s1" },
+          },
+          {
+            connectionId: "old-b",
+            channel: "wechat",
+            agentName: "mavis",
+            projectKey: null,
+            state: "bound",
+            binding: { bindingId: "binding-old-b", externalId: "wechat:old-b", currentSessionId: "s2" },
+          },
+        ],
+      });
+      window.__fixture.setResponse("getChannelMessageFilter", { mode: "full", includeToolSummary: false });
+      window.__fixture.setResponse("checkChannelConfig", { configured: true });
+      window.__fixture.setResponse("prepareChannelConnection", { success: true });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "#session=A");
+    await page.getByRole("button", { name: "远程", exact: true }).click();
+    await page.getByText("接入 IM", { exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    const panel = page.locator('[data-webui-component="channel-connect-panel"]');
+    const list = page.locator('[data-webui-component="channel-connection-list"]');
+    const detail = page.locator('[data-webui-component="channel-connection-detail"]');
+    await expect(panel).toHaveAttribute("data-webui-channel-detail-open", "false");
+    await expect(page.locator('[data-webui-channel-row="old-a"]')).toHaveAttribute("aria-pressed", "true");
+
+    await page.evaluate(() => {
+      window.__fixture.setResponse("listChannelConnections", {
+        __fixtureRefusal: { code: "CHANNEL_LIST_FAILED", message: "读取 IM 接入列表失败" },
+      });
+    });
+    await page.locator('[data-webui-channel-new="true"]').click();
+    await expect(page.getByRole("menu").first()).toBeVisible();
+    await page.getByRole("menuitem", { name: "微信" }).click();
+
+    await expect.poll(() => page.evaluate(() =>
+      window.__fixture.requests.some((request) =>
+        request.operation === "prepareChannelConnection" && request.body?.platform === "wechat",
+      ),
+    )).toBe(true);
+    await expect(panel).toHaveAttribute("data-webui-channel-detail-open", "false");
+    await expect(list).toBeVisible();
+    await expect(detail).toBeHidden();
+    await expect(page.locator('[data-webui-channel-row="old-a"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-webui-channel-row="old-b"]')).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator('[data-webui-toast-tone="error"]')).toContainText("读取 IM 接入列表失败");
+    await page.screenshot({ path: testInfo.outputPath("channel-narrow-create-refresh-failed.png"), fullPage: true });
+
+    await page.locator('[data-webui-channel-row="old-b"]').click();
+    await expect(panel).toHaveAttribute("data-webui-channel-detail-open", "true");
+    await expect(detail).toBeVisible();
+    await expect(page.locator('[data-webui-channel-row="old-b"]')).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("14d: a create whose refresh omits the new bot keeps the narrow list and reports why", async ({ page }, testInfo) => {
+    await configureFixture(page, () => {
+      window.__fixture.setResponse("listChannelConnections", {
+        connections: [
+          {
+            connectionId: "old-a",
+            channel: "wechat",
+            agentName: "mavis",
+            projectKey: null,
+            state: "bound",
+            binding: { bindingId: "binding-old-a", externalId: "wechat:old-a", currentSessionId: "s1" },
+          },
+          {
+            connectionId: "old-b",
+            channel: "wechat",
+            agentName: "mavis",
+            projectKey: null,
+            state: "bound",
+            binding: { bindingId: "binding-old-b", externalId: "wechat:old-b", currentSessionId: "s2" },
+          },
+        ],
+      });
+      window.__fixture.setResponse("getChannelMessageFilter", { mode: "full", includeToolSummary: false });
+      window.__fixture.setResponse("checkChannelConfig", { configured: true });
+      window.__fixture.setResponse("prepareChannelConnection", { success: true });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "#session=A");
+    await page.getByRole("button", { name: "远程", exact: true }).click();
+    await page.getByText("接入 IM", { exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    const panel = page.locator('[data-webui-component="channel-connect-panel"]');
+    const list = page.locator('[data-webui-component="channel-connection-list"]');
+    const detail = page.locator('[data-webui-component="channel-connection-detail"]');
+    await expect(panel).toHaveAttribute("data-webui-channel-detail-open", "false");
+    await expect(page.locator('[data-webui-channel-row="old-a"]')).toHaveAttribute("aria-pressed", "true");
+
+    await page.locator('[data-webui-channel-new="true"]').click();
+    await expect(page.getByRole("menu").first()).toBeVisible();
+    await page.getByRole("menuitem", { name: "微信" }).click();
+
+    await expect.poll(() => page.evaluate(() =>
+      window.__fixture.requests.some((request) =>
+        request.operation === "prepareChannelConnection" && request.body?.platform === "wechat",
+      ),
+    )).toBe(true);
+    await expect(panel).toHaveAttribute("data-webui-channel-detail-open", "false");
+    await expect(list).toBeVisible();
+    await expect(detail).toBeHidden();
+    await expect(page.locator('[data-webui-channel-row="old-a"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-webui-channel-row="old-b"]')).toHaveAttribute("aria-pressed", "false");
+    await expect(page.locator('[data-webui-toast-tone="error"]')).toContainText(
+      "创建 Bot 后未在列表中找到新连接，请重试。",
+    );
+    await page.screenshot({ path: testInfo.outputPath("channel-narrow-create-missing.png"), fullPage: true });
   });
 
   test("15: remote control illustration follows the container and keeps pairing controls intact", async ({ page }, testInfo) => {

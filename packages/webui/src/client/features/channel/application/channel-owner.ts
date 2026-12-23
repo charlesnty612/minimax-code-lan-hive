@@ -124,6 +124,7 @@ export interface WebuiChannelOwner {
 export const WEBUI_CHANNEL_UNAVAILABLE =
   "这个运行时无法管理 IM 接入（宿主没有 IM 通道服务）。";
 export const WEBUI_CHANNEL_READ_FAILED = "读取 IM 接入列表失败。";
+export const WEBUI_CHANNEL_CREATED_NOT_LISTED = "创建 Bot 后未在列表中找到新连接，请重试。";
 export const WEBUI_CHANNEL_FAILED = "操作 IM 接入失败。";
 export const WEBUI_CHANNEL_FILTER_FAILED = "读取消息过滤设置失败。";
 /** The refusal a host without the WeChat authorization route answers the create flow with. */
@@ -439,12 +440,24 @@ export function createWebuiChannelOwner(
       }
       publish({ ...snapshot, actionError: undefined });
       await load();
+      if (disposed) return { ok: false, message: WEBUI_CHANNEL_FAILED };
+      // A failed refresh leaves the previous list in place; that list cannot name
+      // the bot that was just prepared, so opening it would show an old bot.
+      if (snapshot.status === "error") {
+        return { ok: false, message: snapshot.error ?? WEBUI_CHANNEL_READ_FAILED };
+      }
       const created =
         snapshot.connections.find(
           (entry) => !known.has(entry.connectionId) && entry.channel === platform,
-        ) ?? [...snapshot.connections].reverse().find((entry) => entry.channel === platform);
-      if (!created) return { ok: true };
+        );
+      if (!created) {
+        publish({ ...snapshot, actionError: WEBUI_CHANNEL_CREATED_NOT_LISTED });
+        return { ok: false, message: WEBUI_CHANNEL_CREATED_NOT_LISTED };
+      }
       await select(created.connectionId, true);
+      if (disposed || snapshot.selectedId !== created.connectionId) {
+        return { ok: false, message: WEBUI_CHANNEL_FAILED };
+      }
       return { ok: true };
     } catch (error) {
       const message = failureMessage(error);
