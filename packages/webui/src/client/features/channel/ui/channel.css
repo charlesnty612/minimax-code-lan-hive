@@ -1,0 +1,39 @@
+/* channel — the 接入 IM tab's list and detail layout. */
+@layer components {
+  /* The tab's own width decides whether its list and detail can sit side by
+   * side, rather than the window: the remote page shares the surface with the
+   * navigation rail, and the rail can change width without a window resize. */
+  .webui-channel-connect-panel {
+    container: webui-channel-connect / inline-size;
+  }
+  .webui-channel-connection-list {
+    width: 220px;
+    flex: 0 0 auto;
+  }
+  .webui-channel-connection-detail {
+    width: 680px;
+  }
+  .webui-channel-detail-back {
+    display: none;
+    margin-bottom: var(--spacing_8);
+  }
+  /* Narrower than the two panes together: one pane at a time. The list comes
+   * first, selecting a bot shows its detail, and the back control returns to
+   * the list without clearing the selection. */
+  @container webui-channel-connect (max-width: 915px) {
+    .webui-channel-connection-list,
+    .webui-channel-connection-detail {
+      width: 100%;
+      flex: 1 1 auto;
+    }
+    .webui-channel-connect-panel[data-webui-channel-detail-open="false"] .webui-channel-connection-detail {
+      display: none;
+    }
+    .webui-channel-connect-panel[data-webui-channel-detail-open="true"] .webui-channel-connection-list {
+      display: none;
+    }
+    .webui-channel-detail-back {
+      display: inline-flex;
+    }
+  }
+}

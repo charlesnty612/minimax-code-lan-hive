@@ -266,6 +266,7 @@
   .webui-plugin-page-content:has(> .webui-agent-editor) {
     height: 100%;
     min-height: 0;
+    container: webui-agent-editor / inline-size;
   }
   .webui-plugin-page-content > .webui-feedback--empty {
     align-items: center;
@@ -530,6 +531,15 @@
     opacity: 1;
     pointer-events: auto;
   }
+  /* Touch and other non-hover pointers cannot reveal the row actions by
+   * hovering, so they stay visible; the item's right padding already reserves
+   * their room so a long name cannot cover them. */
+  @media (hover: none), (pointer: coarse) {
+    .webui-agent-row-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
   .webui-agent-list-item > .webui-agent-avatar {
     width: 32px;
     height: 32px;
@@ -565,6 +575,7 @@
     gap: 10px;
     color: var(--text_default_primary);
     font-size: var(--size_14);
+    overflow-wrap: anywhere;
   }
   .webui-agent-prompt {
     width: 100%;
@@ -691,23 +702,6 @@
    * forms stack.
    */
   @container webui-dialog-surface (max-width: 620px) {
-    .webui-agent-editor {
-      grid-template-columns: 1fr;
-      min-height: 0;
-      gap: 22px;
-    }
-    .webui-agent-list {
-      max-height: 240px;
-      overflow-y: auto;
-    }
-    .webui-agent-fields {
-      grid-template-columns: minmax(80px, 0.5fr) minmax(0, 1fr);
-      gap: 18px var(--spacing_12);
-    }
-    .webui-agent-prompt {
-      height: min(260px, 38vh);
-      max-height: 38vh;
-    }
     .webui-plugin-form {
       grid-template-columns: 1fr;
     }
@@ -725,6 +719,45 @@
     }
     .webui-mcp-form-fields {
       grid-template-columns: 1fr;
+    }
+  }
+
+  /*
+   * The Agent page is a column of the plugin page, not a dialog: its list,
+   * detail and field columns answer the content frame's own width. Below the
+   * width that fits the list beside the detail, the list stacks above it with
+   * a capped scroll height, and the field columns narrow before wrapping to a
+   * single column. The edit dialog keeps its own rules above.
+   */
+  @container webui-agent-editor (max-width: 720px) {
+    .webui-agent-editor {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      gap: 22px;
+    }
+    .webui-plugin-management.is-managing .webui-agent-editor {
+      width: 100%;
+    }
+    .webui-agent-list {
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .webui-agent-fields {
+      grid-template-columns: minmax(100px, 0.65fr) minmax(0, 1fr);
+      gap: 18px var(--spacing_12);
+    }
+    .webui-agent-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--spacing_8);
+    }
+  }
+  @container webui-agent-editor (max-width: 440px) {
+    .webui-agent-fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .webui-agent-model-field {
+      grid-column: auto;
     }
   }
 }

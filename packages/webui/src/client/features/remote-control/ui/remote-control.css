@@ -21,6 +21,39 @@
 @layer components {
   .webui-remote-control {
     --webui-remote-control-space: clamp(8px, 1.78vh, 16px);
+    /* The illustration answers the width the tab actually has: the surface
+     * narrows when the navigation rail expands without the window resizing. */
+    container: webui-remote-control / inline-size;
+  }
+
+  /* Hidden until the tab has room for both its column and the phone; shrunk
+   * in the band before that, so pairing copy and actions keep their width. */
+  .webui-remote-control-illustration {
+    display: none;
+    width: 548px;
+    flex: 0 0 auto;
+    padding: var(--spacing_16);
+  }
+  .webui-remote-control-phone {
+    width: 400px;
+    flex: none;
+    border-radius: 44px;
+    object-fit: contain;
+  }
+  @container webui-remote-control (min-width: 1100px) {
+    .webui-remote-control-illustration {
+      display: block;
+    }
+  }
+  @container webui-remote-control (min-width: 900px) and (max-width: 1099px) {
+    .webui-remote-control-illustration {
+      display: block;
+      width: 360px;
+      padding: var(--spacing_12);
+    }
+    .webui-remote-control-phone {
+      width: 260px;
+    }
   }
 
   /* The column's own breathing room. */

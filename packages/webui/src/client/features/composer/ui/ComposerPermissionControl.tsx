@@ -101,6 +101,7 @@ export function WebuiComposerPermissionControl({
       side="top"
       align="start"
       offset={8}
+      collision="clamp"
       wrapperClassName="webui-composer-permission-wrap"
       className="webui-composer-permission-menu"
       trigger={(triggerProps) => (

@@ -197,7 +197,7 @@
     "features/browser/ui/BrowserPanel.public.tsx": "70e98a76996c62c1",
     "features/browser/ui/BrowserPanelHost.public.tsx": "8e1926d175cec27d",
     "features/browser/ui/BrowserSettingsPage.public.tsx": "84e3f06c4cc01d02",
-    "features/channel/ui/ChannelConnectPanel.public.tsx": "563803a624f2959b",
+    "features/channel/ui/ChannelConnectPanel.public.tsx": "e6aac09073c46061",
     "features/composer/ui/Composer.tsx": "8407f757f441a706",
     "features/composer/ui/ComposerEditorStaging.tsx": "20b375fa44faefd1",
     "features/composer/ui/ComposerMenus.tsx": "5b3e49891b2927bb",

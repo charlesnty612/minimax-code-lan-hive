@@ -16,6 +16,8 @@
  * Rendering goes through `renderToStaticMarkup` — this package has no jsdom.
  */
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import type { WebuiRemoteControlSnapshot } from "../../src/client/features/remote-control/application/remote-control-owner.js";
@@ -33,6 +35,12 @@ import {
 import { RemoteControlPanelView } from "../../src/client/features/remote-control/ui/RemoteControlPanel.public.js";
 
 const NOW_MS = 1_700_000_000_000;
+const remoteControlCss = readFileSync(
+  fileURLToPath(
+    new URL("../../src/client/features/remote-control/ui/remote-control.css", import.meta.url),
+  ),
+  "utf8",
+);
 
 function snapshot(overrides: Partial<WebuiRemoteControlSnapshot> = {}): WebuiRemoteControlSnapshot {
   return { status: "ready", link: { phase: "idle" }, loadedAtMs: NOW_MS, ...overrides };
@@ -43,6 +51,32 @@ function render(view: React.ReactElement): string {
 }
 
 describe("the remote-control page", () => {
+  it("sizes the phone illustration from the tab's own width", () => {
+    const markup = render(
+      <RemoteControlPanelView
+        snapshot={snapshot()}
+        nowMs={NOW_MS}
+        onConnect={() => {}}
+        onOpenSettings={() => {}}
+      />,
+    );
+    expect(markup).toContain('class="webui-remote-control-illustration"');
+    expect(markup).toContain('class="webui-remote-control-phone"');
+    expect(markup).not.toContain("lg:block");
+    expect(markup).not.toContain("w-[548px]");
+    expect(markup).not.toContain("w-[400px]");
+    expect(remoteControlCss).toContain("container: webui-remote-control / inline-size;");
+    expect(remoteControlCss).toMatch(
+      /@container webui-remote-control \(min-width: 1100px\)\s*\{[\s\S]*?\.webui-remote-control-illustration\s*\{[\s\S]*?display:\s*block;/,
+    );
+    expect(remoteControlCss).toMatch(
+      /@container webui-remote-control \(min-width: 900px\) and \(max-width: 1099px\)\s*\{[\s\S]*?width:\s*360px;[\s\S]*?\.webui-remote-control-phone\s*\{[\s\S]*?width:\s*260px;/,
+    );
+    expect(remoteControlCss).toMatch(
+      /\.webui-remote-control-illustration\s*\{[\s\S]*?display:\s*none;/,
+    );
+  });
+
   it("renders the remote-control copy in order", () => {
     const model = webuiRemoteControlPanelModel(snapshot(), NOW_MS);
 

@@ -507,6 +507,8 @@ describe("W0 · stylesheet composition", () => {
       "../features/transcript/ui/transcript-widgets.css",
       "../features/interactions/ui/plan-mode.css",
       "../features/remote-control/ui/remote-control.css",
+      // The 接入 IM tab's list/detail layout follows its own content width.
+      "../features/channel/ui/channel.css",
       // The SSH terminal window's own rules: the terminal's title, its
       // connection state and the dark viewport it is drawn in.
       "../features/ssh/ui/ssh.css",

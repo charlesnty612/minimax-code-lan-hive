@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { GENERIC_FILE_ROW_ORDER, GENERIC_RADIO_CONTRACT, GENERIC_SECTION_TEST_IDS, SETTINGS_GROUPS, SETTINGS_ICON_PATHS } from "../../src/client/features/settings/ui/SettingsModal.js";
 import { WEBUI_SETTINGS_TABS, filterSettingsTabs, HIDDEN_SETTINGS_GROUPS, resolveThemePreference } from "../../src/client/features/settings/projection/settings-view.js";
 import { DisabledBillingActions, UsageModelSettings } from "../../src/client/features/settings/ui/UsageModelSettings.js";
@@ -8,7 +10,38 @@ import { formatResetLabel, getActiveSourceBadge } from "../../src/client/feature
 import { projectProviderHeaders } from "../../src/client/features/models/projection/usage-settings.js";
 import { createWebuiBrowserDom } from "../../src/client/platform/browser-dom.js";
 
+const settingsCss = readFileSync(
+  fileURLToPath(new URL("../../src/client/features/settings/ui/settings.css", import.meta.url)),
+  "utf8",
+);
+const settingsSource = readFileSync(
+  fileURLToPath(
+    new URL("../../src/client/features/settings/ui/SettingsModal.public.tsx", import.meta.url),
+  ),
+  "utf8",
+);
+
 describe("settings registry", () => {
+  it("wraps the app-mode cards to one column and lets their copy grow", () => {
+    const options = settingsCss.match(/\.webui-mode-options\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(options).toContain("flex-wrap: wrap;");
+    const card = settingsCss.match(/\.webui-mode-card\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(card).toContain("height: auto;");
+    expect(card).toContain("flex: 1 1 280px;");
+    const inner = settingsCss.match(/\.webui-mode-inner\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(inner).toContain("height: auto;");
+    expect(inner).toContain("min-height: 114px;");
+    const copy = settingsCss.match(/\.webui-mode-copy\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(copy).toContain("padding-right: 28px;");
+    const copyText =
+      settingsCss.match(/\.webui-mode-copy strong,\s*\.webui-mode-copy span\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(copyText).toContain("white-space: normal;");
+    expect(copyText).toContain("overflow-wrap: anywhere;");
+    expect(copyText).not.toContain("white-space: nowrap;");
+    expect(settingsSource).toContain('title="适用于编程开发" description="保留技术细节与开发工具"');
+    expect(settingsSource).toContain('title="适用于日常工作" description="同样强大，减少技术细节干扰"');
+  });
+
   it("keeps the tab order, labels, and groups", () => {
     expect(WEBUI_SETTINGS_TABS.map((tab) => [tab.key, tab.group, tab.label])).toEqual([
       ["general", "preferences", "通用"],

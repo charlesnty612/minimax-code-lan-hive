@@ -89,6 +89,9 @@
 @import "../features/transcript/ui/transcript-widgets.css";
 @import "../features/interactions/ui/plan-mode.css";
 @import "../features/remote-control/ui/remote-control.css";
+/* The 接入 IM tab's list/detail layout follows its own content width, so a
+ * narrowed surface shows one pane at a time instead of squeezing detail. */
+@import "../features/channel/ui/channel.css";
 /* The SSH terminal window's own rules: the title's mark, the connection
  * state and the dark viewport the terminal is drawn in. They come with the
  * other feature rules, so the shared dialog shell above owns the frame and

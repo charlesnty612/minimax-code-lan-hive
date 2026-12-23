@@ -5577,6 +5577,7 @@
     "packages/webui/src/client/features/channel/contracts/channel-port.ts",
     "packages/webui/src/client/features/channel/projection/channel-panel.ts",
     "packages/webui/src/client/features/channel/ui/ChannelConnectPanel.public.tsx",
+    "packages/webui/src/client/features/channel/ui/channel.css",
     "packages/webui/src/client/features/composer/application/command-workflows.ts",
     "packages/webui/src/client/features/composer/application/composer-controller.ts",
     "packages/webui/src/client/features/composer/application/composer-history.ts",
