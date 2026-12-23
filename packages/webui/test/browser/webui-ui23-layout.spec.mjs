@@ -191,6 +191,7 @@ test.describe("UI-23 C narrow layouts", () => {
     await expect(list).toBeVisible();
     await expect(detail).toBeVisible();
     await expect(back).toBeHidden();
+    expect(await back.evaluate((node) => getComputedStyle(node).display)).toBe("none");
     const wide = await panel.evaluate((node) => {
       const listNode = node.querySelector('[data-webui-component="channel-connection-list"]');
       const detailNode = node.querySelector('[data-webui-component="channel-connection-detail"]');
@@ -217,6 +218,7 @@ test.describe("UI-23 C narrow layouts", () => {
     await expect(list).toBeHidden();
     await expect(detail).toBeVisible();
     await expect(back).toBeVisible();
+    expect(await back.evaluate((node) => getComputedStyle(node).display)).toBe("inline-flex");
     await expect(detail).toContainText("飞书 Bot B");
     await expect(detail.locator('[data-webui-channel-unbind="true"]')).toBeVisible();
     const narrowDetail = await panel.evaluate((node) => ({
@@ -244,6 +246,65 @@ test.describe("UI-23 C narrow layouts", () => {
     await expect(detail).toBeVisible();
     await expect(back).toBeHidden();
     await expect(page.locator('[data-webui-channel-row="a"]')).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("14b: creating a bot in the narrow channel flow opens its next step", async ({ page }, testInfo) => {
+    await configureFixture(page, () => {
+      window.__fixture.setResponse("listChannelConnections", { connections: [] });
+      window.__fixture.setResponse("prepareChannelConnection", { success: true });
+      window.__fixture.setResponse("startChannelWechatBind", {
+        ok: true,
+        sessionId: "qr-new-bot",
+        qrContent: "https://example.invalid/qr-new-bot",
+      });
+      window.__fixture.setResponse("getChannelWechatBindStatus", { status: "pending" });
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openApp(page, "#session=A");
+    await page.getByRole("button", { name: "远程", exact: true }).click();
+    await page.getByText("接入 IM", { exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    const panel = page.locator('[data-webui-component="channel-connect-panel"]');
+    const list = page.locator('[data-webui-component="channel-connection-list"]');
+    const detail = page.locator('[data-webui-component="channel-connection-detail"]');
+    const back = page.locator('[data-webui-channel-detail-back="true"]');
+    await expect(panel).toHaveAttribute("data-webui-channel-detail-open", "false");
+    await expect(list).toBeVisible();
+    await expect(detail).toBeHidden();
+
+    // The prepare answer stages the bot the runtime would return from the next
+    // read; the list response is updated after the initial empty read so the
+    // create path itself returns it.
+    await page.evaluate(() => {
+      window.__fixture.setResponse("listChannelConnections", {
+        connections: [{
+          connectionId: "created-bot",
+          channel: "wechat",
+          agentName: "mavis",
+          projectKey: null,
+          state: "configured",
+          wechat: { name: "created-bot" },
+        }],
+      });
+    });
+    await page.locator('[data-webui-channel-new="true"]').click();
+    await expect(page.getByRole("menu").first()).toBeVisible();
+    await page.getByRole("menuitem", { name: "微信" }).click();
+
+    await expect(panel).toHaveAttribute("data-webui-channel-detail-open", "true");
+    await expect(list).toBeHidden();
+    await expect(detail).toBeVisible();
+    await expect(back).toBeVisible();
+    await expect(back.evaluate((node) => getComputedStyle(node).display)).toBe("inline-flex");
+    await expect(page.getByTestId("authorization-qr-code")).toBeVisible();
+    await expect(detail).toContainText("扫描二维码绑定");
+    await expect.poll(() => page.evaluate(() =>
+      window.__fixture.requests.some((request) =>
+        request.operation === "prepareChannelConnection" && request.body?.platform === "wechat",
+      ),
+    )).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("channel-narrow-create-next-step.png"), fullPage: true });
   });
 
   test("15: remote control illustration follows the container and keeps pairing controls intact", async ({ page }, testInfo) => {

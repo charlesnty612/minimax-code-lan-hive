@@ -3,6 +3,7 @@
   "files": {
     "packages/webui/src/client/features/account/ui/account.css": [],
     "packages/webui/src/client/features/browser/ui/browser.css": [],
+    "packages/webui/src/client/features/channel/ui/channel.css": [],
     "packages/webui/src/client/features/composer/ui/composer.css": [],
     "packages/webui/src/client/features/design/ui/design-media.css": [],
     "packages/webui/src/client/features/design/ui/design-task-panel.css": [],

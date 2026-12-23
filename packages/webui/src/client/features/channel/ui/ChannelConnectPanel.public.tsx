@@ -726,7 +726,15 @@ export function ChannelConnectPanel(props: ChannelConnectPanelProps): ReactEleme
       <ChannelConnectPanelView
         snapshot={snapshot}
         onSelect={(connectionId) => void props.owner.select(connectionId)}
-        onAdd={(platform) => void props.owner.addBot(platform)}
+        onAdd={(platform) => {
+          // Creating a bot selects it so the next step is on screen. In the
+          // narrow layout that means switching from the list to the detail as
+          // soon as the create succeeded — including the QR or credential
+          // form that finishes the authorization.
+          void props.owner.addBot(platform).then((result) => {
+            if (result.ok) setDetailOpen(true);
+          });
+        }}
         onRefreshAuthorization={(connectionId) => void props.owner.refreshAuthorization(connectionId)}
         onUnbind={(connectionId) => void props.owner.disconnect(connectionId)}
         onDelete={(connectionId) => void props.owner.deleteBot(connectionId)}

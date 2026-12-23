@@ -678,6 +678,12 @@ describe("the rendered 接入 IM pane", () => {
     expect(panelSource).toContain("onSelect={(connectionId) => void props.owner.select(connectionId)}");
   });
 
+  it("opens the detail after a successful create so the narrow flow shows the next step", () => {
+    expect(panelSource).toMatch(
+      /props\.owner\.addBot\(platform\)\.then\(\(result\) => \{[\s\S]*?if \(result\.ok\) setDetailOpen\(true\);/u,
+    );
+  });
+
   it("switches list and detail by the panel's own width", () => {
     expect(channelCss).toContain("container: webui-channel-connect / inline-size;");
     expect(channelCss).toContain("@container webui-channel-connect (max-width: 915px)");
