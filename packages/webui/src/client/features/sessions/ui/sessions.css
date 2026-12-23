@@ -480,4 +480,34 @@
     color: var(--icon_default_tertiary);
   }
 
+  /* Touch and other non-hover pointers cannot discover row actions by
+   * hovering: keep them visible, reserve the title's room for them so a long
+   * name never runs under the buttons, and drop the trailing metadata that
+   * would otherwise share the same edge. Keyboard focus keeps the actions
+   * visible on hover-capable pointers through the rules above. */
+  @media (hover: none), (pointer: coarse) {
+    .webui-project-row-actions,
+    .webui-session-row-actions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .webui-pinned-session-row .webui-pinned-session-card > span:first-of-type {
+      padding-right: 88px;
+    }
+    .webui-pinned-agent-row .webui-pinned-agent-name {
+      padding-right: 60px;
+    }
+    .webui-project-session-row .webui-project-session-card > span:first-child {
+      padding-right: 88px;
+    }
+    .webui-project-child-session-row .webui-project-child-session-title {
+      padding-right: 28px;
+    }
+    .webui-pinned-session-row .webui-rail-session-meta,
+    .webui-project-session-row .webui-rail-session-meta,
+    .webui-project-child-session-row .webui-rail-session-meta {
+      display: none;
+    }
+  }
+
 }

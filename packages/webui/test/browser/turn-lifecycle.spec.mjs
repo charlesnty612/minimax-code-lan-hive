@@ -284,6 +284,7 @@ test("an open editor retains its draft but cannot submit during generation", asy
     messages: [{ msgId: "editable-user", role: "user", msgContent: "Previously completed input", actions: { rewind: true, edit: true } }],
   }));
   await openApp(page, "#session=A");
+  await page.locator('[data-testid="message-item"][data-message-id="editable-user"]').hover();
   await page.getByTestId("user-message-edit-button").click();
   const editor = page.getByTestId("user-message-inline-editor");
   await editor.getByRole("textbox").fill("Keep this edit draft");
@@ -308,6 +309,7 @@ test("an open rewind preview cannot confirm a concurrently started turn", async 
     window.__fixture.setResponse("getSessionRewindPreview", { sessionId: "A", userMessageId: "editable-user", turns: [] });
   });
   await openApp(page, "#session=A");
+  await page.locator('[data-testid="message-item"][data-message-id="editable-user"]').hover();
   await page.getByTestId("user-message-rewind-button").click();
   const dialog = page.getByTestId("rewind-preview-dialog");
   await expect(dialog.getByTestId("rewind-confirm-only")).toBeEnabled();

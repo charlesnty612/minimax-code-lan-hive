@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { WebuiIconContextPin } from "../../src/client/shell/icons.js";
 import { WebuiProjectList } from "../../src/client/features/sessions/ui/SessionRail.js";
@@ -18,6 +20,12 @@ function session(
 }
 
 const WORKSPACE = "/w/one";
+const sessionsCss = readFileSync(
+  fileURLToPath(
+    new URL("../../src/client/features/sessions/ui/sessions.css", import.meta.url),
+  ),
+  "utf8",
+);
 
 function project(over: Partial<WebuiClientProject> = {}): WebuiClientProject {
   return {
@@ -84,6 +92,25 @@ function pinGlyph(html: string, sessionId: string): string[] {
 }
 
 describe("the rail pin action", () => {
+  it("keeps row actions visible and reserves title space without a hover pointer", () => {
+    const touchStart = sessionsCss.indexOf("@media (hover: none), (pointer: coarse)");
+    expect(touchStart).toBeGreaterThan(-1);
+    const touch = sessionsCss.slice(touchStart);
+    expect(touch).toMatch(
+      /\.webui-project-row-actions,\s*\.webui-session-row-actions\s*\{[\s\S]*?opacity:\s*1;[\s\S]*?pointer-events:\s*auto;/,
+    );
+    expect(touch).toContain("padding-right: 88px;");
+    expect(touch).toContain("padding-right: 60px;");
+    expect(touch).toContain("padding-right: 28px;");
+    expect(touch).toContain(".webui-rail-session-meta");
+    expect(touch).toMatch(/display:\s*none;/);
+    expect(sessionsCss).toContain('.webui-project-session-row[data-webui-session-active="true"]');
+    expect(sessionsCss).toContain('.webui-pinned-agent-row[data-webui-agent-active="true"]');
+    expect(sessionsCss).toContain('.webui-project-session-row:has(:focus-visible) .webui-session-row-actions');
+    const html = renderProjectList({ pinnedSessions: { mvs_pinned: true } });
+    expect(html).toContain('title="更多操作"');
+  });
+
   it("uses one unpin action on an already pinned session row", () => {
     const html = renderProjectList({ pinnedSessions: { mvs_pinned: true } });
     const row = rowSlice(html, "mvs_pinned");

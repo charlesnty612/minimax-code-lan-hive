@@ -28,6 +28,7 @@ import { expect } from "@playwright/test";
 import {
   configureFixture,
   emitAgentMessage,
+  emitStream,
   liveIndicator,
   openApp,
   startTurn,
@@ -147,4 +148,73 @@ test("a PTC media note renders one attachment and adds no second row", async ({ 
   // second delivered-assets list.
   await expect(page.getByText("original 100x100", { exact: false })).toHaveCount(1);
   await expect(page.getByTestId("delivered-assets-list")).toHaveCount(1);
+});
+
+test("overlapping reasoning and a running PTC program share one live activity row", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "Run the synthetic PTC overlap");
+  await expect(liveIndicator(page)).toBeVisible();
+  await emitAgentMessage(page, "A", {
+    msg_id: "ptc-overlap-live",
+    parts: [
+      { id: "ptc-overlap-thinking", type: "thinking", content: "Checking the running program." },
+      { id: "ptc-overlap-text", type: "text", content: "Program is starting." },
+      {
+        id: "ptc-overlap-outer",
+        type: "tool_call",
+        tool_call: {
+          tool_call_name: "run_code",
+          tool_call_id: "outer-overlap-1",
+          tool_call_status: 1,
+          tool_call_args: JSON.stringify({ description: "watch overlap" }),
+        },
+      },
+    ],
+  });
+  const body = page.locator('[data-webui-assistant-body="ptc-overlap-live"]');
+  const liveRow = body.locator(".webui-turn-live-activity");
+  await expect(liveRow).toHaveCount(1);
+  await expect(body.locator('[data-webui-thinking-live-status="true"]')).toHaveCount(1);
+  await expect(body.locator('[data-webui-ptc-program-running="true"]')).toHaveCount(1);
+  await expect(body.locator('[data-testid="streaming-rose-loader"]')).toHaveCount(1);
+  await expect(liveRow).toContainText("运行代码 · 运行中");
+  await expect(liveRow).toContainText("推理中...");
+  const text = await liveRow.innerText();
+  expect(text.indexOf("运行代码 · 运行中")).toBeGreaterThan(-1);
+  expect(text.indexOf("运行代码 · 运行中")).toBeLessThan(text.indexOf("推理中..."));
+
+  const geometry = await liveRow.evaluate((row) => {
+    const loader = row.querySelector('[data-testid="streaming-rose-loader"]');
+    const copy = row.querySelector(".webui-turn-live-activity-copy");
+    if (!loader || !copy) return null;
+    const loaderBox = loader.getBoundingClientRect();
+    const copyBox = copy.getBoundingClientRect();
+    return {
+      loaderRight: loaderBox.right,
+      loaderCenter: (loaderBox.top + loaderBox.bottom) / 2,
+      copyLeft: copyBox.left,
+      copyCenter: (copyBox.top + copyBox.bottom) / 2,
+    };
+  });
+  expect(geometry).not.toBeNull();
+  expect(geometry.loaderRight).toBeLessThanOrEqual(geometry.copyLeft + 1);
+  expect(Math.abs(geometry.loaderCenter - geometry.copyCenter)).toBeLessThan(8);
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const loader = body.locator('[data-testid="streaming-rose-loader"]');
+  await loader.scrollIntoViewIfNeeded();
+  const first = await loader.screenshot({ path: test.info().outputPath("ptc-overlap-loader-frame-a.png") });
+  await page.waitForTimeout(350);
+  const second = await loader.screenshot({ path: test.info().outputPath("ptc-overlap-loader-frame-b.png") });
+  expect(Buffer.compare(first, second)).not.toBe(0);
+  await liveRow.screenshot({ path: test.info().outputPath("ptc-overlap-live-row.png") });
+
+  await body.getByTestId("turn-process-trigger").click();
+  await expect(liveRow).toHaveCount(1);
+  await expect(body.locator('[data-testid="streaming-rose-loader"]')).toHaveCount(1);
+  await expect(body).toContainText("Checking the running program.");
+
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  await expect(page.locator(".webui-turn-live-activity")).toHaveCount(0);
+  await expect(page.locator('[data-testid="streaming-rose-loader"]')).toHaveCount(0);
 });

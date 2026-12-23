@@ -129,6 +129,41 @@ function view(snap: WebuiChannelSnapshot, menuOpen = false): string {
   );
 }
 
+function viewWith(
+  snap: WebuiChannelSnapshot,
+  overrides: Partial<{
+    detailOpen: boolean;
+    onOpenDetail: () => void;
+    onCloseDetail: () => void;
+  }>,
+): string {
+  return renderToStaticMarkup(
+    createElement(ChannelConnectPanelView, {
+      snapshot: snap,
+      menuOpen: false,
+      deleting: false,
+      onSelect: noop,
+      onAdd: noop,
+      onRefreshAuthorization: noop,
+      onUnbind: noop,
+      onDelete: noop,
+      onBind: noop,
+      onUpdateFilter: noop,
+      onMenuOpenChange: noop,
+      onOpenDelete: noop,
+      onCloseDelete: noop,
+      ...overrides,
+    }),
+  );
+}
+
+const channelCss = readFileSync(
+  fileURLToPath(
+    new URL("../../src/client/features/channel/ui/channel.css", import.meta.url),
+  ),
+  "utf8",
+);
+
 describe("the 接入 IM projection", () => {
   it("names known platforms and prints an unknown one as it came", () => {
     expect(webuiChannelPlatformLabel("wechat")).toBe("微信");
@@ -616,6 +651,53 @@ describe("the 接入 IM owner", () => {
 });
 
 describe("the rendered 接入 IM pane", () => {
+  it("marks the narrow detail state and renders a back control", () => {
+    const snap = snapshot({
+      connections: [boundWechat()],
+      selectedId: "connection_wechat",
+    });
+    const listing = viewWith(snap, { detailOpen: false, onOpenDetail: noop });
+    expect(listing).toContain('data-webui-channel-detail-open="false"');
+    expect(listing).toContain('data-webui-component="channel-connect-panel"');
+    expect(listing).not.toContain("w-[220px]");
+    expect(listing).not.toContain("w-[680px]");
+
+    const detail = viewWith(snap, { detailOpen: true, onCloseDetail: noop });
+    expect(detail).toContain('data-webui-channel-detail-open="true"');
+    expect(detail).toContain('data-webui-channel-detail-back="true"');
+    expect(detail).toContain("返回列表");
+    expect(detail).toContain('data-webui-component="channel-detail-card"');
+  });
+
+  it("opens the detail on selection and returns without clearing the selection", () => {
+    expect(panelSource).toContain("props.onOpenDetail?.()");
+    expect(panelSource).toContain("props.onCloseDetail?.()");
+    expect(panelSource).toContain("setDetailOpen(true)");
+    expect(panelSource).toContain("setDetailOpen(false)");
+    expect(panelSource).toContain("detailOpen={detailOpen}");
+    expect(panelSource).toContain("onSelect={(connectionId) => void props.owner.select(connectionId)}");
+  });
+
+  it("opens the detail after a successful create so the narrow flow shows the next step", () => {
+    expect(panelSource).toMatch(
+      /props\.owner\.addBot\(platform\)\.then\(\(result\) => \{[\s\S]*?if \(result\.ok\) setDetailOpen\(true\);/u,
+    );
+  });
+
+  it("switches list and detail by the panel's own width", () => {
+    expect(channelCss).toContain("container: webui-channel-connect / inline-size;");
+    expect(channelCss).toContain("@container webui-channel-connect (max-width: 915px)");
+    expect(channelCss).toContain(
+      '.webui-channel-connect-panel[data-webui-channel-detail-open="false"] .webui-channel-connection-detail',
+    );
+    expect(channelCss).toContain(
+      '.webui-channel-connect-panel[data-webui-channel-detail-open="true"] .webui-channel-connection-list',
+    );
+    expect(channelCss).toMatch(/\.webui-channel-detail-back\s*\{[\s\S]*?display:\s*inline-flex;/);
+    expect(channelCss).toContain("width: 220px;");
+    expect(channelCss).toContain("width: 680px;");
+  });
+
   it("lists every bot with its platform label, including the ones that are not bound", () => {
     const markup = view(
       snapshot({

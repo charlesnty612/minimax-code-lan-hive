@@ -199,13 +199,12 @@ export function RemoteControlPanelView(props: RemoteControlPanelViewProps): Reac
           <p className="text-center text-xs text-text_default_tertiary">{model.minimumVersion}</p>
         </WebuiStack>
       </WebuiStack>
-      <div className="hidden w-[548px] flex-shrink-0 p-4 lg:block">
+      <div className="webui-remote-control-illustration">
         <WebuiInline align="stretch" justify="center" className="h-full w-full overflow-hidden rounded-3xl bg-[#7DC6FF]">
           <img
             src="/assets/img/remote_control_phone_zh.png"
             alt=""
-            className="w-[400px] flex-none object-contain"
-            style={{ borderRadius: "44px" }}
+            className="webui-remote-control-phone"
           />
         </WebuiInline>
       </div>

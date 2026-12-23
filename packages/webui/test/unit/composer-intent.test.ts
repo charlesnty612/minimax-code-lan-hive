@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   deriveRecentWorkspaceDirs,
   resolveWebuiComposerShortcutAction,
@@ -24,6 +26,17 @@ import {
 } from "../../src/client/features/composer/projection/composer-interactions.js";
 import { sendMessageOperation, enqueueMessageOperation } from "../../src/server/operation/operations.js";
 import { setPermissionModeOperation } from "../../src/server/operation/permission-mode.js";
+
+const composerCss = readFileSync(
+  fileURLToPath(new URL("../../src/client/features/composer/ui/composer.css", import.meta.url)),
+  "utf8",
+);
+const permissionControlSource = readFileSync(
+  fileURLToPath(
+    new URL("../../src/client/features/composer/ui/ComposerPermissionControl.tsx", import.meta.url),
+  ),
+  "utf8",
+);
 
 /**
  * Pure-function tests for the composer submission intent resolver.
@@ -518,6 +531,23 @@ describe("composer interaction contracts", () => {
       expect(setPermissionModeOperation.validate({ mode }).ok).toBe(true);
     }
     expect(setPermissionModeOperation.validate({ mode: "off" }).ok).toBe(false);
+  });
+
+  it("keeps the permission menu inside a narrow viewport and lets its copy wrap", () => {
+    const menu = composerCss.match(/\.webui-composer-permission-menu\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(menu).toContain("min-width: min(320px, calc(100vw - 32px));");
+    expect(menu).toContain("max-width: min(360px, calc(100vw - 32px));");
+    expect(menu).toContain("max-height: min(420px, calc(100dvh - 16px));");
+    expect(menu).toContain("overflow-y: auto;");
+    const description =
+      composerCss.match(/\.webui-composer-permission-description\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(description).toContain("white-space: normal;");
+    expect(description).toContain("overflow-wrap: anywhere;");
+    expect(composerCss).toContain(
+      '.webui-composer-permission-option[data-permission-mode="bypassPermissions"][aria-checked="true"]',
+    );
+    expect(permissionControlSource).toContain('collision="clamp"');
+    expect(permissionControlSource).toContain('description: "可不受限制地访问互联网和你电脑上的任何文件"');
   });
 });
 

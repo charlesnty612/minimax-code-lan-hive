@@ -94,6 +94,7 @@ test("assistant copy and feedback controls update the selected message", async (
 
   const actions = page.locator('[data-testid="message-actions"][data-message-id="assistant-actions-synthetic"]');
   await expect(actions).toBeVisible();
+  await page.locator('[data-testid="message-item"][data-message-id="assistant-actions-synthetic"]').hover();
   await actions.getByRole("button", { name: "复制" }).click();
   await expect(actions.getByRole("button", { name: "已复制" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -153,6 +154,7 @@ test("assistant message fork requests the selected reply and enters the returned
   await page.goto("/#session=A");
 
   const actions = page.locator('[data-testid="message-actions"][data-message-id="assistant-fork-synthetic"]');
+  await page.locator('[data-testid="message-item"][data-message-id="assistant-fork-synthetic"]').hover();
   await actions.getByRole("button", { name: "复制为新会话" }).click();
   const dialog = page.getByTestId("fork-dialog");
   await expect(dialog).toBeVisible();
@@ -172,6 +174,7 @@ test("assistant message fork requests the selected reply and enters the returned
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect.poll(() => page.evaluate(() => window.__forkDialogExitEnded)).toBe(true);
   await expect(dialog).toHaveCount(0);
+  await page.locator('[data-testid="message-item"][data-message-id="assistant-fork-synthetic"]').hover();
   await actions.getByRole("button", { name: "复制为新会话" }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("会话名称").fill("Forked from selected answer");
@@ -586,4 +589,221 @@ test("a half-streamed fence falls back instead of breaking the transcript", asyn
   await expect(page.locator(".webui-code-block code")).toBeVisible();
   // The transcript is still alive: the rest of the message is on screen.
   await expect(page.getByPlaceholder("输入消息…（输入 / 唤起命令）")).toBeVisible();
+});
+
+test("message actions unlock on hover and keyboard focus and keep buttons whole when narrow", async ({ page }) => {
+  await configureFixture(page, () => window.__fixture.setPage("A", {
+    messages: [{
+      msgId: "user-actions-visibility",
+      role: "user",
+      msgContent: "Synthetic user action visibility payload",
+      actions: { rewind: true, edit: true },
+      timestamp: 1_700_000_000_003,
+    }],
+    hasMore: false,
+  }));
+  await page.goto("/#session=A");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin: new URL(page.url()).origin,
+  });
+  const message = page.locator('[data-testid="message-item"][data-message-id="user-actions-visibility"]');
+  const actions = message.locator('[data-testid="user-message-actions"]');
+  const copy = actions.getByTestId("user-message-copy-button");
+
+  // A precise-hover device starts hidden and cannot receive a stray click.
+  await expect.poll(() => actions.evaluate((element) => ({
+    opacity: getComputedStyle(element).opacity,
+    pointerEvents: getComputedStyle(element).pointerEvents,
+  }))).toEqual({ opacity: "0", pointerEvents: "none" });
+
+  await message.hover();
+  await expect.poll(() => actions.evaluate((element) => ({
+    opacity: getComputedStyle(element).opacity,
+    pointerEvents: getComputedStyle(element).pointerEvents,
+  }))).toEqual({ opacity: "1", pointerEvents: "auto" });
+  await copy.click();
+  await expect(copy).toHaveAttribute("aria-label", "已复制");
+
+  // Leaving with focus released hides the row again; keyboard focus reveals it
+  // without a pointer.
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  await page.mouse.move(0, 0);
+  await expect.poll(() => actions.evaluate((element) => getComputedStyle(element).opacity)).toBe("0");
+  let focusedTestId = "";
+  for (let index = 0; index < 200; index += 1) {
+    await page.keyboard.press("Tab");
+    focusedTestId = await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? "");
+    if (focusedTestId === "user-message-copy-button") break;
+  }
+  expect(focusedTestId).toBe("user-message-copy-button");
+  await expect.poll(() => actions.evaluate((element) => ({
+    opacity: getComputedStyle(element).opacity,
+    pointerEvents: getComputedStyle(element).pointerEvents,
+  }))).toEqual({ opacity: "1", pointerEvents: "auto" });
+  await page.keyboard.press("Enter");
+  await expect(copy).toHaveAttribute("aria-label", "已复制");
+
+  // A narrow column wraps the timestamp instead of shrinking the buttons.
+  await page.setViewportSize({ width: 240, height: 720 });
+  await message.hover();
+  await expect.poll(() => actions.evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+  const geometry = await message.evaluate((element) => {
+    const row = element.querySelector('[data-testid="user-message-actions"]');
+    const timestamp = row?.querySelector(".webui-message-timestamp");
+    const buttons = [...(row?.querySelectorAll("button") ?? [])];
+    const rect = (node) => {
+      const box = node.getBoundingClientRect();
+      return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width };
+    };
+    return {
+      message: rect(element),
+      timestamp: timestamp ? rect(timestamp) : undefined,
+      buttons: buttons.map(rect),
+    };
+  });
+  expect(geometry.timestamp).toBeDefined();
+  expect(geometry.buttons.length).toBeGreaterThan(0);
+  for (const button of geometry.buttons) {
+    expect(button.width).toBeGreaterThanOrEqual(24);
+    expect(button.right).toBeLessThanOrEqual(geometry.message.right + 1);
+    const time = geometry.timestamp;
+    const overlaps =
+      button.left < time.right &&
+      button.right > time.left &&
+      button.top < time.bottom - 1 &&
+      button.bottom > time.top + 1;
+    expect(overlaps).toBe(false);
+  }
+  await message.screenshot({ path: test.info().outputPath("message-actions-narrow.png") });
+});
+
+test("message actions stay discoverable and usable on a touch device", async ({ page, browser }) => {
+  await configureFixture(page, () => window.__fixture.setPage("A", {
+    messages: [{
+      msgId: "assistant-actions-touch-default",
+      role: "assistant",
+      msgContent: "Default context placeholder",
+      timestamp: 1_700_000_000_003,
+    }],
+    hasMore: false,
+  }));
+  await openApp(page, "#session=A");
+  const origin = test.info().config.metadata.webuiBrowserOrigin;
+  const context = await browser.newContext({
+    baseURL: origin,
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 1,
+    locale: "zh-CN",
+    timezoneId: "Asia/Shanghai",
+    colorScheme: "light",
+    reducedMotion: "reduce",
+  });
+  const touchPage = await context.newPage();
+  try {
+    await configureFixture(touchPage, () => window.__fixture.setPage("A", {
+      messages: [{
+        msgId: "assistant-actions-touch",
+        role: "assistant",
+        msgContent: "Synthetic assistant touch action payload",
+        timestamp: 1_700_000_000_003,
+      }],
+      hasMore: false,
+    }));
+    await openApp(touchPage, "#session=A");
+    const message = touchPage.locator('[data-testid="message-item"][data-message-id="assistant-actions-touch"]');
+    const actions = message.locator('[data-testid="message-actions"]');
+    await expect(actions).toBeVisible();
+    await expect.poll(() => actions.evaluate((element) => ({
+      opacity: getComputedStyle(element).opacity,
+      pointerEvents: getComputedStyle(element).pointerEvents,
+    }))).toEqual({ opacity: "1", pointerEvents: "auto" });
+    const like = actions.getByRole("button", { name: "赞" });
+    await like.tap();
+    await expect(like).toHaveAttribute("aria-pressed", "true");
+    await message.screenshot({ path: test.info().outputPath("message-actions-touch.png") });
+  } finally {
+    await context.close();
+  }
+});
+
+test("a narrow conversation renders a long Mini App suggestion card and creation feedback", async ({ page }) => {
+  const title = "每日错题整理助手：按题型汇总并保留原始截图与复习记录";
+  const reason = "你提到每次练习后都手工整理错题，希望自动归类并追踪长期薄弱点 /workspace/very/long/path/without/spaces";
+  const accepted = "用户认可按题型统计并保留每次练习的原始记录与错因";
+  const rules = "固定规则保留错题来源、统计口径和可追溯明细，不因界面宽度改变";
+  const inputs = "每日错题、原始截图路径与补充说明";
+  const outputs = "按题型汇总的长期统计视图与可追溯明细";
+  await page.setViewportSize({ width: 360, height: 780 });
+  await configureFixture(page, () => {
+    window.__fixture.setPage("A", {
+      messages: [{
+        msgId: "miniapp-suggestion-narrow",
+        role: "assistant",
+        msgContent: "可以做成一个应用。\n<genui-miniapp-suggestion title=\"每日错题整理助手：按题型汇总并保留原始截图与复习记录\" reason=\"你提到每次练习后都手工整理错题，希望自动归类并追踪长期薄弱点 /workspace/very/long/path/without/spaces\" accepted=\"用户认可按题型统计并保留每次练习的原始记录与错因\" rules=\"固定规则保留错题来源、统计口径和可追溯明细，不因界面宽度改变\" inputs=\"每日错题、原始截图路径与补充说明\" outputs=\"按题型汇总的长期统计视图与可追溯明细\"/>",
+        timestamp: 1_700_000_000_020,
+      }],
+      hasMore: false,
+    });
+    window.__fixture.setResponse("reviewMiniAppSuggestion", { admitted: true });
+    window.__fixture.setResponse("dismissMiniAppSuggestion", { success: true });
+    window.__fixture.delayEvery("startMiniAppCreation", {});
+  });
+  await openApp(page, "#session=A");
+  const card = page.getByTestId("miniapp-suggestion-card");
+  await expect(card).toBeVisible();
+  for (const value of [title, reason, accepted, rules, inputs, outputs]) {
+    await expect(card).toContainText(value);
+  }
+  const geometry = await card.evaluate((element) => {
+    const details = [...element.querySelectorAll('[data-testid="miniapp-suggestion-details"] > div')];
+    const buttons = [...element.querySelectorAll("button")];
+    const box = element.getBoundingClientRect();
+    return {
+      left: box.left,
+      right: box.right,
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+      viewportWidth: window.innerWidth,
+      detailColumns: details.map((node) => node.getBoundingClientRect().left),
+      detailTops: details.map((node) => node.getBoundingClientRect().top),
+      buttonRights: buttons.map((node) => node.getBoundingClientRect().right),
+    };
+  });
+  expect(geometry.left).toBeGreaterThanOrEqual(0);
+  expect(geometry.right).toBeLessThanOrEqual(geometry.viewportWidth + 1);
+  expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
+  expect(new Set(geometry.detailColumns).size).toBe(1);
+  expect(geometry.detailTops[1]).toBeGreaterThan(geometry.detailTops[0]);
+  for (const right of geometry.buttonRights) expect(right).toBeLessThanOrEqual(geometry.right + 1);
+
+  const create = card.getByTestId("miniapp-suggestion-create");
+  const dismiss = card.getByTestId("miniapp-suggestion-dismiss");
+  await create.click();
+  await expect(create).toBeDisabled();
+  await expect(create).toContainText("正在创建…");
+  await expect(dismiss).toBeDisabled();
+  await page.evaluate(() => window.__fixture.resolve("startMiniAppCreation", {}, {
+    id: "creation-suggested",
+    pluginId: "created.suggested",
+    requirements: "每日错题整理助手：按题型汇总并保留原始截图与复习记录",
+    status: "building",
+    createdAt: 1_700_000_000_021,
+  }));
+  const created = card.getByTestId("miniapp-suggestion-created");
+  await expect(created).toBeVisible();
+  await expect(created).toContainText("已开始创建");
+  await expect(create).toHaveCount(0);
+  await card.screenshot({ path: test.info().outputPath("miniapp-suggestion-narrow-created.png") });
+
+  await page.evaluate(() => localStorage.setItem("webui-theme", "dark"));
+  await page.reload();
+  const darkCard = page.getByTestId("miniapp-suggestion-card");
+  await expect(darkCard).toBeVisible();
+  const darkOverflow = await darkCard.evaluate((element) => element.scrollWidth <= element.clientWidth + 1);
+  expect(darkOverflow).toBe(true);
+  await darkCard.screenshot({ path: test.info().outputPath("miniapp-suggestion-narrow-dark.png") });
 });

@@ -336,3 +336,102 @@ describe("Agent activity disclosure", () => {
     expect(html).not.toContain('data-active="true"');
   });
 });
+
+describe("turn live activity", () => {
+  const loaderCount = (html: string): number =>
+    (html.match(/data-testid="streaming-rose-loader"/gu) ?? []).length;
+
+  it("renders one spinner with the elapsed time for reasoning alone", () => {
+    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+      messageId: "reasoning-live",
+      answers: ["partial answer"],
+      thinking: "reasoning detail",
+      streaming: true,
+      processingStartedAtMs: Date.now() - 5_000,
+    }));
+    expect(loaderCount(html)).toBe(1);
+    expect(html).toContain('data-webui-thinking-live-status="true"');
+    expect(html).not.toContain("data-webui-ptc-program-running");
+    expect(html).toContain(">推理中...<");
+    expect(html).toMatch(/webui-thinking-elapsed">5s</u);
+    expect(html).toContain("reasoning detail");
+  });
+
+  it("renders one spinner row when only the code program is running", () => {
+    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+      messageId: "program-live",
+      answers: [],
+      ptcProgramRunning: true,
+    }));
+    expect(loaderCount(html)).toBe(1);
+    expect(html).toContain('data-webui-ptc-program-running="true"');
+    expect(html).not.toContain('data-webui-thinking-live-status="true"');
+    expect(html).toContain("运行代码 · 运行中");
+    expect(html).not.toContain("推理中...");
+  });
+
+  it("keeps code running primary and reasoning secondary with a single spinner", () => {
+    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+      messageId: "both-live",
+      answers: [],
+      thinking: "overlap reasoning",
+      streaming: true,
+      ptcProgramRunning: true,
+      processingStartedAtMs: Date.now() - 5_000,
+    }));
+    expect(loaderCount(html)).toBe(1);
+    const liveRow = html.match(/<div class="webui-turn-live-activity"[^>]*>/u)?.[0] ?? "";
+    expect(liveRow).toContain('data-webui-thinking-live-status="true"');
+    expect(liveRow).toContain('data-webui-ptc-program-running="true"');
+    const primary = html.indexOf("运行代码 · 运行中");
+    const secondary = html.indexOf(">推理中...<");
+    expect(primary).toBeGreaterThan(-1);
+    expect(secondary).toBeGreaterThan(primary);
+    expect(html).toContain("webui-turn-live-activity-secondary");
+    expect(html).toMatch(/webui-thinking-elapsed">5s</u);
+    expect(html).toContain("overlap reasoning");
+  });
+
+  it("keeps the single spinner outside the process disclosure", () => {
+    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+      messageId: "folded-live",
+      answers: [],
+      thinking: "folded reasoning detail",
+      streaming: true,
+      processInitiallyExpanded: false,
+    }));
+    expect(loaderCount(html)).toBe(1);
+    expect(html).toContain('data-webui-thinking-live-status="true"');
+    expect(html).toContain("folded reasoning detail");
+    // The turn-level row is a sibling after the disclosure, so folding the
+    // process never hides the spinner or adds a nested one.
+    expect(html).toMatch(/<\/section><div class="webui-turn-live-activity"/u);
+  });
+
+  it("ends with zero spinners while keeping reasoning details and duration", () => {
+    const settled = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+      messageId: "settled-turn",
+      answers: ["final answer"],
+      thinking: "finished reasoning",
+      thinkingDurationMs: 4_000,
+      streaming: false,
+    }));
+    expect(loaderCount(settled)).toBe(0);
+    expect(settled).not.toContain("webui-turn-live-activity");
+    expect(settled).not.toContain("data-webui-thinking-live-status");
+    expect(settled).not.toContain("data-webui-ptc-program-running");
+    expect(settled).toContain("finished reasoning");
+    expect(settled).toContain(">4s<");
+    expect(settled).toContain("final answer");
+
+    const interrupted = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+      messageId: "interrupted-turn",
+      answers: [],
+      thinking: "partial reasoning",
+      streaming: false,
+      ptcProgramRunning: false,
+    }));
+    expect(loaderCount(interrupted)).toBe(0);
+    expect(interrupted).toContain("partial reasoning");
+  });
+});

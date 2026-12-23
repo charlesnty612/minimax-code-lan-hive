@@ -35,6 +35,7 @@
 // A section the runtime has no route behind is rendered with its own copy and marked as not
 // wired, never as if it worked.
 import {
+  IconArrowLeft,
   IconBrandTelegram,
   IconBrandWechat,
   IconChevronDown,
@@ -120,6 +121,14 @@ export interface ChannelConnectPanelViewProps {
   readonly deleting: boolean;
   readonly onOpenDelete: () => void;
   readonly onCloseDelete: () => void;
+  /**
+   * Whether the narrow layout is showing the selected bot's detail instead of
+   * the list. Wide layouts render both regardless; the stylesheet decides when
+   * the content pane is narrow enough to switch.
+   */
+  readonly detailOpen?: boolean;
+  readonly onOpenDetail?: () => void;
+  readonly onCloseDetail?: () => void;
 }
 
 /** The platform's icon. Feishu has no brand glyph in the icon set, so it gets a neutral one. */
@@ -142,14 +151,14 @@ function DetailSection(props: {
 }): ReactElement {
   return (
     <section
-      className="flex min-h-[72px] items-center justify-between gap-6 border-t-[0.5px] border-border_default py-3"
+      className="webui-channel-detail-section flex min-h-[72px] items-center justify-between border-t-[0.5px] border-border_default py-3"
       data-webui-channel-section={props.testId}
     >
       <div className="min-w-0">
         <p className="text-sm leading-5 text-text_default_primary">{props.title}</p>
         <p className="mt-1 text-xs leading-4 text-text_default_secondary">{props.description}</p>
       </div>
-      <WebuiInline gap="small" className="shrink-0">{props.children}</WebuiInline>
+      <WebuiInline gap="small" className="webui-channel-detail-controls shrink-0">{props.children}</WebuiInline>
     </section>
   );
 }
@@ -536,6 +545,7 @@ function ChannelCard(props: {
 export function ChannelConnectPanelView(props: ChannelConnectPanelViewProps): ReactElement {
   const rows = webuiChannelRows(props.snapshot.connections, props.snapshot.selectedId);
   const selected = rows.find((row) => row.selected);
+  const detailOpen = props.detailOpen === true && selected !== undefined;
   const selectedConnection = props.snapshot.connections.find(
     (entry) => entry.connectionId === props.snapshot.selectedId,
   );
@@ -554,11 +564,12 @@ export function ChannelConnectPanelView(props: ChannelConnectPanelViewProps): Re
       align="stretch"
       justify="center"
       data-webui-component="channel-connect-panel"
-      className="h-full min-h-0 w-full overflow-hidden px-6 py-10"
+      data-webui-channel-detail-open={detailOpen ? "true" : "false"}
+      className="webui-channel-connect-panel h-full min-h-0 w-full overflow-hidden px-6 py-10"
     >
-      <WebuiInline as="main" gap="medium" align="start" className="mx-auto h-full min-w-0 w-full max-w-[912px]">
+      <WebuiInline as="main" gap="medium" align="start" className="webui-channel-connect-layout mx-auto h-full min-w-0 w-full max-w-[912px]">
         <aside
-          className="h-full min-h-0 w-[220px] shrink-0 overflow-y-auto overscroll-contain"
+          className="webui-channel-connection-list h-full min-h-0 overflow-y-auto overscroll-contain"
           data-webui-component="channel-connection-list"
         >
           <WebuiStack gap="hairline">
@@ -569,7 +580,10 @@ export function ChannelConnectPanelView(props: ChannelConnectPanelViewProps): Re
                 key={row.connectionId}
                 aria-pressed={row.selected}
                 data-webui-channel-row={row.connectionId}
-                onClick={() => props.onSelect(row.connectionId)}
+                onClick={() => {
+                  props.onSelect(row.connectionId);
+                  props.onOpenDetail?.();
+                }}
                 className="flex h-[62px] w-full items-center gap-2 rounded-lg py-2.5 pl-2 pr-3 text-left"
               >
                 <span
@@ -637,7 +651,7 @@ export function ChannelConnectPanelView(props: ChannelConnectPanelViewProps): Re
         </aside>
 
         <section
-          className="h-full min-h-0 w-[680px] min-w-0 overflow-y-auto overscroll-contain"
+          className="webui-channel-connection-detail h-full min-h-0 min-w-0 overflow-y-auto overscroll-contain"
           data-webui-component="channel-connection-detail"
         >
           {selected === undefined ? (
@@ -645,16 +659,28 @@ export function ChannelConnectPanelView(props: ChannelConnectPanelViewProps): Re
               <p className="py-3 text-sm text-text_default_secondary">{WEBUI_CHANNEL_EMPTY_TEXT}</p>
             ) : null
           ) : (
-            <ChannelCard
-              row={selected}
-              projectLabel={webuiChannelProjectLabel(selectedConnection?.projectKey ?? null)}
-              snapshot={props.snapshot}
-              onRefreshAuthorization={props.onRefreshAuthorization}
-              onUnbind={props.onUnbind}
-              onBind={props.onBind}
-              onUpdateFilter={props.onUpdateFilter}
-              onOpenDelete={props.onOpenDelete}
-            />
+            <>
+              <WebuiButton
+                variant="quiet-highlight"
+                size="inline"
+                className="webui-channel-detail-back"
+                data-webui-channel-detail-back="true"
+                onClick={() => props.onCloseDetail?.()}
+              >
+                <IconArrowLeft aria-hidden="true" size={16} stroke={1.5} />
+                返回列表
+              </WebuiButton>
+              <ChannelCard
+                row={selected}
+                projectLabel={webuiChannelProjectLabel(selectedConnection?.projectKey ?? null)}
+                snapshot={props.snapshot}
+                onRefreshAuthorization={props.onRefreshAuthorization}
+                onUnbind={props.onUnbind}
+                onBind={props.onBind}
+                onUpdateFilter={props.onUpdateFilter}
+                onOpenDelete={props.onOpenDelete}
+              />
+            </>
           )}
         </section>
       </WebuiInline>
@@ -672,6 +698,7 @@ export function ChannelConnectPanel(props: ChannelConnectPanelProps): ReactEleme
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const { dom } = useWebuiBrowserCapabilities();
   const portalTarget = dom.portalTarget();
 
@@ -699,7 +726,15 @@ export function ChannelConnectPanel(props: ChannelConnectPanelProps): ReactEleme
       <ChannelConnectPanelView
         snapshot={snapshot}
         onSelect={(connectionId) => void props.owner.select(connectionId)}
-        onAdd={(platform) => void props.owner.addBot(platform)}
+        onAdd={(platform) => {
+          // Creating a bot selects it so the next step is on screen. In the
+          // narrow layout that means switching from the list to the detail as
+          // soon as the create succeeded — including the QR or credential
+          // form that finishes the authorization.
+          void props.owner.addBot(platform).then((result) => {
+            if (result.ok) setDetailOpen(true);
+          });
+        }}
         onRefreshAuthorization={(connectionId) => void props.owner.refreshAuthorization(connectionId)}
         onUnbind={(connectionId) => void props.owner.disconnect(connectionId)}
         onDelete={(connectionId) => void props.owner.deleteBot(connectionId)}
@@ -710,6 +745,9 @@ export function ChannelConnectPanel(props: ChannelConnectPanelProps): ReactEleme
         deleting={deleting}
         onOpenDelete={() => setDeleting(true)}
         onCloseDelete={() => setDeleting(false)}
+        detailOpen={detailOpen}
+        onOpenDetail={() => setDetailOpen(true)}
+        onCloseDetail={() => setDetailOpen(false)}
       />
       {deleting && selected && portalTarget ? (
         <WebuiDialog

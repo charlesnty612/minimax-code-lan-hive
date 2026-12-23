@@ -298,8 +298,14 @@
    * anyway. Only the selected full-access row uses the warning color; the
    * other selected modes keep the normal text color. */
   .webui-composer-permission-menu {
-    min-width: 320px;
+    /* The minimum is a preferred width, not a floor the viewport has to
+     * accommodate: at 320px the old floor won over the max-width and pushed
+     * the menu out of the screen. */
+    min-width: min(320px, calc(100vw - 32px));
     max-width: min(360px, calc(100vw - 32px));
+    max-height: min(420px, calc(100dvh - 16px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--spacing_6);
   }
 
@@ -319,6 +325,7 @@
 
   .webui-composer-permission-header {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: var(--spacing_12);
@@ -330,6 +337,7 @@
     color: var(--text_default_secondary);
     font-size: var(--size_12);
     line-height: var(--line_height_18);
+    overflow-wrap: anywhere;
   }
 
   .webui-composer-permission-learn-more {
@@ -359,12 +367,15 @@
     font-size: var(--size_14);
     font-weight: var(--weight_medium);
     line-height: var(--line_height_20);
+    overflow-wrap: anywhere;
   }
 
   .webui-composer-permission-description {
     color: var(--text_default_tertiary);
     font-size: var(--size_12);
     line-height: var(--line_height_18);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .webui-composer-permission-check {

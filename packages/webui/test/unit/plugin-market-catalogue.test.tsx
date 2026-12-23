@@ -42,6 +42,7 @@ const marketplace = (initialArea: "plugins" | "skills"): string =>
 const component = squashWhitespace(
   readWebuiSource("features/plugins/ui/PluginCatalogue.tsx"),
 );
+const pluginsCss = readWebuiSource("features/plugins/ui/plugins.css");
 const marketplaceSource = squashWhitespace(
   readWebuiSource("features/plugins/ui/PluginMarketplace.tsx"),
 );
@@ -56,6 +57,42 @@ const owner = squashWhitespace(
 );
 
 describe("plugin marketplace catalogue", () => {
+  it("sizes the Agent page by the content frame instead of the dialog", () => {
+    expect(pluginsCss).toContain("container: webui-agent-editor / inline-size;");
+    expect(pluginsCss).toContain("@container webui-agent-editor (max-width: 720px)");
+    expect(pluginsCss).toContain("@container webui-agent-editor (max-width: 440px)");
+    const narrow = pluginsCss.slice(pluginsCss.indexOf("@container webui-agent-editor (max-width: 720px)"));
+    expect(narrow).toMatch(
+      /\.webui-agent-editor\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\);/,
+    );
+    expect(narrow).toMatch(
+      /\.webui-agent-list\s*\{[\s\S]*?max-height:\s*220px;[\s\S]*?overflow-y:\s*auto;/,
+    );
+    expect(narrow).toMatch(
+      /\.webui-agent-fields\s*\{[\s\S]*?grid-template-columns:\s*minmax\(100px, 0\.65fr\) minmax\(0, 1fr\);/,
+    );
+    const dialog = pluginsCss.slice(
+      pluginsCss.indexOf("@container webui-dialog-surface"),
+      pluginsCss.indexOf("@container webui-agent-editor"),
+    );
+    expect(dialog).toContain(".webui-plugin-form");
+    expect(dialog).toContain(".webui-mcp-form-fields");
+    expect(dialog).not.toContain(".webui-agent-editor");
+    expect(component).toContain('className="webui-agent-editor"');
+  });
+
+  it("keeps the Agent row actions visible on touch without covering the name", () => {
+    const touchStart = pluginsCss.indexOf("@media (hover: none), (pointer: coarse)");
+    expect(touchStart).toBeGreaterThan(-1);
+    const touch = pluginsCss.slice(touchStart);
+    expect(touch).toMatch(
+      /\.webui-agent-row-actions\s*\{[\s\S]*?opacity:\s*1;[\s\S]*?pointer-events:\s*auto;/,
+    );
+    const itemRule =
+      pluginsCss.match(/\.webui-agent-list-row > \.webui-agent-list-item\s*\{([^}]*)\}/u)?.[1] ?? "";
+    expect(itemRule).toContain("padding-right: 64px;");
+  });
+
   it.each([true, false, undefined])("renders the local-change badge only for true (%s)", (value) => {
     const rows = projectWebuiPluginCatalogue({ data: [{ name: "notes", ...(value === undefined ? {} : { hasLocalChanges: value }) }], query: "", area: "plugins", view: "personal", pluginTotal: 1, skillTotal: null }).rows;
     expect(rows[0]?.hasLocalChanges).toBe(value);
