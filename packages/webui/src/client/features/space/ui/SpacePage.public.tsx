@@ -646,6 +646,32 @@ function SpaceTile({
   const isLink = item.link !== undefined;
   const favorite = item.favorited === true;
   const [actionsReady, setActionsReady] = useState(false);
+  const actionsWatchRef = useRef(0);
+  const stopActionsWatch = (): void => {
+    if (actionsWatchRef.current) {
+      cancelAnimationFrame(actionsWatchRef.current);
+      actionsWatchRef.current = 0;
+    }
+  };
+  useEffect(() => () => stopActionsWatch(), []);
+  const watchActionsReveal = (tile: HTMLElement): void => {
+    stopActionsWatch();
+    const check = (): void => {
+      const row = tile.querySelector<HTMLElement>(".webui-space-row-actions");
+      if (!row || !(tile.matches(":hover") || tile.matches(":focus-within"))) {
+        actionsWatchRef.current = 0;
+        setActionsReady(false);
+        return;
+      }
+      if (Number.parseFloat(getComputedStyle(row).opacity) >= 1) {
+        actionsWatchRef.current = 0;
+        setActionsReady(true);
+        return;
+      }
+      actionsWatchRef.current = requestAnimationFrame(check);
+    };
+    actionsWatchRef.current = requestAnimationFrame(check);
+  };
   return (
     <div
       role="listitem"
@@ -660,14 +686,20 @@ function SpaceTile({
         hoverable
         className="webui-space-tile"
         onMouseEnter={isVideo ? () => setVideoRequested(true) : undefined}
-        onFocus={isVideo ? () => setVideoRequested(true) : undefined}
+        onFocus={(event) => {
+          if (isVideo) setVideoRequested(true);
+          watchActionsReveal(event.currentTarget);
+        }}
+        onPointerEnter={(event) => watchActionsReveal(event.currentTarget)}
         onPointerLeave={(event) => {
           if (event.currentTarget.matches(":focus-within")) return;
+          stopActionsWatch();
           setActionsReady(false);
         }}
         onBlur={(event) => {
           if (event.currentTarget.contains(event.relatedTarget instanceof Node ? event.relatedTarget : null)) return;
           if (event.currentTarget.matches(":hover")) return;
+          stopActionsWatch();
           setActionsReady(false);
         }}
       >
@@ -694,10 +726,6 @@ function SpaceTile({
           <span
             className="webui-space-row-actions"
             data-webui-space-actions-ready={actionsReady ? "true" : undefined}
-            onTransitionEnd={(event) => {
-              if (event.target !== event.currentTarget || event.propertyName !== "opacity") return;
-              setActionsReady(Number.parseFloat(getComputedStyle(event.currentTarget).opacity) >= 1);
-            }}
           >
             <WebuiIconButton
               tone="bare"

@@ -824,3 +824,96 @@ test("瀑布流隐藏操作不可被同坐标快速点击误触，悬停可见�
   await renameDialog.locator('[data-webui-space-name-cancel="true"]').click();
   await expect(renameDialog).toHaveCount(0);
 });
+
+test("瀑布流在 reduced-motion、零时长及取消过渡后显示即可用", async ({ page }) => {
+  await configureFixture(page, () => {
+    const files = [
+      {
+        nodeId: "reduced-a",
+        path: "/reduced-a.txt",
+        name: "reduced-a.txt",
+        type: "file",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        updatedAt: 1_700_000_000_200,
+        readonly: false,
+        favorited: false,
+      },
+      {
+        nodeId: "reduced-b",
+        path: "/reduced-b.txt",
+        name: "reduced-b.txt",
+        type: "file",
+        mimeType: "text/plain",
+        sizeBytes: 5,
+        updatedAt: 1_700_000_000_100,
+        readonly: false,
+        favorited: false,
+      },
+    ];
+    window.__fixture.setSpaceState({
+      folders: { "/": files },
+      contents: { "reduced-a": "alpha", "reduced-b": "beta" },
+    });
+  });
+  await openSpace(page);
+  const item = page.locator('[data-webui-space-item="reduced-a"]');
+  const actions = item.locator(".webui-space-row-actions");
+  const favorite = item.locator('[data-webui-space-favorite="reduced-a"]');
+
+  const reveal = async () => {
+    await item.locator(".webui-space-name-button").hover();
+    await expect(actions).toHaveCSS("opacity", "1");
+    await expect(actions).toHaveCSS("pointer-events", "auto", { timeout: 2000 });
+  };
+  const hide = async () => {
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.mouse.move(0, 0);
+    await expect(actions).toHaveCSS("opacity", "0");
+    await expect(actions).toHaveCSS("pointer-events", "none");
+  };
+
+  // Reduced motion collapses the token to a near-zero duration.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await reveal();
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-pressed", "true");
+  await hide();
+
+  // A zero-duration transition changes opacity without firing transitionend.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const zeroDuration = await page.addStyleTag({
+    content: ".webui-space-row-actions { transition-duration: 0s !important; }",
+  });
+  await reveal();
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-pressed", "false");
+  await hide();
+  await zeroDuration.evaluate((node) => node.remove());
+
+  // Leaving during the fade cancels the transition; the next hover has to
+  // reveal and enable the actions again.
+  const slow = await page.addStyleTag({
+    content: ".webui-space-row-actions { transition-duration: 1s !important; }",
+  });
+  const box = await item.locator(".webui-space-name-button").boundingBox();
+  expect(box).toBeTruthy();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(80);
+  const mid = await actions.evaluate((element) => ({
+    opacity: Number.parseFloat(getComputedStyle(element).opacity),
+    pointerEvents: getComputedStyle(element).pointerEvents,
+  }));
+  expect(mid.opacity).toBeGreaterThan(0);
+  expect(mid.opacity).toBeLessThan(1);
+  expect(mid.pointerEvents).toBe("none");
+  await page.mouse.move(0, 0);
+  await expect(actions).toHaveCSS("opacity", "0");
+  await expect(actions).toHaveCSS("pointer-events", "none");
+  await slow.evaluate((node) => node.remove());
+  await reveal();
+  await favorite.click();
+  await expect(favorite).toHaveAttribute("aria-pressed", "true");
+});
