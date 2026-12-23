@@ -1405,7 +1405,6 @@ describe("UI23 · the waterfall tile keeps its name and the actions follow the i
     );
     expect(hidden).toHaveLength(1);
     expect(isHoverFine(hidden[0]!)).toBe(true);
-    expect(declaration(hidden[0]!.body, "pointer-events")).toBe("none");
     const revealed = spaceRules.find((rule) =>
       rule.selector.includes(
         ".webui-space-tile:is(:hover, :focus-within) .webui-space-row-actions",
@@ -1413,7 +1412,6 @@ describe("UI23 · the waterfall tile keeps its name and the actions follow the i
     );
     expect(revealed).toBeDefined();
     expect(declaration(revealed!.body, "opacity")).toBe("1");
-    expect(declaration(revealed!.body, "pointer-events")).toBe("auto");
   });
 
   it("styles the space search input through its shared control class", () => {

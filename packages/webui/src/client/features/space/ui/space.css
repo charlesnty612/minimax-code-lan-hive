@@ -418,11 +418,9 @@
      * hover-capable device, while a touch surface keeps them visible. */
     .webui-space-row-actions {
       opacity: 0;
-      pointer-events: none;
     }
     .webui-space-tile:is(:hover, :focus-within) .webui-space-row-actions {
       opacity: 1;
-      pointer-events: auto;
     }
   }
 

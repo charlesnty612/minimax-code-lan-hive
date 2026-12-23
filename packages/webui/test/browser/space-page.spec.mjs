@@ -514,7 +514,6 @@ for (const theme of ["light", "dark"]) {
     await expect(actions).toHaveCSS("opacity", "0");
     await page.locator('[data-webui-space-open="file-bright"]').focus();
     await expect(actions).toHaveCSS("opacity", "1");
-    await expect(actions).toHaveCSS("pointer-events", "auto");
     await expect(actions).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await page.locator('[data-webui-space-rename="file-bright"]').click();
     const dialog = page.getByTestId("webui-space-name-dialog");
@@ -574,7 +573,6 @@ test.describe("touch interaction", () => {
     await expect(item.locator(".webui-space-name-block")).toHaveCSS("opacity", "1");
     await expect(item.locator(".webui-space-name")).toHaveText("touch-a.txt");
     await expect(actions).toHaveCSS("opacity", "1");
-    await expect(actions).toHaveCSS("pointer-events", "auto");
 
     await item.locator('[data-webui-space-favorite="touch-a"]').tap();
     await expect(item.locator('[data-webui-space-favorite="touch-a"]')).toHaveAttribute("aria-pressed", "true");
@@ -635,7 +633,6 @@ test("瀑布流在键盘聚焦时显示操作栏并可用", async ({ page }) => 
   await expect(actions).toHaveCSS("opacity", "0");
   await item.locator('[data-webui-space-open="key-a"]').focus();
   await expect(actions).toHaveCSS("opacity", "1");
-  await expect(actions).toHaveCSS("pointer-events", "auto");
 
   await page.keyboard.press("Tab");
   await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-webui-space-favorite"))).toBe("key-a");
