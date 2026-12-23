@@ -337,3 +337,38 @@ test("stopping a part-streamed turn clears every page loader and keeps partial d
   await expect(page.getByText("中断前的推理内容。")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("03-after-interrupt.png") });
 });
+
+test("an ended turn without authoritative duration does not invent elapsed time", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "测试缺少耗时的结束");
+  await emitAgentMessage(page, "A", {
+    msg_id: "ended-without-duration",
+    thinking_content: "没有耗时数据的推理。",
+    msg_content: "没有耗时数据的回答。",
+  });
+  await expect(page.getByText("没有耗时数据的回答。")).toBeVisible();
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  const summary = page.getByTestId("turn-process-trigger");
+  await expect(summary).toHaveAttribute("data-summary-text", "思考 1 次，共执行 0 秒");
+  await expect(page.getByTestId("turn-output-rate")).toHaveCount(0);
+  await expect(page.getByText("没有耗时数据的推理。")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("03-ended-without-duration.png") });
+});
+
+test("an ended turn with authoritative duration shows the reported seconds", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "测试权威耗时");
+  await emitAgentMessage(page, "A", {
+    msg_id: "ended-with-duration",
+    thinking_content: "有权威耗时数据的推理。",
+    msg_content: "有权威耗时数据的回答。",
+    usage: { request_duration_ms: 3000, output_tokens: 30 },
+  });
+  await expect(page.getByText("有权威耗时数据的回答。")).toBeVisible();
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  const summary = page.getByTestId("turn-process-trigger");
+  await expect(summary).toHaveAttribute("data-summary-text", "思考 1 次，共执行 3 秒");
+  await expect(page.getByTestId("turn-output-rate")).toContainText("10 token/s");
+  await expect(page.getByText("有权威耗时数据的推理。")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("03-ended-with-duration.png") });
+});
