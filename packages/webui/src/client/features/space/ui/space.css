@@ -63,7 +63,7 @@
     position: relative;
   }
   .webui-space-search > :first-child { width: 100%; min-width: 0; }
-  .webui-space-search input { padding-right: 30px; }
+  .webui-space-search .webui-search-field-control { padding-right: 30px; }
   .webui-space-search > :last-child { position: absolute; right: 4px; }
   .webui-space-sort { width: 114px; }
 
@@ -394,9 +394,13 @@
   [data-webui-space-layout="flow"] .webui-space-name-block {
     position: absolute;
     inset: auto 0 0;
-    padding: 36px 13px 12px;
-    background: linear-gradient(transparent, #091022d9);
-    color: white;
+    padding: 30px 12px 10px;
+    /* The scrim is fixed dark rather than a theme surface: it sits over the
+     * cover in both themes, so the name keeps its contrast over bright and
+     * dark thumbnails alike. */
+    background: linear-gradient(to top, #091022f2, #091022c7 62%, transparent);
+    color: #fff;
+    text-shadow: 0 1px 2px #00000080;
   }
   [data-webui-space-layout="flow"] .webui-space-subline { color: #fff; }
   @container files (width < 600px) {
@@ -409,14 +413,16 @@
     [data-webui-space-layout="flow"] .webui-space-subline { display: none; }
   }
   @media (hover: hover) and (pointer: fine) {
-    .webui-space-row-actions,
-    [data-webui-space-layout="flow"] .webui-space-name-block {
+    /* The waterfall tile always shows its name: a thumbnail alone cannot tell
+     * similar files apart. The actions wait for the pointer or keyboard on a
+     * hover-capable device, while a touch surface keeps them visible. */
+    .webui-space-row-actions {
       opacity: 0;
-
+      pointer-events: none;
     }
-    .webui-space-tile:is(:hover, :focus-within) .webui-space-row-actions,
-    [data-webui-space-layout="flow"] .webui-space-tile:is(:hover, :focus-within) .webui-space-name-block {
+    .webui-space-tile:is(:hover, :focus-within) .webui-space-row-actions {
       opacity: 1;
+      pointer-events: auto;
     }
   }
 

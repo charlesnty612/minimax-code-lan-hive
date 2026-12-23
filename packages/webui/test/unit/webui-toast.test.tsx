@@ -211,6 +211,19 @@ describe("a notice takes no room from the page", () => {
     expect(host).toContain("pointer-events: none");
   });
 
+  it("bounds the stack to the viewport and lets it scroll without shrinking the cards", () => {
+    // A short window must not push the oldest cards past the bottom of the
+    // screen: the column keeps the viewport's height minus its two insets and
+    // scrolls, while each card keeps its full content height inside it.
+    const host = toastCss.slice(toastCss.indexOf(".webui-toast-host"), toastCss.indexOf(".webui-toast {"));
+    expect(host).toContain("max-height: calc(100vh - var(--spacing_32))");
+    expect(host).toContain("max-height: calc(100dvh - var(--spacing_32))");
+    expect(host).toContain("overflow-y: auto");
+    expect(host).toContain("pointer-events: none");
+    const card = toastCss.slice(toastCss.indexOf(".webui-toast {"), toastCss.indexOf(".webui-toast--info"));
+    expect(card).toContain("flex: none");
+  });
+
   it("the exit animation and the unmount read the same number", () => {
     // The card is unmounted when the animation that fades it out has finished,
     // so the two numbers have to be the same one.

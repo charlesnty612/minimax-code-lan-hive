@@ -24,9 +24,15 @@
     z-index: 160;
     display: flex;
     width: min(420px, calc(100vw - 32px));
+    /* The stack is bounded by the viewport so a short window still keeps the
+     * oldest notices reachable: the column scrolls instead of running off the
+     * bottom, and the cards keep their full content height inside it. */
+    max-height: calc(100vh - var(--spacing_32));
+    max-height: calc(100dvh - var(--spacing_32));
     flex-direction: column;
     align-items: stretch;
     gap: var(--spacing_8);
+    overflow-y: auto;
     /* The column is not a click target: only the cards are. */
     pointer-events: none;
     transform: translateX(-50%);
@@ -34,6 +40,7 @@
   .webui-toast {
     display: flex;
     min-width: 0;
+    flex: none;
     align-items: center;
     gap: var(--spacing_12);
     border: 1px solid var(--border_default);

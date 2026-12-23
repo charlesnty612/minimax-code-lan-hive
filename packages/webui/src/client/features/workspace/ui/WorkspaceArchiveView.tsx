@@ -83,21 +83,23 @@ export function WorkspaceArchiveListing({
 }): ReactElement {
   return (
     <div className="webui-workspace-archive-view" data-testid="workspace-archive-view">
-      <p className="webui-workspace-archive-path" data-testid="workspace-archive-path">
-        {`${archivePath}${prefix ? ` › ${prefix}` : ""}`}
-      </p>
-      {prefix
-        ? <WebuiButton variant="quiet-secondary" size="inline" data-testid="workspace-archive-up" onClick={onGoUp}>返回上级</WebuiButton>
-        : null}
+      <div className="webui-workspace-archive-header">
+        <p className="webui-workspace-archive-path" data-testid="workspace-archive-path">
+          {`${archivePath}${prefix ? ` › ${prefix}` : ""}`}
+        </p>
+        {prefix
+          ? <WebuiButton variant="outline-secondary" size="inline" className="webui-workspace-archive-up" data-testid="workspace-archive-up" onClick={onGoUp}>返回上级</WebuiButton>
+          : null}
+      </div>
       {truncated
         ? (
-            <FeedbackLiveRegion testId="workspace-archive-truncated">
+            <FeedbackLiveRegion className="webui-workspace-archive-truncated" testId="workspace-archive-truncated">
               {`压缩包共 ${totalEntries} 项，这里只显示了 ${entries.length} 项；其余条目未列出。`}
             </FeedbackLiveRegion>
           )
         : null}
       {entries.length === 0
-        ? <p data-testid="workspace-archive-empty">该目录没有条目。</p>
+        ? <p className="webui-workspace-archive-empty" data-testid="workspace-archive-empty">该目录没有条目。</p>
         : (
             <ul className="webui-workspace-archive-entries" data-testid="workspace-archive-entries">
               {entries.map((entry) => (
@@ -109,16 +111,16 @@ export function WorkspaceArchiveListing({
                 >
                   {entry.isDirectory
                     ? (
-                        <WebuiButton variant="selectable-row" size="inline" data-testid="workspace-archive-directory" onClick={() => onEnterDirectory?.(entry.name)}>
+                        <WebuiButton variant="selectable-row" size="inline" className="webui-workspace-archive-directory" data-testid="workspace-archive-directory" onClick={() => onEnterDirectory?.(entry.name)}>
                           {`${entry.name}（目录）`}
                         </WebuiButton>
                       )
                     : (
                         <>
-                          <span data-testid="workspace-archive-file">{entry.name}</span>
+                          <span className="webui-workspace-archive-file" data-testid="workspace-archive-file">{entry.name}</span>
                           {entry.size === undefined
                             ? null
-                            : <span data-testid="workspace-archive-size">{formatArchiveSize(entry.size)}</span>}
+                            : <span className="webui-workspace-archive-size" data-testid="workspace-archive-size">{formatArchiveSize(entry.size)}</span>}
                         </>
                       )}
                 </li>
@@ -160,13 +162,14 @@ function ArchiveExtractControls({
   );
   return (
     <div className="webui-workspace-archive-extract">
-      <p data-testid="workspace-archive-destination">
+      <p className="webui-workspace-archive-destination" data-testid="workspace-archive-destination">
         {destination ? `解压目标：${destination}` : "没有可用的解压目标。"}
       </p>
       <WebuiButton
         variant="primary"
         size="regular"
         type="button"
+        className="webui-workspace-archive-extract-action"
         data-testid="workspace-archive-extract"
         disabled={!destination || !onExtract || extractState.status === "running"}
         onClick={onExtract}

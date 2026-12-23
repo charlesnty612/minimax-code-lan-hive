@@ -903,6 +903,18 @@ const archiveViewSource = readFileSync(
   new URL("../../src/client/features/workspace/ui/WorkspaceArchiveView.tsx", import.meta.url),
   "utf8",
 );
+const workspaceCss = readFileSync(
+  new URL("../../src/client/features/workspace/ui/workspace.css", import.meta.url),
+  "utf8",
+);
+
+function cssRule(source: string, selector: string): string {
+  const start = source.indexOf(`${selector} {`);
+  expect(start, `${selector} is declared`).toBeGreaterThanOrEqual(0);
+  const end = source.indexOf("}", start);
+  expect(end, `${selector} closes`).toBeGreaterThan(start);
+  return source.slice(start, end + 1);
+}
 
 describe("workspace archive view", () => {
   it("paints the loading state on first render, before any effect has run", () => {
@@ -983,6 +995,32 @@ describe("workspace archive view", () => {
     const nested = renderListing({ prefix: "src" });
     expect(nested).toContain('data-testid="workspace-archive-up"');
     expect(nested).toContain("bundle.zip › src");
+  });
+
+  it("gives the archive preview a wrapping layout with separate name and size columns", () => {
+    const nested = renderListing({ prefix: "deep/nested" });
+    expect(nested).toContain("webui-workspace-archive-header");
+    expect(nested).toContain("webui-workspace-archive-path");
+    expect(nested).toContain("webui-workspace-archive-directory");
+    expect(nested).toContain("webui-workspace-archive-file");
+    expect(nested).toContain("webui-workspace-archive-size");
+    expect(nested).toContain("webui-workspace-archive-destination");
+
+    const pathRule = cssRule(workspaceCss, ".webui-workspace-archive-path");
+    expect(pathRule).toContain("overflow-wrap: anywhere");
+    expect(pathRule).not.toContain("white-space: nowrap");
+    const rowRule = cssRule(workspaceCss, ".webui-workspace-archive-entries > li");
+    expect(rowRule).toContain("grid-template-columns: minmax(0, 1fr) auto");
+    const fileRule = cssRule(workspaceCss, ".webui-workspace-archive-file");
+    expect(fileRule).toContain("overflow-wrap: anywhere");
+    const sizeRule = cssRule(workspaceCss, ".webui-workspace-archive-size");
+    expect(sizeRule).toContain("white-space: nowrap");
+    expect(sizeRule).toContain("font-variant-numeric: tabular-nums");
+    const directoryRule = cssRule(workspaceCss, ".webui-workspace-archive-directory");
+    expect(directoryRule).toContain("width: 100%");
+    expect(directoryRule).toContain("overflow-wrap: anywhere");
+    const destinationRule = cssRule(workspaceCss, ".webui-workspace-archive-destination");
+    expect(destinationRule).toContain("overflow-wrap: anywhere");
   });
 
   it("reports extraction results and failures through the toast", () => {

@@ -428,3 +428,115 @@ test("an open preview tab survives leaving the session and coming back", async (
   ).toBe(readsBefore);
   await expect(page.locator("body")).not.toContainText("界面出现错误");
 });
+
+test("the archive preview wraps deep paths and keeps names and sizes in separate columns", async ({
+  page,
+}) => {
+  const deepPath = `deep/${"nested-".repeat(14)}bundle.zip`;
+  const longName = `${"archive-member-".repeat(10)}notes.txt`;
+  await configureFixture(page, () => {
+    const deepPath = "deep/" + "nested-".repeat(14) + "bundle.zip";
+    const longName = "archive-member-".repeat(10) + "notes.txt";
+    window.__fixture.setWorkspaceFileTree([
+      {
+        path: deepPath,
+        name: "bundle.zip",
+        type: "file",
+        size: 2048,
+        modifiedAt: 1_700_000_000_000,
+      },
+    ]);
+    window.__fixture.setResponse("readWorkspaceArchive", {
+      archivePath: deepPath,
+      entries: [
+        { path: "src", name: "src", isDirectory: true },
+        { path: longName, name: longName, isDirectory: false, size: 2048 },
+        { path: "tiny.txt", name: "tiny.txt", isDirectory: false, size: 0 },
+      ],
+      totalEntries: 3,
+      truncated: false,
+    });
+  });
+  await openApp(page);
+  const tree = await openFilePanel(page);
+  await tree.getByRole("button", { name: /bundle\.zip/u }).click();
+
+  const archive = page.getByTestId("workspace-archive-view");
+  await expect(archive).toBeVisible();
+  const path = page.getByTestId("workspace-archive-path");
+  await expect(path).toContainText(deepPath);
+
+  // The deep archive path wraps inside the document instead of widening it.
+  const pathGeometry = await path.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      lineHeight: Number.parseFloat(style.lineHeight),
+      height: element.getBoundingClientRect().height,
+      overflowWrap: style.overflowWrap,
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+    };
+  });
+  expect(pathGeometry.overflowWrap).toBe("anywhere");
+  expect(pathGeometry.height).toBeGreaterThan(pathGeometry.lineHeight * 1.5);
+  expect(pathGeometry.scrollWidth).toBeLessThanOrEqual(pathGeometry.clientWidth + 1);
+
+  // A long member name wraps in its own column while the size stays readable
+  // at the right of the row.
+  const longEntry = archive.locator(`[data-archive-path="${longName}"]`);
+  const entryGeometry = await longEntry.evaluate((element) => {
+    const row = element.getBoundingClientRect();
+    const file = element.querySelector('[data-testid="workspace-archive-file"]');
+    const size = element.querySelector('[data-testid="workspace-archive-size"]');
+    const fileRect = file.getBoundingClientRect();
+    const sizeRect = size.getBoundingClientRect();
+    return {
+      rowRight: row.right,
+      fileRight: fileRect.right,
+      fileHeight: fileRect.height,
+      sizeLeft: sizeRect.left,
+      sizeRight: sizeRect.right,
+      sizeWhiteSpace: getComputedStyle(size).whiteSpace,
+    };
+  });
+  expect(entryGeometry.fileRight).toBeLessThanOrEqual(entryGeometry.sizeLeft + 1);
+  expect(entryGeometry.sizeRight).toBeLessThanOrEqual(entryGeometry.rowRight + 1);
+  expect(entryGeometry.fileHeight).toBeGreaterThan(30);
+  expect(entryGeometry.sizeWhiteSpace).toBe("nowrap");
+  const archiveGeometry = await archive.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }));
+  expect(archiveGeometry.scrollWidth).toBeLessThanOrEqual(archiveGeometry.clientWidth + 1);
+
+  // Entering a directory and coming back keeps both entries clear.
+  await page.evaluate((deep) => {
+    window.__fixture.setResponse("readWorkspaceArchive", {
+      archivePath: deep,
+      entries: [{ path: "src/nested.txt", name: "nested.txt", isDirectory: false, size: 12 }],
+      totalEntries: 1,
+      truncated: false,
+    });
+  }, deepPath);
+  await archive.locator('[data-testid="workspace-archive-directory"]').click();
+  await expect(path).toContainText("bundle.zip › src");
+  await expect(archive.locator('[data-testid="workspace-archive-entry"]')).toHaveCount(1);
+  await expect(page.getByTestId("workspace-archive-up")).toBeVisible();
+
+  await page.evaluate((deep) => {
+    window.__fixture.setResponse("readWorkspaceArchive", {
+      archivePath: deep,
+      entries: [
+        { path: "src", name: "src", isDirectory: true },
+        { path: "archive-member-".repeat(10) + "notes.txt", name: "archive-member-".repeat(10) + "notes.txt", isDirectory: false, size: 2048 },
+      ],
+      totalEntries: 2,
+      truncated: false,
+    });
+  }, deepPath);
+  await page.getByTestId("workspace-archive-up").click();
+  await expect(path).not.toContainText("› src");
+  await expect(page.getByTestId("workspace-archive-up")).toHaveCount(0);
+  await expect(archive.locator('[data-testid="workspace-archive-entry"]')).toHaveCount(2);
+  await expect(page.locator("body")).not.toContainText("界面出现错误");
+});

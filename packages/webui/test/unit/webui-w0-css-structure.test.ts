@@ -1362,3 +1362,63 @@ describe("the surfaces that own their own appearance", () => {
     expect(targets(additionRules[0]!, ".webui-turn-review-split-side.is-addition")).toBe(true);
   });
 });
+
+describe("UI23 · the waterfall tile keeps its name and the actions follow the interaction mode", () => {
+  const spaceCss = readFileSync(
+    path.join(clientDir, "features/space/ui/space.css"),
+    "utf8",
+  ).replace(/\/\*[\s\S]*?\*\//gu, "");
+  const spaceRules = parseRules(spaceCss);
+  const isHoverFine = (rule: CssRule): boolean =>
+    rule.context.some((entry) => entry.includes("(hover: hover) and (pointer: fine)"));
+
+  it("keeps the waterfall name visible over a fixed dark scrim", () => {
+    const nameSelector = '[data-webui-space-layout="flow"] .webui-space-name-block';
+    const nameRules = spaceRules.filter((rule) => targets(rule, nameSelector));
+    expect(nameRules.length).toBeGreaterThan(0);
+    for (const rule of nameRules) {
+      expect(declaration(rule.body, "opacity"), rule.selector).not.toBe("0");
+    }
+    const base = winning(nameSelector, spaceRules);
+    expect(declaration(base.body, "background")).toContain("linear-gradient");
+    expect(declaration(base.body, "color")).toBe("#fff");
+    // The narrow layout drops only the secondary line; the name stays.
+    const narrowName = spaceRules.filter(
+      (rule) =>
+        rule.context.some((entry) => entry.includes("@container files (width < 600px)")) &&
+        targets(rule, nameSelector),
+    );
+    expect(declaration(narrowName.at(-1)?.body ?? "", "display")).not.toBe("none");
+    const narrowSubline = spaceRules.find(
+      (rule) =>
+        rule.context.some((entry) => entry.includes("@container files (width < 600px)")) &&
+        targets(rule, '[data-webui-space-layout="flow"] .webui-space-subline'),
+    );
+    expect(declaration(narrowSubline?.body ?? "", "display")).toBe("none");
+  });
+
+  it("hides the row actions only for hover-capable pointers and reveals them on hover or focus", () => {
+    const hidden = spaceRules.filter(
+      (rule) =>
+        targets(rule, ".webui-space-row-actions") &&
+        declaration(rule.body, "opacity") === "0",
+    );
+    expect(hidden).toHaveLength(1);
+    expect(isHoverFine(hidden[0]!)).toBe(true);
+    expect(declaration(hidden[0]!.body, "pointer-events")).toBe("none");
+    const revealed = spaceRules.find((rule) =>
+      rule.selector.includes(
+        ".webui-space-tile:is(:hover, :focus-within) .webui-space-row-actions",
+      ),
+    );
+    expect(revealed).toBeDefined();
+    expect(declaration(revealed!.body, "opacity")).toBe("1");
+    expect(declaration(revealed!.body, "pointer-events")).toBe("auto");
+  });
+
+  it("styles the space search input through its shared control class", () => {
+    expect(spaceCss).not.toContain(".webui-space-search input");
+    const rule = winning(".webui-space-search .webui-search-field-control", spaceRules);
+    expect(declaration(rule.body, "padding-right")).toBe("30px");
+  });
+});

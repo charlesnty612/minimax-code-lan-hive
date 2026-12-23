@@ -205,6 +205,25 @@
   .webui-workspace-file-document { min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; }
   .webui-workspace-file-document > p { margin: var(--spacing_16); color: var(--text_default_tertiary); }
   .webui-workspace-file-document > .webui-markdown { max-width: 960px; margin: 0 auto; padding: 32px clamp(24px, 7vw, 64px); }
+  /* The archive preview is a list of destinations inside the document:
+   * a deep path and long member names wrap instead of pushing the row wider
+   * than the file document, the size keeps its own column so names and bytes
+   * read apart, and the way up sits beside the path rather than above it. */
+  .webui-workspace-archive-view { display: flex; min-width: 0; flex-direction: column; gap: var(--spacing_12); padding: var(--spacing_16) clamp(var(--spacing_12), 3cqi, var(--spacing_24)); }
+  .webui-workspace-archive-header { display: flex; min-width: 0; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--spacing_8); }
+  .webui-workspace-archive-path { min-width: 0; flex: 1 1 180px; margin: 0; overflow-wrap: anywhere; color: var(--text_default_secondary); font-size: var(--size_12); line-height: var(--line_height_18); }
+  .webui-workspace-archive-up { flex: none; }
+  .webui-workspace-archive-truncated, .webui-workspace-archive-empty { margin: 0; color: var(--text_default_tertiary); font-size: var(--size_12); line-height: var(--line_height_18); }
+  .webui-workspace-archive-entries { display: flex; min-width: 0; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+  .webui-workspace-archive-entries > li { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--spacing_12); padding: var(--spacing_8) 0; border-bottom: 1px solid var(--border_light); }
+  .webui-workspace-archive-entries > li[data-directory="true"] { grid-template-columns: minmax(0, 1fr); padding: var(--spacing_4) 0; }
+  .webui-workspace-archive-entries > li:last-child { border-bottom: 0; }
+  .webui-workspace-archive-file { min-width: 0; overflow-wrap: anywhere; color: var(--text_default_primary); font-size: var(--size_14); line-height: var(--line_height_20); }
+  .webui-workspace-archive-size { color: var(--text_default_tertiary); font-size: var(--size_12); font-variant-numeric: tabular-nums; line-height: var(--line_height_20); white-space: nowrap; }
+  .webui-workspace-archive-directory { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .webui-workspace-archive-extract { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing_12); padding-top: var(--spacing_12); border-top: 1px solid var(--border_default); }
+  .webui-workspace-archive-destination { min-width: 0; flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; color: var(--text_default_secondary); font-size: var(--size_12); line-height: var(--line_height_18); }
+  .webui-workspace-archive-extract-action { flex: none; }
   .webui-workspace-miniapp-tab { box-sizing: border-box; min-width: 0; min-height: 0; flex: 1 1 auto; overflow: auto; padding: 24px clamp(16px, 3cqi, 32px); }
   .webui-workspace-miniapp-tab.webui-workspace-miniapp-tab--view { display: flex; min-height: 0; flex-direction: column; overflow: hidden; padding: 0; }
   .webui-workspace-miniapp-tab.webui-workspace-miniapp-tab--view > .webui-workspace-miniapp-view-mount { display: flex; min-width: 0; min-height: 0; flex: 1 1 auto; flex-direction: column; }

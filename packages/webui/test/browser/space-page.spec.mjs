@@ -17,6 +17,10 @@ test("资料空间 closes the mobile drawer and keeps actions inside waterfall t
   await expect(page.locator("[data-webui-rail-scrim]")).toBeHidden();
   await page.getByTestId("space-layout-grid").click();
   await page.getByTestId("space-layout-flow").click();
+  // The waterfall tile keeps its name visible without a hover, including in
+  // the narrow two-column layout, so similar thumbnails stay distinguishable.
+  await expect(page.locator('[data-webui-space-item="note-4"] .webui-space-name-block')).toHaveCSS("opacity", "1");
+  await expect(page.locator('[data-webui-space-open="note-4"] .webui-space-name')).toHaveText("4.txt");
 
   await page.setViewportSize({ width: 980, height: 780 });
   await page.locator('[data-webui-space-open="note-4"]').hover();
@@ -191,6 +195,9 @@ test("资料空间 lists files and folders, previews, navigates and writes", asy
   await page.locator('[data-webui-space-category="all"]').click();
   await expect(page.locator("[data-webui-space-item]")).toHaveCount(3);
   await flow.click();
+  // 瀑布流常显文件名：尚未悬停、也未聚焦就能读到当前瓦片的名称。
+  await expect(tile.locator(".webui-space-name-block")).toHaveCSS("opacity", "1");
+  await expect(tile.locator(".webui-space-name")).toHaveText("photo.png");
   await tile.focus();
   await expect(tile.locator("..").locator('[data-webui-space-favorite]').locator("..")).toHaveCSS("opacity", "1");
 
