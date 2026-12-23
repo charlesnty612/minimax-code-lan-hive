@@ -176,7 +176,7 @@ test("overlapping reasoning and a running PTC program share one live activity ro
   await expect(liveRow).toHaveCount(1);
   await expect(body.locator('[data-webui-thinking-live-status="true"]')).toHaveCount(1);
   await expect(body.locator('[data-webui-ptc-program-running="true"]')).toHaveCount(1);
-  await expect(body.locator('[data-testid="streaming-rose-loader"]')).toHaveCount(1);
+  await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(1);
   await expect(liveRow).toContainText("运行代码 · 运行中");
   await expect(liveRow).toContainText("推理中...");
   const text = await liveRow.innerText();
@@ -211,10 +211,129 @@ test("overlapping reasoning and a running PTC program share one live activity ro
 
   await body.getByTestId("turn-process-trigger").click();
   await expect(liveRow).toHaveCount(1);
-  await expect(body.locator('[data-testid="streaming-rose-loader"]')).toHaveCount(1);
+  await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(1);
   await expect(body).toContainText("Checking the running program.");
 
   await emitStream(page, "A", { dataJson: "[DONE]" });
   await expect(page.locator(".webui-turn-live-activity")).toHaveCount(0);
   await expect(page.locator('[data-testid="streaming-rose-loader"]')).toHaveCount(0);
+});
+
+test("the turn-level row owns the only page loader across live part frames until DONE", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "测试活动状态");
+  // First frame before any agent message: the transcript fallback is the one
+  // and only animation.
+  await expect(page.getByText("思考中…")).toBeVisible();
+  await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(1);
+  await expect(page.locator('[data-webui-live-thinking="true"]')).toHaveCount(1);
+  await expect(page.locator(".webui-turn-live-activity")).toHaveCount(0);
+
+  const emit = (parts) => emitAgentMessage(page, "A", {
+    msg_id: "independent-overlap",
+    parts,
+  });
+  const text = { id: "text", type: "text", content: "程序正在处理数据。" };
+  const thought = { id: "thought", type: "thinking", content: "我要检查运行结果。" };
+  const run = {
+    id: "run",
+    type: "tool_call",
+    tool_call: {
+      tool_call_name: "run_code",
+      tool_call_id: "outer2",
+      tool_call_status: 1,
+      tool_call_args: JSON.stringify({ description: "模拟执行" }),
+    },
+  };
+  const expectSinglePageLoader = async () => {
+    await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(1);
+    await expect(page.locator('[data-webui-live-thinking="true"]')).toHaveCount(0);
+    await expect(page.getByText("思考中…")).toHaveCount(0);
+  };
+
+  // Code-only parts: the assistant row replaces the transcript fallback.
+  await emit([text, run]);
+  const runningRow = page.locator('[data-webui-ptc-program-running="true"]');
+  await expect(runningRow).toBeVisible();
+  await page.waitForTimeout(500);
+  await expectSinglePageLoader();
+  await expect(runningRow).toContainText("运行代码 · 运行中");
+  await page.screenshot({ path: test.info().outputPath("03-code-only.png") });
+
+  // Overlap: still one whole-page loader, and the row remains the owner over
+  // several sampled frames.
+  await emit([thought, text, run]);
+  const body = page.locator('[data-webui-assistant-body="independent-overlap"]');
+  const liveRow = page.locator(".webui-turn-live-activity");
+  await expect(page.locator('[data-webui-thinking-live-status="true"]')).toBeVisible();
+  await expect(page.locator('[data-webui-ptc-program-running="true"]')).toBeVisible();
+  for (let sample = 0; sample < 3; sample += 1) {
+    await page.waitForTimeout(200);
+    await expectSinglePageLoader();
+    await expect(liveRow).toHaveCount(1);
+    await expect(liveRow).toContainText("运行代码 · 运行中");
+    await expect(liveRow).toContainText("推理中...");
+  }
+  await page.screenshot({ path: test.info().outputPath("03-overlap-single-loader.png") });
+
+  // Folding and expanding the process never exposes a second animation.
+  await body.getByTestId("turn-process-trigger").click();
+  await expectSinglePageLoader();
+  await expect(liveRow).toHaveCount(1);
+  await body.getByTestId("turn-process-trigger").click();
+  await expectSinglePageLoader();
+  await expect(liveRow).toHaveCount(1);
+
+  // Reasoning only: the body still owns the one animation.
+  await emit([thought, text]);
+  await expect(page.locator('[data-webui-ptc-program-running="true"]')).toHaveCount(0);
+  await expect(liveRow).toContainText("推理中...");
+  await expect(liveRow).not.toContainText("运行代码");
+  await expectSinglePageLoader();
+
+  // No reasoning and no running code: the transcript fallback is restored.
+  await emit([text]);
+  await expect(liveRow).toHaveCount(0);
+  await expect(page.locator('[data-webui-live-thinking="true"]')).toHaveCount(1);
+  await expect(page.getByText("思考中…")).toBeVisible();
+  await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(1);
+
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(0);
+  await expect(page.locator('[data-webui-live-thinking="true"]')).toHaveCount(0);
+  await expect(page.locator(".webui-turn-live-activity")).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("03-after-done.png") });
+});
+
+test("stopping a part-streamed turn clears every page loader and keeps partial details", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "测试中断活动状态");
+  await expect(page.getByText("思考中…")).toBeVisible();
+  const text = { id: "text-stop", type: "text", content: "中断前的部分文本。" };
+  const thought = { id: "thought-stop", type: "thinking", content: "中断前的推理内容。" };
+  const run = {
+    id: "run-stop",
+    type: "tool_call",
+    tool_call: {
+      tool_call_name: "run_code",
+      tool_call_id: "outer-stop",
+      tool_call_status: 1,
+      tool_call_args: JSON.stringify({ description: "模拟中断" }),
+    },
+  };
+  await emitAgentMessage(page, "A", { msg_id: "independent-stop", parts: [thought, text, run] });
+  const liveRow = page.locator(".webui-turn-live-activity");
+  await expect(liveRow).toHaveCount(1);
+  await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(1);
+  await expect(page.locator('[data-webui-live-thinking="true"]')).toHaveCount(0);
+
+  await page.locator("[data-webui-composer-stop]").click();
+  await expect(page.locator("[data-webui-composer-stop]")).toHaveCount(0);
+  await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(0);
+  await expect(page.locator(".webui-turn-live-activity")).toHaveCount(0);
+  await expect(page.locator('[data-webui-live-thinking="true"]')).toHaveCount(0);
+  await expect(page.getByText("中断前的部分文本。")).toBeVisible();
+  await expect(page.getByText("中断前的推理内容。")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("03-after-interrupt.png") });
 });

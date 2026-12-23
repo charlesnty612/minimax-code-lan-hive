@@ -24,6 +24,7 @@ function sessionShell(opts: {
   readonly streamUserText?: string;
   readonly streamAssistantAnswer?: string;
   readonly streamAssistantThinking?: string;
+  readonly streamAssistantParts?: readonly Record<string, unknown>[];
   readonly streamRefusal?: string;
   readonly transcriptIncomplete?: boolean;
 }): string {
@@ -47,20 +48,22 @@ function sessionShell(opts: {
               role: "user" as const,
               timestamp: Date.now(),
             },
-            ...(opts.streamAssistantAnswer
+            ...(opts.streamAssistantAnswer || opts.streamAssistantParts?.length
               ? [{
                   id: "stream-assistant-1",
-                  answer: opts.streamAssistantAnswer,
+                  answer: opts.streamAssistantAnswer ?? "",
                   thinking: opts.streamAssistantThinking ?? "",
+                  ...(opts.streamAssistantParts ? { parts: opts.streamAssistantParts } : {}),
                   timestamp: Date.now(),
                 }]
               : []),
           ]
-        : opts.streamAssistantAnswer
+        : opts.streamAssistantAnswer || opts.streamAssistantParts?.length
           ? [{
               id: "stream-assistant-1",
-              answer: opts.streamAssistantAnswer,
+              answer: opts.streamAssistantAnswer ?? "",
               thinking: opts.streamAssistantThinking ?? "",
+              ...(opts.streamAssistantParts ? { parts: opts.streamAssistantParts } : {}),
               timestamp: Date.now(),
             }]
           : [],
@@ -332,6 +335,45 @@ describe("WebUI transcript widget wiring", () => {
     expect(html).toContain('data-testid="streaming-rose-loader"');
     expect(html.match(/data-testid="streaming-rose-loader"/gu)).toHaveLength(1);
     expect(html).not.toContain("webui-thinking-indicator");
+  });
+
+  it.each([
+    ["running code", [
+      { id: "text", type: "text", content: "程序正在处理数据。" },
+      { id: "run", type: "tool_call", tool_call: { tool_call_name: "run_code", tool_call_id: "outer-1", tool_call_status: 1, tool_call_args: "{}" } },
+    ], "运行代码 · 运行中"],
+    ["reasoning", [
+      { id: "thought", type: "thinking", content: "我要检查运行结果。" },
+      { id: "text", type: "text", content: "程序正在处理数据。" },
+    ], "推理中..."],
+    ["overlapping reasoning and running code", [
+      { id: "thought", type: "thinking", content: "我要检查运行结果。" },
+      { id: "text", type: "text", content: "程序正在处理数据。" },
+      { id: "run", type: "tool_call", tool_call: { tool_call_name: "run_code", tool_call_id: "outer-1", tool_call_status: 1, tool_call_args: "{}" } },
+    ], "运行代码 · 运行中"],
+  ])("keeps one whole-page loader when live parts show %s", (_label, parts, primary) => {
+    const html = sessionShell({
+      streamingPhase: "streaming",
+      streamUserText: "测试活动状态",
+      streamAssistantParts: parts,
+    });
+    expect(html.match(/data-testid="streaming-rose-loader"/gu) ?? []).toHaveLength(1);
+    expect(html).not.toContain('data-webui-live-thinking="true"');
+    expect(html).not.toContain("思考中…");
+    expect(html).toContain(primary);
+    expect(html).toContain("webui-turn-live-activity");
+  });
+
+  it("keeps one transcript fallback loader for text-only streaming with no reasoning or code", () => {
+    const html = sessionShell({
+      streamingPhase: "streaming",
+      streamUserText: "测试无推理流",
+      streamAssistantParts: [{ id: "text", type: "text", content: "只输出文本。" }],
+    });
+    expect(html.match(/data-testid="streaming-rose-loader"/gu) ?? []).toHaveLength(1);
+    expect(html).toContain('data-webui-live-thinking="true"');
+    expect(html).toContain("思考中…");
+    expect(html).not.toContain("webui-turn-live-activity");
   });
 
   it("uses one animated loader when streamed thinking and answer text coexist", () => {

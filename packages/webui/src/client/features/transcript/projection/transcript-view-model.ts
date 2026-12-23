@@ -128,6 +128,18 @@ function projectRenderGroup(
   return result;
 }
 
+/**
+ * Whether a rendered live assistant view carries the turn-level activity row.
+ * The body owns that row when it is streaming reasoning or a hidden running
+ * PTC program; the transcript-level fallback must not add a second animation
+ * for the same turn.
+ */
+function hasWebuiTurnLiveActivityRow(view: WebuiTurnView | undefined): boolean {
+  if (!view || view.source !== "live") return false;
+  return (view.streaming === true && Boolean(view.thinking?.trim())) ||
+    view.ptcProgramRunning === true;
+}
+
 function buildRenderGroup(
   group: WebuiTranscriptGroup,
   sessionId: string,
@@ -260,15 +272,17 @@ export function projectWebuiTranscriptView(input: {
   const turns = projectTurnRows(groups, streamPhase);
   const showEmptyState =
     !turnLive && !input.error && !input.loading && items.length === 0;
+  const renderGroups = groups.map((group) => {
+    const result = projectRenderGroup(group, sessionId, liveGroupViews?.get(group.messageId), liveActivityGroupId, turnLive);
+    const pendingSend = pendingByMessageId.get(group.messageId);
+    return withQueueSend(result, pendingSend ?? acceptedByMessageId.get(group.messageId), pendingSend !== undefined);
+  });
   const showThinking = turnLive && (streamPhase === "streaming" || streamPhase === "waiting") &&
+    !renderGroups.some(({ view }) => hasWebuiTurnLiveActivityRow(view)) &&
     (liveAssistantMessages.length === 0 || !liveAssistantMessages.some((message) => message.thinking.trim()) ||
       (trailingLiveGroupId !== undefined && liveActivityGroupId === undefined));
   return {
-    renderGroups: groups.map((group) => {
-      const result = projectRenderGroup(group, sessionId, liveGroupViews?.get(group.messageId), liveActivityGroupId, turnLive);
-      const pendingSend = pendingByMessageId.get(group.messageId);
-      return withQueueSend(result, pendingSend ?? acceptedByMessageId.get(group.messageId), pendingSend !== undefined);
-    }),
+    renderGroups,
     messages,
     groups,
     turnLive,

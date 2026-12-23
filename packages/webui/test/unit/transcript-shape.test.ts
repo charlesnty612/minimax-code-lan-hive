@@ -474,6 +474,111 @@ describe("liveView — direct execution on the six content categories", () => {
   });
 });
 
+describe("live turn activity fallback ownership", () => {
+  const TEXT_PART = { id: "text-part", type: "text", content: "Assembling the result." };
+  const THINKING_PART = { id: "thinking-part", type: "thinking", content: "Checking the running program." };
+  const RUN_PART = {
+    id: "run-part",
+    type: "tool_call",
+    tool_call: {
+      tool_call_name: "run_code",
+      tool_call_id: "outer-1",
+      tool_call_status: 1,
+      tool_call_args: JSON.stringify({ description: "watch overlap" }),
+    },
+  };
+  const projectLive = (
+    streamMessages: readonly WebuiStreamMessage[],
+    streamPhase: "streaming" | "waiting" | "done" | "refused" = "streaming",
+  ) =>
+    projectWebuiTranscriptView({
+      sessionId: "S",
+      visiblePage: {},
+      streamMessages,
+      streamPhase,
+      processingStartedAtMs: 1_000,
+      loading: false,
+      error: undefined,
+    });
+  const partsMessage = (parts: readonly Record<string, unknown>[]): WebuiStreamMessage => ({
+    id: "live-parts-message",
+    answer: "",
+    thinking: "",
+    parts,
+    timestamp: 1,
+  });
+  const activeRow = (
+    view: ReturnType<typeof projectWebuiTranscriptView>,
+  ): boolean =>
+    view.renderGroups.some(({ view: turn }) =>
+      turn?.source === "live" &&
+      ((turn.streaming === true && Boolean(turn.thinking?.trim())) ||
+        turn.ptcProgramRunning === true),
+    );
+
+  it("lets the assistant row own the single loader for code-only parts", () => {
+    const view = projectLive([partsMessage([TEXT_PART, RUN_PART])]);
+    expect(activeRow(view)).toBe(true);
+    expect(view.showThinking).toBe(false);
+    const live = view.renderGroups.find(({ view: turn }) => turn?.source === "live")?.view;
+    expect(live).toMatchObject({ streaming: true, ptcProgramRunning: true });
+  });
+
+  it("lets the assistant row own the single loader for reasoning-only parts", () => {
+    const view = projectLive([partsMessage([THINKING_PART, TEXT_PART])]);
+    expect(activeRow(view)).toBe(true);
+    expect(view.showThinking).toBe(false);
+    const live = view.renderGroups.find(({ view: turn }) => turn?.source === "live")?.view;
+    expect(live?.thinking).toBe("Checking the running program.");
+    expect(live && "ptcProgramRunning" in live ? live.ptcProgramRunning : undefined).toBeUndefined();
+  });
+
+  it("lets the assistant row own the single loader when reasoning and code overlap", () => {
+    const view = projectLive([partsMessage([THINKING_PART, TEXT_PART, RUN_PART])]);
+    expect(activeRow(view)).toBe(true);
+    expect(view.showThinking).toBe(false);
+    const live = view.renderGroups.find(({ view: turn }) => turn?.source === "live")?.view;
+    expect(live).toMatchObject({ thinking: "Checking the running program.", streaming: true, ptcProgramRunning: true });
+  });
+
+  it("keeps the transcript fallback when streaming text has no reasoning or running code", () => {
+    const view = projectLive([partsMessage([TEXT_PART])]);
+    expect(activeRow(view)).toBe(false);
+    expect(view.showThinking).toBe(true);
+  });
+
+  it("keeps the first-frame waiting fallback before any assistant message arrives", () => {
+    const view = projectLive(
+      [{ id: "msg-user-waiting", role: "user", answer: "Waiting question", thinking: "" }],
+      "waiting",
+    );
+    expect(activeRow(view)).toBe(false);
+    expect(view.showThinking).toBe(true);
+    expect(view.showAfterQuery).toBe(true);
+  });
+
+  it("hands a goal continuation bubble back to the transcript fallback", () => {
+    const view = projectLive([
+      { id: "a-round-1", answer: "", thinking: "First reasoning", timestamp: 1 },
+      { id: "msg-user-goal-continuation-1", role: "user", answer: "Continue the goal", thinking: "", timestamp: 2 },
+    ]);
+    expect(activeRow(view)).toBe(false);
+    expect(view.showThinking).toBe(true);
+  });
+
+  it("clears both the assistant row and fallback once the turn ends or is interrupted", () => {
+    for (const phase of ["done", "refused"] as const) {
+      const view = projectLive(
+        [partsMessage([THINKING_PART, TEXT_PART, RUN_PART])],
+        phase,
+      );
+      expect(activeRow(view), phase).toBe(false);
+      expect(view.showThinking, phase).toBe(false);
+      expect(view.showAfterQuery, phase).toBe(false);
+    }
+  });
+});
+
 describe("groupWebuiTranscriptItems — persisted query duration", () => {
   it("uses the persisted query elapsed time when per-message request usage is absent", () => {
     const messageId = "goal-reply";
