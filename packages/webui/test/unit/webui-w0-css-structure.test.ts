@@ -1362,3 +1362,39 @@ describe("the surfaces that own their own appearance", () => {
     expect(targets(additionRules[0]!, ".webui-turn-review-split-side.is-addition")).toBe(true);
   });
 });
+
+describe("message action visibility", () => {
+  it("hides actions only on precise hover devices and restores them for focus", () => {
+    const hoverContext = "@media (hover: hover) and (pointer: fine)";
+    const mediaRules = shellRules.filter((rule) =>
+      rule.context.includes(hoverContext),
+    );
+    const hidden = mediaRules.find(
+      (rule) => rule.selector === ".webui-message-actions",
+    );
+    expect(hidden).toBeDefined();
+    expect(declaration(hidden!.body, "opacity")).toBe("0");
+    expect(declaration(hidden!.body, "pointer-events")).toBe("none");
+
+    const shown = mediaRules.find(
+      (rule) =>
+        targets(rule, ".webui-message:hover .webui-message-actions") &&
+        targets(rule, ".webui-message-actions:focus-within"),
+    );
+    expect(shown).toBeDefined();
+    expect(declaration(shown!.body, "opacity")).toBe("1");
+    expect(declaration(shown!.body, "pointer-events")).toBe("auto");
+
+    // The base row is visible for touch devices and can wrap its timestamp
+    // rather than squeezing the fixed-size buttons.
+    const base = winning(".webui-message-actions");
+    expect(declaration(base.body, "opacity")).toBeUndefined();
+    expect(declaration(base.body, "pointer-events")).toBeUndefined();
+    expect(declaration(base.body, "flex-wrap")).toBe("wrap");
+
+    const timestamp = winning(".webui-message-timestamp");
+    expect(declaration(timestamp.body, "min-width")).toBe("0");
+    expect(declaration(timestamp.body, "overflow")).toBe("hidden");
+    expect(declaration(timestamp.body, "text-overflow")).toBe("ellipsis");
+  });
+});

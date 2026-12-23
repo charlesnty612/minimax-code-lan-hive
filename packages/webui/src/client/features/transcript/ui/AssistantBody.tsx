@@ -7,7 +7,6 @@ import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiIconAlertTriangle, WebuiIconChevronDown, WebuiIconFileForName } from "../../../shell/icons.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiDisclosure, WebuiMotionSlot } from "../../../ui/page.js";
-import { ActivityIndicator } from "./ActivityIndicator.js";
 import { WebuiFileMedia, WebuiMarkdown } from "./markdown.public.js";
 import { basenamePath } from "../../../projection/common/paths.js";
 import { parseWebuiMessageFileReference, type WebuiMessageFileReference } from "../projection/message-file-reference.js";
@@ -23,6 +22,7 @@ import {
   type WebuiActivityGroupItem,
   WebuiThinkingBlock,
   WebuiTurnProcess,
+  WebuiTurnLiveActivity,
 } from "./TranscriptPrimitives.js";
 
 interface WebuiTranscriptActivityEntry {
@@ -345,7 +345,6 @@ export function WebuiAssistantBody({
           summaryPrefix={processSummaryParts.join("，")}
           forceExpanded={processForceExpanded}
           initiallyExpanded={expandProcessByDefault}
-          showLiveActivity={streaming && Boolean(thinking?.trim())}
           children={renderProcessContent}
           collapsedContent={(expanded) => !expanded && (primaryAnswerPart || deliveredEntries.length > 0)
             ? <WebuiStack gap="roomy">
@@ -355,14 +354,14 @@ export function WebuiAssistantBody({
             : null}
         />
       ) : null}
-      {/* The outer `run_code` row is hidden while the program runs; this row is
-       *  the only thing that says the turn is still working rather than stuck. */}
-      {ptcProgramRunning ? (
-        <div className="webui-tool-row webui-ptc-program-running" data-webui-ptc-program-running="true">
-          <span className="webui-tool-label">运行代码 · 运行中</span>
-          <ActivityIndicator aria-hidden="true" />
-        </div>
-      ) : null}
+      {/* The outer `run_code` row is hidden while the program runs. One
+       *  turn-level row carries the single spinner, with code-running taking
+       *  priority over reasoning as the primary state. */}
+      <WebuiTurnLiveActivity
+        reasoningActive={streaming && Boolean(thinking?.trim())}
+        programRunning={ptcProgramRunning}
+        processingStartedAtMs={processingStartedAtMs}
+      />
       {primaryAnswerPart && !hasExpandableProcessContent ? (
         <div className="webui-assistant-answer" data-webui-message-kind="assistant">
           <WebuiMarkdown source={primaryAnswerPart.text} streaming={streaming} onOpenFile={onOpenFile} workspaceDir={workspaceDir} />

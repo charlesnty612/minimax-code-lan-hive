@@ -373,7 +373,6 @@ export function WebuiTurnProcess({
   disabled = false,
   initiallyExpanded = false,
   summaryPrefix,
-  showLiveActivity = false,
 }: {
   readonly active: boolean;
   readonly startedAtMs?: number;
@@ -404,8 +403,6 @@ export function WebuiTurnProcess({
   readonly disabled?: boolean;
   readonly initiallyExpanded?: boolean;
   readonly summaryPrefix?: string;
-  /** Render one live thinking indicator after the complete turn content. */
-  readonly showLiveActivity?: boolean;
 }): ReactElement {
   // The reader's own choice outranks the live default. A live turn opens its
   // process by itself, but a reader who folds the reasoning away keeps it
@@ -534,16 +531,54 @@ export function WebuiTurnProcess({
         </WebuiDisclosure>
       ) : null}
       {collapsedContent?.(contentExpanded)}
-      {active && showLiveActivity ? (
-        <div className="webui-thinking-live-status" data-webui-thinking-live-status="true">
-          <ActivityIndicator aria-hidden="true" />
-          <span>推理中...</span>
-          {typeof seconds === "number" && seconds >= 1 ? (
-            <span className="webui-thinking-elapsed">{seconds}s</span>
-          ) : null}
-        </div>
-      ) : null}
     </section>
+  );
+}
+
+/**
+ * One turn-level live activity row. A running PTC program is the primary
+ * state; reasoning stays visible as secondary text without a second
+ * animation. The row owns the single spinner while the turn is active.
+ */
+export function WebuiTurnLiveActivity({
+  reasoningActive,
+  programRunning,
+  processingStartedAtMs,
+}: {
+  readonly reasoningActive: boolean;
+  readonly programRunning: boolean;
+  readonly processingStartedAtMs?: number;
+}): ReactElement | null {
+  const [, forceTick] = useState(0);
+  useEffect(() => {
+    if (!reasoningActive) return undefined;
+    const timer = setInterval(() => forceTick((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [reasoningActive]);
+  if (!reasoningActive && !programRunning) return null;
+  const seconds =
+    reasoningActive && typeof processingStartedAtMs === "number"
+      ? Math.max(0, Math.floor((Date.now() - processingStartedAtMs) / 1000))
+      : undefined;
+  return (
+    <div
+      className="webui-turn-live-activity"
+      data-webui-thinking-live-status={reasoningActive ? "true" : undefined}
+      data-webui-ptc-program-running={programRunning ? "true" : undefined}
+    >
+      <ActivityIndicator aria-hidden="true" />
+      <span className="webui-turn-live-activity-copy">
+        <span className="webui-turn-live-activity-primary">
+          {programRunning ? "运行代码 · 运行中" : "推理中..."}
+        </span>
+        {programRunning && reasoningActive ? (
+          <span className="webui-turn-live-activity-secondary">推理中...</span>
+        ) : null}
+        {typeof seconds === "number" && seconds >= 1 ? (
+          <span className="webui-thinking-elapsed">{seconds}s</span>
+        ) : null}
+      </span>
+    </div>
   );
 }
 

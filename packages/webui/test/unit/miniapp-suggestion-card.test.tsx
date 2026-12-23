@@ -170,6 +170,10 @@ describe("the Mini App suggestion card contract", () => {
       }),
     );
     expect(html).toContain('data-testid="miniapp-suggestion-card"');
+    expect(html).toContain('class="webui-card webui-miniapp-suggestion"');
+    expect(html).toContain("webui-miniapp-suggestion-title");
+    expect(html).toContain("webui-miniapp-suggestion-reason");
+    expect(html).toContain("webui-miniapp-suggestion-actions");
     expect(html).toContain("错题记录器");
     expect(html).toContain("重复记录练习错题");
     expect(html).toContain("用户认可按题型统计");
@@ -190,6 +194,26 @@ describe("the Mini App suggestion card contract", () => {
     );
     expect(created).toContain('data-testid="miniapp-suggestion-created"');
     expect(created).not.toContain('data-testid="miniapp-suggestion-create"');
+    expect(created).toMatch(
+      /<div class="webui-miniapp-suggestion-created" role="status" aria-live="polite" aria-atomic="true" data-testid="miniapp-suggestion-created">/u,
+    );
+
+    const creating = renderToStaticMarkup(
+      createElement(MiniAppSuggestionCardContent, {
+        brief: BRIEF,
+        requestId: "miniapp-suggestion-1",
+        phase: "creating",
+        onCreate: () => undefined,
+        onDismiss: () => undefined,
+      }),
+    );
+    expect(creating).toContain("正在创建…");
+    expect(creating).toMatch(
+      /<button(?=[^>]*data-testid="miniapp-suggestion-create")(?=[^>]*disabled="")[^>]*>/u,
+    );
+    expect(creating).toMatch(
+      /<button(?=[^>]*data-testid="miniapp-suggestion-dismiss")(?=[^>]*disabled="")[^>]*>/u,
+    );
 
     // The card's failures are said once through the toast, not drawn in the
     // card: the shared component carries the announcement and the marker.
@@ -203,6 +227,41 @@ describe("the Mini App suggestion card contract", () => {
     expect(cardSource).toContain("useWebuiToastError(");
     expect(cardSource).toContain('testId: "miniapp-suggestion-error"');
     expect(cardSource).not.toContain("FeedbackError");
+  });
+
+  it("renders long recommendation fields verbatim on the shared card layout", () => {
+    const longBrief = {
+      title: "一个足够长的推荐应用名称，用于验证窄屏不会把标题挤出卡片边界",
+      reason: "理由包含很长的一段连续文本以及无法断行的路径/workspace/very/long/path",
+      accepted: "用户认可按题型统计并保留每一次练习的原始记录与错因",
+      rules: "固定规则保留错题来源与统计口径，不因界面宽度改变结构",
+      inputs: "每日错题、原始截图路径与补充说明",
+      outputs: "按题型汇总的长期统计视图与可追溯明细",
+    };
+    const html = renderToStaticMarkup(
+      createElement(MiniAppSuggestionCardContent, {
+        brief: longBrief,
+        requestId: "miniapp-suggestion-long",
+        phase: "shown",
+        onCreate: () => undefined,
+        onDismiss: () => undefined,
+      }),
+    );
+    for (const value of Object.values(longBrief)) expect(html).toContain(value);
+    expect(html).toContain('class="webui-card webui-miniapp-suggestion"');
+
+    const css = readFileSync(
+      new URL(
+        "../../src/client/features/transcript/ui/transcript.css",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    expect(css).toMatch(/\.webui-miniapp-suggestion\s*\{[^}]*max-width:\s*100%;/su);
+    expect(css).toMatch(/\.webui-miniapp-suggestion-details\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/su);
+    expect(css).toMatch(/\.webui-miniapp-suggestion-details dd\s*\{[^}]*overflow-wrap:\s*anywhere;/su);
+    expect(css).toMatch(/\.webui-miniapp-suggestion-actions\s*\{[^}]*flex-wrap:\s*wrap;/su);
+    expect(css).toMatch(/@media \(max-width: 520px\)\s*\{\s*\.webui-miniapp-suggestion-details\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/su);
   });
 
   it("is wired from the transcript and routes create into the authoring session", () => {

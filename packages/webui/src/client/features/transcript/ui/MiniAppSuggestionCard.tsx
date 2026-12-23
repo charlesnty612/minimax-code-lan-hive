@@ -10,6 +10,8 @@ import type { WebuiTranscriptCommands } from "../contracts/session-read-port.js"
 import type { WebuiTranscriptMiniAppSuggestion } from "../projection/miniapp-suggestion.js";
 import { webuiMiniAppSuggestionCreationRequest } from "../projection/miniapp-suggestion.js";
 import { WebuiButton } from "../../../ui/button.js";
+import { WebuiCard } from "../../../ui/card.js";
+import { FeedbackLiveRegion } from "../../../ui/feedback.js";
 import { useWebuiToastError } from "../../../ui/toast.js";
 import type { MiniAppSuggestionBrief } from "@mavis/shared/miniapp-suggestion";
 
@@ -146,15 +148,16 @@ export function MiniAppSuggestionCardContent({
   onDismiss,
 }: MiniAppSuggestionCardContentProps): ReactElement {
   return (
-    <section
+    <WebuiCard
+      as="section"
       className="webui-miniapp-suggestion"
       data-testid="miniapp-suggestion-card"
       data-request-id={requestId}
       aria-label={`Mini App 推荐：${brief.title}`}
     >
       <header className="webui-miniapp-suggestion-head">
-        <strong data-testid="miniapp-suggestion-title">{brief.title}</strong>
-        <span data-testid="miniapp-suggestion-reason">{brief.reason}</span>
+        <strong className="webui-miniapp-suggestion-title" data-testid="miniapp-suggestion-title">{brief.title}</strong>
+        <span className="webui-miniapp-suggestion-reason" data-testid="miniapp-suggestion-reason">{brief.reason}</span>
       </header>
       <dl className="webui-miniapp-suggestion-details" data-testid="miniapp-suggestion-details">
         <div>
@@ -175,9 +178,9 @@ export function MiniAppSuggestionCardContent({
         </div>
       </dl>
       {phase === "created" ? (
-        <p data-testid="miniapp-suggestion-created">
+        <FeedbackLiveRegion className="webui-miniapp-suggestion-created" testId="miniapp-suggestion-created">
           已开始创建，正在打开创作会话。
-        </p>
+        </FeedbackLiveRegion>
       ) : null}
       {phase !== "created" ? (
         <footer className="webui-miniapp-suggestion-actions">
@@ -203,6 +206,6 @@ export function MiniAppSuggestionCardContent({
           </WebuiButton>
         </footer>
       ) : null}
-    </section>
+    </WebuiCard>
   );
 }
