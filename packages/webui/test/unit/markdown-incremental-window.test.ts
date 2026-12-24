@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type {
-  MarkdownBlock,
-  MarkdownInlineNode,
+import {
+  clearMarkdownRevealMarker,
+  markdownBlockKey,
+  type MarkdownBlock,
+  type MarkdownInlineNode,
 } from "../../src/client/features/markdown/contracts/markdown.js";
-import { parseMarkdownDocument } from "../../src/client/features/markdown/projection/parse-document.js";
+import {
+  parseMarkdownDocument,
+  parseMarkdownDocumentWithWork,
+} from "../../src/client/features/markdown/projection/parse-document.js";
+import {
+  clearMarkdownHighlightCache,
+  highlightMarkdownCodeFence,
+  markdownHighlightCacheSize,
+} from "../../src/client/features/markdown/projection/code-fence.js";
 import {
   DEFAULT_MARKDOWN_WINDOW_MAX_LENGTH,
   emptyMarkdownWindowState,
@@ -34,8 +44,10 @@ function assertWindowInvariants(state: MarkdownWindowState): void {
     expect(state.tailBlocks[0]?.type).toBe("plain-text");
     expect(state.tailBlocks[0]?.type === "plain-text" ? state.tailBlocks[0].text : undefined).toBe(state.tail);
   } else {
-    expect(state.dirty).toBe(false);
-    expect(state.tailBlocks.every((block) => block.type !== "plain-text")).toBe(true);
+    expect(state.dirty).toBe(state.pendingUpgrade);
+    if (!state.pendingUpgrade) {
+      expect(state.tailBlocks.every((block) => block.type !== "plain-text")).toBe(true);
+    }
   }
 }
 
@@ -73,6 +85,8 @@ describe("bounded markdown window", () => {
       tail: "",
       tailBlocks: [],
       tailPlainText: false,
+      overWindow: false,
+      pendingUpgrade: false,
       dirty: false,
     });
     expect(markdownWindowBlocks(empty)).toEqual([]);
@@ -129,8 +143,9 @@ describe("bounded markdown window", () => {
     expect(degraded.frozenPrefix).toBe("");
     expect(degraded.tailPlainText).toBe(true);
     expect(degraded.dirty).toBe(true);
+    expect(degraded.overWindow).toBe(true);
     expect(markdownWindowBlocks(degraded)).toEqual([
-      { type: "plain-text", raw: long, text: long },
+      { type: "plain-text", raw: long, text: long, offset: 0 },
     ]);
     expect(renderBlocks(markdownWindowBlocks(degraded))).toContain(long);
 
@@ -241,5 +256,118 @@ describe("bounded markdown window", () => {
     state = updateMarkdownWindow(state, full);
     assertWindowInvariants(state);
     expect(renderBlocks(markdownWindowBlocks(state))).toBe(renderSource(full));
+  });
+});
+
+describe("markdown parse budget and stable keys", () => {
+  it("stops at the deadline, shows the remainder as final plain text and reports the truncation", () => {
+    let calls = 0;
+    const work = { truncated: false, highlightPending: false };
+    const parsed = parseMarkdownDocumentWithWork("第一段\n\n第二段", {
+      trackOffsets: true,
+      work,
+      budget: { now: () => { calls += 1; return calls; }, deadline: 2 },
+    });
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(work.truncated).toBe(true);
+    expect(parsed.model.blocks.map((block) => block.type)).toEqual(["paragraph", "plain-text"]);
+    expect(parsed.model.blocks[1]?.raw).toContain("第二段");
+    expect(parsed.model.blocks[1]?.type === "plain-text" ? parsed.model.blocks[1].text : undefined).toBe(parsed.model.blocks[1]?.raw);
+    expect(parsed.model.blocks[1]?.offset).toBe(3);
+  });
+
+  it("defers a fresh code highlight when the remaining budget is short, then upgrades it from cache", () => {
+    clearMarkdownHighlightCache();
+    const fence = "```ts\nconst a = 1;\n```";
+    const work = { truncated: false, highlightPending: false };
+    let call = 0;
+    const tight = parseMarkdownDocumentWithWork(fence, {
+      work,
+      budget: { now: () => (call++ === 0 ? 0 : 10), deadline: 5 },
+    });
+    const pendingBlock = tight.model.blocks[0];
+    expect(work.highlightPending).toBe(true);
+    expect(pendingBlock?.type === "code" && pendingBlock.highlightPending).toBe(true);
+    expect(pendingBlock?.type === "code" ? pendingBlock.highlightedHtml : undefined).toBeUndefined();
+
+    const generousWork = { truncated: false, highlightPending: false };
+    const upgraded = parseMarkdownDocumentWithWork(fence, {
+      work: generousWork,
+      budget: { now: () => 0, deadline: 100 },
+    });
+    const upgradedBlock = upgraded.model.blocks[0];
+    expect(generousWork.highlightPending).toBe(false);
+    expect(upgradedBlock?.type === "code" && upgradedBlock.highlightPending).toBeUndefined();
+    expect(upgradedBlock?.type === "code" ? upgradedBlock.highlightedHtml : undefined).toContain("hljs-");
+    expect(markdownHighlightCacheSize()).toBe(1);
+
+    // A cached highlight is reused even under a slice that refuses new highlights.
+    const cachedWork = { truncated: false, highlightPending: false };
+    let cachedCall = 0;
+    const cached = parseMarkdownDocumentWithWork(fence, {
+      work: cachedWork,
+      budget: { now: () => (cachedCall++ === 0 ? 0 : 10), deadline: 5 },
+    });
+    expect(cachedWork.highlightPending).toBe(false);
+    expect(cached.model.blocks[0]?.type === "code" ? cached.model.blocks[0].highlightedHtml : undefined).toContain("hljs-");
+  });
+
+  it("bounds the shared code highlight cache", () => {
+    clearMarkdownHighlightCache();
+    for (let index = 0; index < 140; index += 1) {
+      highlightMarkdownCodeFence(`const value${index} = ${index};`, "ts");
+    }
+    expect(markdownHighlightCacheSize()).toBeLessThanOrEqual(128);
+    clearMarkdownHighlightCache();
+  });
+
+  it("degrades a budget-exhausted tail to plain text and upgrades it on the next slice", () => {
+    const source = "first line\nsecond line";
+    // Calls: entry check (1), token span check (2), tail check (3), block build (4).
+    let calls = 0;
+    const degraded = updateMarkdownWindow(undefined, source, {
+      budget: { now: () => { calls += 1; return calls; }, deadline: 4 },
+    });
+    assertWindowInvariants(degraded);
+    expect(degraded.overWindow).toBe(false);
+    expect(degraded.tailPlainText).toBe(false);
+    expect(degraded.pendingUpgrade).toBe(true);
+    expect(degraded.dirty).toBe(true);
+    expect(degraded.tailBlocks[0]).toMatchObject({ type: "plain-text", text: source, offset: 0 });
+
+    const upgraded = updateMarkdownWindow(degraded, source);
+    assertWindowInvariants(upgraded);
+    expect(upgraded.dirty).toBe(false);
+    expect(upgraded.pendingUpgrade).toBe(false);
+    expect(upgraded.tailBlocks.map((block) => block.type)).toEqual(["paragraph"]);
+  });
+
+  it("keeps block offsets stable as the source grows and derives keys from them", () => {
+    const first = updateMarkdownWindow(undefined, "one\n\ntwo");
+    const firstKeys = markdownWindowBlocks(first).map((block, index) => markdownBlockKey(block, index));
+    const grown = updateMarkdownWindow(first, "one\n\ntwo\n\nthree");
+    const grownBlocks = markdownWindowBlocks(grown);
+    const grownKeys = grownBlocks.map((block, index) => markdownBlockKey(block, index));
+    expect(grownKeys.slice(0, firstKeys.length)).toEqual(firstKeys);
+    expect(new Set(grownKeys).size).toBe(grownKeys.length);
+    expect(grownBlocks.every((block) => block.offset !== undefined)).toBe(true);
+  });
+
+  it("clears a reveal marker only from the element that animated", () => {
+    const attrs = new Map([["data-webui-reveal", "0"]]);
+    const element = {
+      hasAttribute: (name: string) => attrs.has(name),
+      removeAttribute: (name: string) => { attrs.delete(name); },
+    };
+    clearMarkdownRevealMarker({ target: element });
+    expect(attrs.has("data-webui-reveal")).toBe(false);
+    const other = new Map([["data-webui-reply-run", "true"]]);
+    const target = {
+      hasAttribute: (name: string) => other.has(name),
+      removeAttribute: (name: string) => { other.delete(name); },
+    };
+    clearMarkdownRevealMarker({ target });
+    expect(other.get("data-webui-reply-run")).toBe("true");
+    expect(() => clearMarkdownRevealMarker({ target: null })).not.toThrow();
   });
 });

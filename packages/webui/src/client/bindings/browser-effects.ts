@@ -61,3 +61,21 @@ export function focusWebuiFileLine(target: WebuiFileLineTarget): void {
 export function webuiFileLineTargetId(tabId: string, line: number): string {
   return `webui-file-line-${encodeURIComponent(tabId)}-${line}`;
 }
+
+/** The browser's frame clock, microtask and visibility policy for scheduling. */
+export const webuiReplyFrameScheduler = {
+  now: () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
+  queueMicrotask: (callback: () => void) => {
+    if (typeof queueMicrotask === "function") queueMicrotask(callback);
+    else void Promise.resolve().then(callback);
+  },
+  requestFrame: (callback: () => void) => {
+    if (typeof requestAnimationFrame !== "function") {
+      const timer = setTimeout(callback, 16);
+      return () => clearTimeout(timer);
+    }
+    const id = requestAnimationFrame(callback);
+    return () => cancelAnimationFrame(id);
+  },
+  prefersReducedMotion,
+};

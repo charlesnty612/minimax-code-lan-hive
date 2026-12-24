@@ -2,7 +2,7 @@
 // historical DOM contract and no entry/live animation. Edit, rewind, fork, and
 // miniapp suggestion behaviour match the retained message actions.
 
-import { Fragment, memo, useCallback, useRef, useState, type ReactElement } from "react";
+import { Fragment, memo, useCallback, useMemo, useRef, useState, type ReactElement } from "react";
 import { useWebuiBrowserCapabilities } from "../../../bindings/browser-capabilities.js";
 import type {
   WebuiGetSessionForkOptionsResult,
@@ -26,7 +26,7 @@ import { MiniAppSuggestionCard } from "../../transcript/ui/MiniAppSuggestionCard
 import {
   readReplyMiniAppSuggestion,
   stripReplyMiniAppSuggestionText,
-} from "../projection/miniapp-blocks.js";
+} from "../projection/miniapp-blocks.public.js";
 import {
   buildWebuiEditRequest,
   buildWebuiMessageForkRequest,
@@ -51,13 +51,23 @@ interface ReplyTurnRowProps {
   readonly revealAllocator?: ReplyRevealAllocator;
 }
 
+function sameReplyTurnLive(previous: ReplyTurnLive | undefined, next: ReplyTurnLive | undefined): boolean {
+  if (previous === next) return true;
+  if (!previous || !next) return false;
+  return previous.streaming === next.streaming &&
+    previous.processingStartedAtMs === next.processingStartedAtMs &&
+    previous.ptcProgramRunning === next.ptcProgramRunning &&
+    previous.interrupted === next.interrupted &&
+    previous.revealFinalized === next.revealFinalized;
+}
+
 function areReplyTurnRowPropsEqual(previous: ReplyTurnRowProps, next: ReplyTurnRowProps): boolean {
   return previous.workspaceDir === next.workspaceDir &&
     previous.onOpenFile === next.onOpenFile &&
     previous.onOpenTurnReview === next.onOpenTurnReview &&
     previous.transcriptCommands === next.transcriptCommands &&
     previous.turn === next.turn &&
-    previous.live === next.live &&
+    sameReplyTurnLive(previous.live, next.live) &&
     previous.revealAllocator === next.revealAllocator;
 }
 
@@ -81,18 +91,25 @@ function ReplyTurnRowView({
   const userText = userTurn?.userText ?? "";
   const isGoal = userTurn?.isGoal;
   const actions = userTurn?.actions ?? assistantTurn?.actions;
-  const rawAnswers = assistantTurn ? assistantTurn.answers.map((answer) => answer.text) : undefined;
-  const miniappSuggestion = assistantTurn
-    ? readReplyMiniAppSuggestion({
-        ...(sessionId ? { sessionId } : {}),
-        messageId,
-        ...(assistantTurn.tools ? { tools: assistantTurn.tools } : {}),
-        ...(rawAnswers ? { answers: rawAnswers } : {}),
-      })
-    : undefined;
-  const displayAnswers = assistantTurn
-    ? stripReplyMiniAppSuggestionText(rawAnswers) ?? []
-    : [];
+  const rawAnswers = useMemo(
+    () => (assistantTurn ? assistantTurn.answers.map((answer) => answer.text) : undefined),
+    [assistantTurn],
+  );
+  const miniappSuggestion = useMemo(
+    () => (assistantTurn
+      ? readReplyMiniAppSuggestion({
+          ...(sessionId ? { sessionId } : {}),
+          messageId,
+          ...(assistantTurn.tools ? { tools: assistantTurn.tools } : {}),
+          ...(rawAnswers ? { answers: rawAnswers } : {}),
+        })
+      : undefined),
+    [assistantTurn, messageId, rawAnswers, sessionId],
+  );
+  const displayAnswers = useMemo(
+    () => (assistantTurn ? stripReplyMiniAppSuggestionText(rawAnswers) ?? [] : []),
+    [assistantTurn, rawAnswers],
+  );
   const turnId = assistantTurn?.turnId;
   const initialDiff = assistantTurn?.initialDiff;
   const assistantMessageId = initialDiff?.sourceMessageId ?? messageId;

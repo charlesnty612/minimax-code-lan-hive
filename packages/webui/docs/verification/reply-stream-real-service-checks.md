@@ -30,7 +30,7 @@ separate secondary metric, queued waiting rather than render work.
 | Long tasks while streaming | 0 long tasks > 50 ms across the whole reply | `PerformanceObserver({ type: "longtask" })` |
 | 50-frame burst in one task | The burst coalesces into one commit; no character is lost; overflow is finalized without waiting for structure or highlighting; no long task > 50 ms | Synthetic burst harness/fake-clock unit tests plus a browser run |
 | Active-block-only rendering | Per-frame renders touch only the active answer block; shell, other turn rows, settled blocks and process summary do not re-render on answer append | React Profiler (test-injected) or render-commit marks |
-| Slice carry-over | Markdown parse, highlighting and settlement stop at the frame budget and resume next frame without lifting character latency or breaking the frozen-prefix rule | Marks and the slicing unit tests; the degradation ladder in the architecture decision applies in order when a budget is missed |
+| Slice carry-over | Markdown parse, highlighting and settlement stop at the frame budget and resume next frame without lifting character latency or breaking the frozen-prefix rule | Marks and the slicing unit tests; the degradation ladder below applies in order when a budget is missed |
 
 If a budget is missed, apply the degradation ladder rather than raising the target: plain-text
 finalization for the frame with structural/highlight upgrade later; whole-block plain text for a
@@ -51,14 +51,17 @@ styled in `client/styles/markdown.css` by `webui-markdown-reveal-fade` over
   animation attributes.
 - Code-fence text animates by run, but fence lines and the line-number gutter do not; a highlighting
   upgrade after a line completes neither resets opacity nor replays earlier runs.
-- Math, Mermaid, diffs and tool cards fade in once as a whole block rather than per character; media
-  load completion adds no fade; tool state changes (`running` → `completed`) do not flash.
-- A finished run clears its reveal mark on the block through `animationend`; re-render, layout
-  change, completion and retry do not replay it. History and already-settled content carry no
-  reveal attributes or animation.
+- Tool row labels and expanded tool detail text (input/result/error) share the same budgeted
+  reveal rather than being excluded from it; text that already existed when a collapsed detail
+  first expands is registered as settled, so only later growth reveals.
+- Math, Mermaid and diffs fade in once as a whole block rather than per character; media load
+  completion adds no fade; tool state changes (`running` → `completed`) do not flash.
+- A finished run clears its reveal mark through `animationend` on the owning surface (the markdown
+  root, the tool row, or the tool detail shell); re-render, layout change, completion and retry do
+  not replay it. History and already-settled content carry no reveal attributes or animation.
 - Under `prefers-reduced-motion: reduce`, both reveal and block-enter rules resolve to
-  `animation: none`; interrupted and completed turns finalize immediately; collapsed
-  thinking/tool details mount on first expansion without animation.
+  `animation: none` and the scheduler skips reveal markers; interrupted and completed turns
+  finalize immediately; collapsed thinking/tool details mount on first expansion without animation.
 
 ## Visual baselines
 

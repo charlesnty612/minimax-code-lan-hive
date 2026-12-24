@@ -24,7 +24,6 @@ import {
   MarkdownDocument,
   MarkdownFileMedia,
   MarkdownWorkspaceFileUrlProvider,
-  markdownInlineMediaKind as publicInlineMediaKind,
 } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 
 function render(
@@ -37,13 +36,19 @@ function render(
   } = {},
 ): string {
   const onOpenFile = options.onOpenFile ? () => undefined : undefined;
+  // Live reveal runs are parsed into the block model; the document only renders blocks.
+  const blocks = options.blocks ?? (options.revealRuns
+    ? parseMarkdownDocument(source, {
+        workspaceDir: options.workspaceDir,
+        revealRuns: options.revealRuns,
+      }).blocks
+    : undefined);
   return renderToStaticMarkup(
     createElement(MarkdownDocument, {
       source,
-      blocks: options.blocks,
+      blocks,
       onOpenFile,
       workspaceDir: options.workspaceDir,
-      revealRuns: options.revealRuns,
     }),
   );
 }
@@ -245,9 +250,6 @@ describe("7 · inline media", () => {
     expect(markdownInlineMediaKind("song.m4a")).toBe("audio");
     expect(markdownInlineMediaKind("file.ts")).toBeUndefined();
     expect(markdownInlineMediaKind("Makefile")).toBeUndefined();
-    for (const fileName of ["pic.png", "clip.webm", "song.m4a", "file.ts"]) {
-      expect(publicInlineMediaKind(fileName), fileName).toBe(markdownInlineMediaKind(fileName));
-    }
     expect(MARKDOWN_MEDIA_LOAD_RETRY_LIMIT).toBe(4);
     expect(MARKDOWN_MEDIA_LOAD_RETRY_MS).toBe(800);
 

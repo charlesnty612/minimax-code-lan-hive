@@ -24,9 +24,35 @@ export interface ReplyObservedRecord {
 
 export interface ReplyStreamState {
   readonly records: readonly ReplyObservedRecord[];
+  /** The last committed batch of wire frames, when a scheduler was injected. */
+  readonly commit?: ReplyStreamCommit;
 }
 
 export const initialReplyStreamState: ReplyStreamState = { records: [] };
+
+/** Frame-budget constants for the reveal animation and the burst guard. */
+export const REPLY_REVEAL_SLOT_COUNT = 4;
+export const REPLY_REVEAL_RUN_MAX_CODE_POINTS = 24;
+/** A commit that coalesced at least this many frames skips reveal animation. */
+export const REPLY_BURST_FRAME_LIMIT = 8;
+
+/** One commit's identity and size, read by the live view to settle a burst. */
+export interface ReplyStreamCommit {
+  readonly seq: number;
+  readonly frames: number;
+  readonly settleImmediately?: boolean;
+}
+
+/**
+ * Browser scheduling primitives, injected so the application never touches the
+ * DOM and tests can drive frames, microtasks and time by hand.
+ */
+export interface ReplyFrameScheduler {
+  readonly now: () => number;
+  readonly queueMicrotask: (callback: () => void) => void;
+  readonly requestFrame: (callback: () => void) => () => void;
+  readonly prefersReducedMotion?: () => boolean;
+}
 
 /** The write port the Turn sink uses to keep the reply slice in step with control state. */
 export interface ReplyStreamFramePort {
@@ -43,4 +69,6 @@ export interface ReplyTurnLive {
   readonly ptcProgramRunning?: boolean;
   /** The turn ended interrupted (aborted, error or refused): finalize without animation. */
   readonly interrupted?: boolean;
+  /** This commit was a burst, so reveal is skipped while parsing continues. */
+  readonly revealFinalized?: boolean;
 }

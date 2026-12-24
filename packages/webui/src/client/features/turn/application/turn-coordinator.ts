@@ -26,6 +26,7 @@ import type {
   WebuiClientMessagePage,
 } from "../../transcript/contracts/message-view.js";
 import type { TurnStreamState } from "../contracts/turn-stream.js";
+import type { ReplyFrameScheduler } from "../../reply-stream/contracts/reply-stream.js";
 import { runWebuiStreamLoop } from "../../../conversation/stream-loop.js";
 import { buildTurnStreamSink } from "./turn-stream-sink.js";
 import { createReplyStreamFramePort } from "../../reply-stream/application/reply-settlement.public.js";
@@ -43,6 +44,8 @@ export interface WebuiTurnCoordinatorDeps {
   readonly scope?: WebuiSessionScopeManager;
   /** Injected for tests; production uses the mechanism's loop. */
   readonly runStreamLoop?: typeof runWebuiStreamLoop;
+  /** Injected reply frame scheduling; the browser supplies it at the root. */
+  readonly frameScheduler?: ReplyFrameScheduler;
 }
 
 export interface WebuiTurnCoordinator {
@@ -88,7 +91,7 @@ export function createWebuiTurnCoordinator(
         // retry path and the composer's submit path must translate a frame into
         // the record the same way, or a retried turn would seed itself
         // differently from a submitted one.
-        buildTurnStreamSink(writer.setStream, createReplyStreamFramePort(writer.setReply), undefined, {
+        buildTurnStreamSink(writer.setStream, createReplyStreamFramePort(writer.setReply, deps.frameScheduler), undefined, {
           ...(deps.replaceHistory ? { onHistoryReplacement: (page) => deps.replaceHistory!(sessionId, page) } : {}),
         }),
       ).finally(hold.release);

@@ -2,7 +2,7 @@
 // the single markdown answer renderer, diff card, and attachments. Completed
 // turns only: no streaming flags, live activity row, or reveal scheduling.
 
-import { useEffect, useState, type ReactElement } from "react";
+import { memo, useEffect, useState, type ReactElement } from "react";
 import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiIconAlertTriangle } from "../../../shell/icons.js";
 import { WebuiStack } from "../../../ui/layout-primitives.js";
@@ -50,8 +50,9 @@ function renderProcessParts(
   allocator: ReplyRevealAllocator | undefined,
 ): RenderedReplyActivityRow[] {
   const active = live?.streaming === true;
+  const settled = live?.revealFinalized === true;
   const renderAnswer = (text: string, key: string): ReactElement => allocator && active
-    ? <ReplyStreamMarkdown source={text} streamKey={key} active allocator={allocator} workspaceDir={workspaceDir} onOpenFile={onOpenFile} />
+    ? <ReplyStreamMarkdown source={text} streamKey={key} active settled={settled} allocator={allocator} workspaceDir={workspaceDir} onOpenFile={onOpenFile} />
     : <MarkdownDocument source={text} onOpenFile={onOpenFile} workspaceDir={workspaceDir} />;
   const rows: RenderedReplyActivityRow[] = [];
   for (let index = 0; index < entries.length; index += 1) {
@@ -90,11 +91,11 @@ function renderProcessParts(
       const tools = activityItems.flatMap((item) => item.type === "tool" ? [item.tool] : []);
       const thoughts = activityItems.filter((item): item is Extract<ReplyActivityGroupItem, { type: "thinking" }> => item.type === "thinking");
       if (tools.length > 0 && thoughts.length > 0) {
-        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-activity-${index}`} tools={tools} activityItems={activityItems} authoritativeDiffAvailable={authoritativeDiffAvailable} initiallyExpanded allocator={allocator} active={active} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
+        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-activity-${index}`} tools={tools} activityItems={activityItems} authoritativeDiffAvailable={authoritativeDiffAvailable} initiallyExpanded allocator={allocator} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
       } else if (tools.length > 0) {
-        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-tools-${index}`} tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} allocator={allocator} active={active} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
+        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-tools-${index}`} tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} allocator={allocator} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
       } else {
-        thoughts.forEach((thought, thoughtIndex) => rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-thinking-${index}-${thoughtIndex}`} text={thought.text} durationMs={thought.durationMs} summaryLabel="思考 1 次" showDetailHeading initiallyExpanded={!collapseNestedThinking} allocator={allocator} active={active} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} showStreamingStatus={false} revealKey={`${messageId}:${index}:${thoughtIndex}:thinking`} /> }));
+        thoughts.forEach((thought, thoughtIndex) => rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-thinking-${index}-${thoughtIndex}`} text={thought.text} durationMs={thought.durationMs} summaryLabel="思考 1 次" showDetailHeading initiallyExpanded={!collapseNestedThinking} allocator={allocator} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} showStreamingStatus={false} revealKey={`${messageId}:${index}:${thoughtIndex}:thinking`} /> }));
       }
       index = cursor - 1;
     } else if (part.type === "text") {
@@ -121,7 +122,7 @@ function renderProcessParts(
   return rows;
 }
 
-export function ReplyAssistantBody({
+function ReplyAssistantBodyView({
   turn,
   displayAnswers,
   workspaceDir,
@@ -139,6 +140,7 @@ export function ReplyAssistantBody({
   readonly allocator?: ReplyRevealAllocator;
 }): ReactElement {
   const liveActive = live?.streaming === true;
+  const liveSettled = live?.revealFinalized === true;
   const messageId = turn.messageId;
   const segments: readonly ReplyProcessSegment[] = turn.processSegments.length
     ? turn.processSegments
@@ -212,7 +214,7 @@ export function ReplyAssistantBody({
     );
   };
   const renderAnswer = (text: string, key: string): ReactElement => allocator && liveActive
-    ? <ReplyStreamMarkdown source={text} streamKey={key} active allocator={allocator} workspaceDir={workspaceDir} onOpenFile={onOpenFile} />
+    ? <ReplyStreamMarkdown source={text} streamKey={key} active settled={liveSettled} allocator={allocator} workspaceDir={workspaceDir} onOpenFile={onOpenFile} />
     : <MarkdownDocument source={text} onOpenFile={onOpenFile} workspaceDir={workspaceDir} />;
   const hasThinkingText = orderedProcessEntries.some((entry) => entry.part.type === "thinking" && entry.part.text.trim().length > 0);
   const reasoningActive = liveActive && hasThinkingText;
@@ -284,6 +286,27 @@ export function ReplyAssistantBody({
     </WebuiStack>
   );
 }
+
+function areReplyAssistantBodyPropsEqual(
+  previous: Parameters<typeof ReplyAssistantBodyView>[0],
+  next: Parameters<typeof ReplyAssistantBodyView>[0],
+): boolean {
+  if (previous.turn !== next.turn || previous.displayAnswers !== next.displayAnswers ||
+    previous.workspaceDir !== next.workspaceDir || previous.onOpenFile !== next.onOpenFile ||
+    previous.onOpenTurnReview !== next.onOpenTurnReview || previous.allocator !== next.allocator) return false;
+  const previousLive = previous.live;
+  const nextLive = next.live;
+  if (previousLive === nextLive) return true;
+  if (!previousLive || !nextLive) return false;
+  return previousLive.streaming === nextLive.streaming &&
+    previousLive.processingStartedAtMs === nextLive.processingStartedAtMs &&
+    previousLive.ptcProgramRunning === nextLive.ptcProgramRunning &&
+    previousLive.interrupted === nextLive.interrupted &&
+    previousLive.revealFinalized === nextLive.revealFinalized;
+}
+
+/** Assistant body for one reply turn, memoized per immutable turn model. */
+export const ReplyAssistantBody = memo(ReplyAssistantBodyView, areReplyAssistantBodyPropsEqual);
 
 function ReplyTurnLiveActivity({ reasoningActive, programRunning, processingStartedAtMs }: {
   readonly reasoningActive: boolean;

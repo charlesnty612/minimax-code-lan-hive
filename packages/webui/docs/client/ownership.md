@@ -14,7 +14,9 @@ terminals this client knows about, the commands that create, write to, resize an
 watch registry that the workspace surface renders; `review` owns the turn-changeset and
 working-tree-snapshot families that the transcript, workspace and settings surfaces read; `browser`
 owns the per-target browser state — a page, its title and URL, and the run's selection — while
-`workspace` owns the session's tab strip that renders it. The process behind a terminal belongs to
+`workspace` owns the session's tab strip that renders it; `markdown` owns markdown parsing, the
+bounded incremental window, the static product rules, the single block-to-DOM renderer and
+mermaid/file references, shared by the reply stream and external surfaces. The process behind a terminal belongs to
 the service, not to the business — see *Surface facts worth knowing* below. `turn` is a business even
 without a screen, because its attach-to-settle lifecycle and generation-fenced identity outlive any
 surface. Both cells exist: the run's selection is the runtime's

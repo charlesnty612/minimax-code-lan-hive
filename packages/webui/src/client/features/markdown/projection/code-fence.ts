@@ -48,15 +48,59 @@ export function markdownCodeFenceLanguage(lang: string | undefined): string | un
   return name || undefined;
 }
 
+// Streaming fences grow one line at a time, so the same body is highlighted
+// once per slice and again when it freezes. A small LRU keeps each (language,
+// body) pair from reaching hljs twice.
+const MARKDOWN_HIGHLIGHT_CACHE_LIMIT = 128;
+const markdownHighlightCache = new Map<string, string | undefined>();
+
 /** hljs markup for a fence body, or `undefined` to take the plain path. */
 export function highlightMarkdownCodeFence(text: string, language: string | undefined): string | undefined {
   if (!language || !hljs.getLanguage(language)) return undefined;
+  const key = `${language}\u0000${text}`;
+  if (markdownHighlightCache.has(key)) {
+    const cached = markdownHighlightCache.get(key);
+    markdownHighlightCache.delete(key);
+    markdownHighlightCache.set(key, cached);
+    return cached;
+  }
+  let rendered: string | undefined;
   try {
     const value = hljs.highlight(text, { language, ignoreIllegals: true }).value;
-    return value.length > 0 ? value : undefined;
+    rendered = value.length > 0 ? value : undefined;
   } catch {
-    return undefined;
+    rendered = undefined;
   }
+  if (markdownHighlightCache.size >= MARKDOWN_HIGHLIGHT_CACHE_LIMIT) {
+    const oldest = markdownHighlightCache.keys().next().value as string | undefined;
+    if (oldest !== undefined) markdownHighlightCache.delete(oldest);
+  }
+  markdownHighlightCache.set(key, rendered);
+  return rendered;
+}
+
+/** Reports whether a cached highlight exists before deciding to spend a slice on it. */
+export function peekMarkdownCodeFenceHighlight(
+  language: string | undefined,
+  text: string,
+): { readonly hit: boolean; readonly html: string | undefined } {
+  if (!language || !hljs.getLanguage(language)) return { hit: true, html: undefined };
+  const key = `${language}\u0000${text}`;
+  if (!markdownHighlightCache.has(key)) return { hit: false, html: undefined };
+  const cached = markdownHighlightCache.get(key);
+  markdownHighlightCache.delete(key);
+  markdownHighlightCache.set(key, cached);
+  return { hit: true, html: cached };
+}
+
+/** Test-only visibility into the shared highlight cache. */
+export function markdownHighlightCacheSize(): number {
+  return markdownHighlightCache.size;
+}
+
+/** Test-only cache reset between cases. */
+export function clearMarkdownHighlightCache(): void {
+  markdownHighlightCache.clear();
 }
 
 /** The line numbers a fence body warrants, in document order. */

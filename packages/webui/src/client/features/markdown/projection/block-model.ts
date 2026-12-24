@@ -9,6 +9,7 @@ import {
   highlightMarkdownCodeFence,
   markdownCodeFenceGutter,
   markdownCodeFenceLanguage,
+  peekMarkdownCodeFenceHighlight,
 } from "./code-fence.js";
 import {
   buildInlineNodes,
@@ -36,6 +37,15 @@ function blockTokenFields(token: Token): BlockTokenFields {
   return token as Token & BlockTokenFields;
 }
 
+function offsetField(options: MarkdownInlineOptions, offset: number): { readonly offset?: number } {
+  return options.trackOffsets ? { offset } : {};
+}
+
+function budgetExhausted(options: MarkdownInlineOptions): boolean {
+  const budget = options.budget;
+  return budget !== undefined && budget.now() >= budget.deadline;
+}
+
 /** Builds the block list for a Markdown token sequence. */
 export function buildMarkdownBlocks(
   tokens: readonly Token[] | undefined,
@@ -51,10 +61,17 @@ export function buildMarkdownBlocks(
     const fields = blockTokenFields(token);
     const raw = typeof token.raw === "string" ? token.raw : "";
     const tokenStart = baseOffset + (starts[index] ?? 0);
+    if (budgetExhausted(options)) {
+      const remaining = rawContainer !== undefined ? rawContainer.slice(starts[index] ?? 0) : raw;
+      if (options.work) options.work.truncated = true;
+      blocks.push({ type: "plain-text", raw: remaining, text: remaining, ...offsetField(options, tokenStart) });
+      break;
+    }
     if (token.type === "paragraph") {
       blocks.push({
         type: "paragraph",
         raw,
+        ...offsetField(options, tokenStart),
         content: buildInlineNodes(fields.tokens, options, true, raw, tokenStart),
       });
       continue;
@@ -65,6 +82,7 @@ export function buildMarkdownBlocks(
         type: "heading",
         raw,
         depth,
+        ...offsetField(options, tokenStart),
         content: buildInlineNodes(fields.tokens, options, true, raw, tokenStart),
       });
       continue;
@@ -76,6 +94,7 @@ export function buildMarkdownBlocks(
         type: "math",
         raw,
         tex,
+        ...offsetField(options, tokenStart),
         ...(html !== undefined ? { html } : {}),
       });
       continue;
@@ -85,6 +104,7 @@ export function buildMarkdownBlocks(
         type: "mermaid",
         raw,
         text: fields.text ?? "",
+        ...offsetField(options, tokenStart),
         ...(fields.lang !== undefined ? { lang: fields.lang } : {}),
       });
       continue;
@@ -92,7 +112,26 @@ export function buildMarkdownBlocks(
     if (token.type === "code") {
       const text = fields.text ?? "";
       const language = markdownCodeFenceLanguage(fields.lang);
-      const highlighted = highlightMarkdownCodeFence(text, language);
+      let highlighted: string | undefined;
+      let highlightPending = false;
+      if (language !== undefined) {
+        const cached = peekMarkdownCodeFenceHighlight(language, text);
+        if (cached.hit) {
+          highlighted = cached.html;
+        } else {
+          // Highlighting a fresh fence is the expensive step of this slice:
+          // skip it when the remaining budget cannot cover even a small fence
+          // and let a later slice upgrade the same code in place.
+          const estimate = Math.min(2, 0.2 + text.length * 0.0005);
+          const budget = options.budget;
+          if (budget !== undefined && budget.deadline - budget.now() < estimate) {
+            highlightPending = true;
+            if (options.work) options.work.highlightPending = true;
+          } else {
+            highlighted = highlightMarkdownCodeFence(text, language);
+          }
+        }
+      }
       const gutter = markdownCodeFenceGutter(text);
       let contentStart = raw ? raw.indexOf(text) : 0;
       if (contentStart < 0) contentStart = 0;
@@ -101,9 +140,11 @@ export function buildMarkdownBlocks(
         type: "code",
         raw,
         text,
+        ...offsetField(options, tokenStart),
         ...(fields.lang !== undefined ? { lang: fields.lang } : {}),
         ...(language !== undefined ? { language } : {}),
         ...(highlighted !== undefined ? { highlightedHtml: highlighted } : {}),
+        ...(highlightPending ? { highlightPending: true } : {}),
         gutter,
         ...(revealed?.runs ? { runs: revealed.runs } : {}),
       });
@@ -135,6 +176,7 @@ export function buildMarkdownBlocks(
       blocks.push({
         type: "table",
         raw,
+        ...offsetField(options, tokenStart),
         ...(fields.align ? { align: fields.align.map((value) => value ?? undefined) } : {}),
         header: headerCells.map((cell, columnIndex) => cellModel(cell, columnIndex)),
         rows: rowCells.map((row) => row.map((cell, columnIndex) => cellModel(cell, columnIndex))),
@@ -145,6 +187,7 @@ export function buildMarkdownBlocks(
       blocks.push({
         type: "blockquote",
         raw,
+        ...offsetField(options, tokenStart),
         blocks: buildMarkdownBlocks(fields.tokens, options, raw, tokenStart),
       });
       continue;
@@ -173,17 +216,18 @@ export function buildMarkdownBlocks(
       blocks.push({
         type: "list",
         raw,
+        ...offsetField(options, tokenStart),
         ordered: fields.ordered === true,
         items: modelItems,
       });
       continue;
     }
     if (token.type === "hr") {
-      blocks.push({ type: "hr", raw });
+      blocks.push({ type: "hr", raw, ...offsetField(options, tokenStart) });
       continue;
     }
     if (token.type === "space") {
-      blocks.push({ type: "space", raw });
+      blocks.push({ type: "space", raw, ...offsetField(options, tokenStart) });
       continue;
     }
     if (token.type === "text") {
@@ -192,6 +236,7 @@ export function buildMarkdownBlocks(
       blocks.push({
         type: "paragraph",
         raw,
+        ...offsetField(options, tokenStart),
         content: buildInlineNodes(inlineTokens, options, true, raw || text, tokenStart),
       });
       continue;
@@ -199,6 +244,7 @@ export function buildMarkdownBlocks(
     blocks.push({
       type: "fallback",
       raw,
+      ...offsetField(options, tokenStart),
       text: typeof fields.text === "string" ? fields.text : raw,
     });
   }

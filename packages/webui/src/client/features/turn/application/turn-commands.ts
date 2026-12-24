@@ -31,6 +31,7 @@ import type { WebuiTurnCommandWriter } from "../contracts/turn-command-views.js"
 import { createWebuiStreamPhaseCommands } from "./stream-phase-commands.js";
 import { createWebuiTurnLifecycleCommands } from "./turn-lifecycle-commands.js";
 import { createWebuiTurnCommands } from "./turn-command-writer.js";
+import type { ReplyFrameScheduler } from "../../reply-stream/contracts/reply-stream.js";
 import type { WebuiComposerSubmitHandlers } from "../../composer/contracts/composer-turn.js";
 import {
   buildWebuiComposerHandlers,
@@ -429,6 +430,8 @@ export interface WebuiTurnCommandContext {
   readonly scope?: WebuiSessionScopeManager;
   /** The task use case the substrate creates through. */
   readonly taskSessions?: WebuiTaskSessionSubmitter;
+  /** Injected frame scheduling for coalescing reply stream commits. */
+  readonly frameScheduler?: ReplyFrameScheduler;
   /** Refresh the mounted queue projection after an attached turn settles. */
   readonly refreshQueue?: () => void;
   /**
@@ -480,7 +483,8 @@ export function createWebuiConversationTurnCommands(
     sessionId
       ? store.createSessionWriter({ kind: "session", sessionId })
       : store.createSessionWriter({ kind: "home" });
-  const writerFor = (): WebuiTurnCommandWriter => createWebuiTurnCommands(storeWriterFor(), context.replaceHistory);
+  const writerFor = (): WebuiTurnCommandWriter =>
+    createWebuiTurnCommands(storeWriterFor(), context.replaceHistory, context.frameScheduler);
 
   /**
    * The published views, bound to a writer of this owner's own. A

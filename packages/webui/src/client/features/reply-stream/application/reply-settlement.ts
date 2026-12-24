@@ -6,7 +6,13 @@ import type { WebuiSessionStore } from "../../../application/session-store.js";
 import type { WebuiTranscriptHistoryOwner } from "../../../conversation/transcript-history.js";
 import { isTurnStreamLive } from "../../turn/contracts/turn-stream.js";
 import type { WebuiClientMessagePage } from "../../transcript/contracts/message-view.js";
-import type { ReplyObservedRecord, ReplyStreamState } from "../contracts/reply-stream.js";
+import {
+  REPLY_BURST_FRAME_LIMIT,
+  type ReplyFrameScheduler,
+  type ReplyObservedRecord,
+  type ReplyStreamCommit,
+  type ReplyStreamState,
+} from "../contracts/reply-stream.js";
 import { isReplyObservedPersisted } from "../projection/settled-reply.js";
 import { reduceReplyStreamFrame } from "../projection/streaming-reply.js";
 
@@ -33,8 +39,13 @@ export function createReplySettlementOwner(deps: {
   readonly store: WebuiSessionStore;
   readonly history: WebuiTranscriptHistoryOwner;
   readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
+  /** Injected clock and per-slice budget so settlement yields between batches. */
+  readonly now?: () => number;
+  readonly frameBudgetMs?: number;
 }): ReplySettlementOwner {
   const { store, history } = deps;
+  const now = deps.now ?? (() => Date.now());
+  const frameBudgetMs = deps.frameBudgetMs ?? 4;
   const setTimer = deps.setTimer ?? ((callback, delay) => {
     const timer = setTimeout(callback, delay);
     return () => clearTimeout(timer);
@@ -44,6 +55,9 @@ export function createReplySettlementOwner(deps: {
   let disposed = false;
   let reconciling = false;
   let dirty = false;
+  let resumeCancel: (() => void) | undefined;
+  /** First session a budget-deferred slice still owes; avoids starving it. */
+  let resumeSessionId: string | undefined;
 
   const releaseSession = (sessionId: string): void => {
     attempts.get(sessionId)?.cancel?.();
@@ -71,10 +85,27 @@ export function createReplySettlementOwner(deps: {
     try {
       while (dirty) {
         dirty = false;
+        const deadline = now() + frameBudgetMs;
+        let deferred = false;
+        let processed = 0;
         const sessions = store.getSnapshot().sessions;
         for (const sessionId of attempts.keys())
           if (!sessions.has(sessionId)) releaseSession(sessionId);
-        for (const [sessionId, session] of sessions) {
+        const entries = [...sessions.entries()];
+        const resumeIndex = resumeSessionId === undefined
+          ? -1
+          : entries.findIndex(([sessionId]) => sessionId === resumeSessionId);
+        for (let entryIndex = Math.max(0, resumeIndex); entryIndex < entries.length; entryIndex += 1) {
+          const [sessionId, session] = entries[entryIndex]!;
+          // Settlement runs one session slice per frame budget; the rest waits
+          // for the next tick so a large retained set cannot become a long task.
+          if (processed > 0 && now() >= deadline) {
+            deferred = true;
+            resumeSessionId = sessionId;
+            break;
+          }
+          processed += 1;
+          resumeSessionId = undefined;
           let attempt = attempts.get(sessionId);
           if (!attempt) {
             attempt = { reads: 0, inFlight: false };
@@ -152,6 +183,16 @@ export function createReplySettlementOwner(deps: {
             }
           }
         }
+        if (deferred) {
+          dirty = true;
+          if (!resumeCancel) {
+            resumeCancel = setTimer(() => {
+              resumeCancel = undefined;
+              reconcile();
+            }, 0);
+          }
+          break;
+        }
       }
     } finally {
       reconciling = false;
@@ -193,19 +234,86 @@ export function createReplySettlementOwner(deps: {
     dispose: () => {
       disposed = true;
       unsubscribe?.();
+      resumeCancel?.();
+      resumeCancel = undefined;
       for (const sessionId of attempts.keys()) releaseSession(sessionId);
     },
   };
 }
 
-/** Build the frame port the Turn sink writes reply content through. */
+/**
+ * Build the frame port the Turn sink writes reply content through.
+ *
+ * With no scheduler the port stays synchronous (the shape unit tests rely on).
+ * With a scheduler, frames arriving in the same task coalesce into one
+ * microtask commit and at most one commit is made per display frame; a commit
+ * that merged enough frames is marked to settle without reveal animation.
+ */
 export function createReplyStreamFramePort(
   setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void,
+  scheduler?: ReplyFrameScheduler,
 ) {
+  if (!scheduler) {
+    return {
+      accept: (frame: Parameters<typeof reduceReplyStreamFrame>[1]) =>
+        setReply((current) => reduceReplyStreamFrame(current, frame)),
+      replaceRecords: (records: readonly ReplyObservedRecord[]) =>
+        setReply(() => ({ records })),
+    };
+  }
+  let pending: Parameters<typeof reduceReplyStreamFrame>[1][] = [];
+  let scheduled = false;
+  let frameCommitted = false;
+  let resetScheduled = false;
+  let seq = 0;
+
+  const markCommitted = (): void => {
+    frameCommitted = true;
+    if (resetScheduled) return;
+    resetScheduled = true;
+    scheduler.requestFrame(() => {
+      resetScheduled = false;
+      frameCommitted = false;
+      if (pending.length > 0) scheduleFlush();
+    });
+  };
+
+  const flush = (): void => {
+    scheduled = false;
+    const frames = pending;
+    pending = [];
+    if (frames.length === 0) return;
+    seq += 1;
+    const commit: ReplyStreamCommit = {
+      seq,
+      frames: frames.length,
+      ...(frames.length >= REPLY_BURST_FRAME_LIMIT ? { settleImmediately: true } : {}),
+    };
+    setReply((current) => {
+      let next = current;
+      for (const frame of frames) next = reduceReplyStreamFrame(next, frame);
+      return { ...next, commit };
+    });
+    markCommitted();
+  };
+
+  const scheduleFlush = (): void => {
+    if (scheduled) return;
+    scheduled = true;
+    if (!frameCommitted) scheduler.queueMicrotask(flush);
+    else scheduler.requestFrame(flush);
+  };
+
   return {
-    accept: (frame: Parameters<typeof reduceReplyStreamFrame>[1]) =>
-      setReply((current) => reduceReplyStreamFrame(current, frame)),
-    replaceRecords: (records: readonly ReplyObservedRecord[]) =>
-      setReply(() => ({ records })),
+    accept: (frame: Parameters<typeof reduceReplyStreamFrame>[1]) => {
+      pending.push(frame);
+      scheduleFlush();
+    },
+    replaceRecords: (records: readonly ReplyObservedRecord[]) => {
+      pending = [];
+      scheduled = false;
+      seq += 1;
+      setReply(() => ({ records, commit: { seq, frames: 1 } }));
+    },
   };
 }

@@ -3,7 +3,7 @@
 
 import type { WebuiSessionStore } from "../../../application/session-store.js";
 import type { WebuiTranscriptHistoryOwner } from "../../../conversation/transcript-history.js";
-import type { ReplyStreamFramePort, ReplyStreamState } from "../contracts/reply-stream.js";
+import type { ReplyFrameScheduler, ReplyStreamFramePort, ReplyStreamState } from "../contracts/reply-stream.js";
 import {
   createReplySettlementOwner as createReplySettlementOwnerImpl,
   createReplyStreamFramePort as createReplyStreamFramePortImpl,
@@ -24,12 +24,15 @@ export function createWebuiReplySettlementOwner(deps: {
   readonly store: WebuiSessionStore;
   readonly history: WebuiTranscriptHistoryOwner;
   readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
+  readonly now?: () => number;
+  readonly frameBudgetMs?: number;
 }): WebuiReplySettlementOwner {
   return createReplySettlementOwnerImpl(deps);
 }
 
 export function createReplyStreamFramePort(
   setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void,
+  scheduler?: ReplyFrameScheduler,
 ): ReplyStreamFramePort {
-  return createReplyStreamFramePortImpl(setReply);
+  return createReplyStreamFramePortImpl(setReply, scheduler);
 }

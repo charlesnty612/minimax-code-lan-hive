@@ -29,6 +29,7 @@ import {
   getWebuiBrowserStorage,
 } from "./platform/storage.js";
 import { createWebuiApplication } from "./application/create-application.js";
+import { webuiReplyFrameScheduler } from "./bindings/browser-effects.js";
 import { readWebuiAppMode } from "./platform/app-mode.js";
 import {
   diagnoseWebuiStartup,
@@ -206,6 +207,7 @@ function WebuiClientRoot({
     () =>
       createWebuiApplication({
         fetchImpl: (input, init) => globalThis.fetch(input, init),
+        replyFrameScheduler: webuiReplyFrameScheduler,
         // The live ingress: the transport's `watchEvents` watcher, adapted to
         // the application channel shape. It is opened by `start` below, not
         // here: construction stays dormant so an SSR-shaped or test render can

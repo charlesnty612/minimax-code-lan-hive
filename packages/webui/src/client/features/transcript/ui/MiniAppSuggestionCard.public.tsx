@@ -7,8 +7,8 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import type { WebuiTranscriptCommands } from "../contracts/session-read-port.js";
-import type { WebuiTranscriptMiniAppSuggestion } from "../projection/miniapp-suggestion.js";
-import { webuiMiniAppSuggestionCreationRequest } from "../projection/miniapp-suggestion.js";
+import type { ReplyMiniAppSuggestion } from "../../reply-stream/projection/miniapp-blocks.public.js";
+import { replyMiniAppSuggestionCreationRequest } from "../../reply-stream/projection/miniapp-blocks.public.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiCard } from "../../../ui/card.js";
 import { FeedbackLiveRegion } from "../../../ui/feedback.js";
@@ -28,7 +28,7 @@ export function MiniAppSuggestionCard({
   sessionId,
   commands,
 }: {
-  readonly suggestion: WebuiTranscriptMiniAppSuggestion;
+  readonly suggestion: ReplyMiniAppSuggestion;
   readonly sessionId: string;
   readonly commands: SuggestionCommands;
 }): ReactElement | null {
@@ -90,7 +90,7 @@ export function MiniAppSuggestionCard({
     setError(undefined);
     try {
       const creation = await start({
-        ...webuiMiniAppSuggestionCreationRequest(
+        ...replyMiniAppSuggestionCreationRequest(
           suggestion,
           sessionId,
           `miniapp-create-${Date.now().toString(36)}-${requestId.slice(-8)}`,

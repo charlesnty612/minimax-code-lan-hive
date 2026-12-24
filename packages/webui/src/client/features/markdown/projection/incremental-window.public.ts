@@ -5,7 +5,11 @@ import type {
   MarkdownRevealRange,
 } from "../contracts/markdown.js";
 import { lexMarkdownDocument } from "./inline-rules.js";
-import { parseMarkdownDocument, type ParseMarkdownDocumentOptions } from "./parse-document.js";
+import {
+  parseMarkdownDocument,
+  parseMarkdownDocumentWithWork,
+  type ParseMarkdownDocumentOptions,
+} from "./parse-document.js";
 
 /** The default tail budget before an unfinished block degrades to plain text. */
 export const DEFAULT_MARKDOWN_WINDOW_MAX_LENGTH = 16_384;
@@ -23,7 +27,11 @@ export interface MarkdownWindowState {
   readonly tailBlocks: readonly MarkdownBlock[];
   /** True when the tail exceeded the window and was rendered as plain text. */
   readonly tailPlainText: boolean;
-  /** True while the tail still needs the structural parse. */
+  /** True only when the tail is over the window limit; budget slices can recover. */
+  readonly overWindow: boolean;
+  /** True when tail blocks exist but a slice left highlighting or structure pending. */
+  readonly pendingUpgrade: boolean;
+  /** True while the tail still needs structural parsing or upgrading. */
   readonly dirty: boolean;
 }
 
@@ -32,6 +40,8 @@ export interface MarkdownWindowOptions {
   /** Pending reveal ranges addressed in the full source. */
   readonly revealRuns?: readonly MarkdownRevealRange[];
   readonly maxTailLength?: number;
+  /** Injected clock and deadline for this slice; absent means unbounded. */
+  readonly budget?: ParseMarkdownDocumentOptions["budget"];
 }
 
 interface RawTokenSpan {
@@ -51,6 +61,8 @@ export function emptyMarkdownWindowState(): MarkdownWindowState {
     tail: "",
     tailBlocks: [],
     tailPlainText: false,
+    overWindow: false,
+    pendingUpgrade: false,
     dirty: false,
   };
 }
@@ -145,9 +157,13 @@ function tokenComplete(spans: readonly RawTokenSpan[], index: number): boolean {
   return false;
 }
 
-function safeCutOffset(spans: readonly RawTokenSpan[]): number {
+function safeCutOffset(
+  spans: readonly RawTokenSpan[],
+  budget: ParseMarkdownDocumentOptions["budget"],
+): number {
   let cutIndex = -1;
   for (let index = 0; index < spans.length; index += 1) {
+    if (budget && budget.now() >= budget.deadline) break;
     if (!tokenComplete(spans, index)) break;
     cutIndex = index;
   }
@@ -171,8 +187,11 @@ function parseWithReferencePrelude(
   tail: string,
   referencePrelude: string,
   options: ParseMarkdownDocumentOptions,
-): readonly MarkdownBlock[] {
-  if (!referencePrelude) return parseMarkdownDocument(tail, options).blocks;
+  baseOffset: number,
+): ReturnType<typeof parseMarkdownDocumentWithWork> {
+  if (!referencePrelude) {
+    return parseMarkdownDocumentWithWork(tail, { ...options, baseOffset });
+  }
   const prefix = referencePrelude.endsWith("\n\n") ? referencePrelude : `${referencePrelude}\n\n`;
   const preludeBlocks = parseMarkdownDocument(prefix, { workspaceDir: options.workspaceDir }).blocks.length;
   const offset = prefix.length;
@@ -181,11 +200,17 @@ function parseWithReferencePrelude(
     end: range.end + offset,
     slot: range.slot,
   }));
-  const combined = parseMarkdownDocument(`${prefix}${tail}`, {
-    workspaceDir: options.workspaceDir,
-    revealRuns: shiftedReveal,
-  }).blocks;
-  return combined.slice(preludeBlocks);
+  const parsed = parseMarkdownDocumentWithWork(`${prefix}${tail}`, {
+    ...options,
+    ...(shiftedReveal !== undefined ? { revealRuns: shiftedReveal } : {}),
+    // The prelude sits before the tail; shift the combined offsets back so
+    // every returned block keeps its offset in the full document source.
+    baseOffset: baseOffset - offset,
+  });
+  return {
+    model: { source: tail, blocks: parsed.model.blocks.slice(preludeBlocks) },
+    work: parsed.work,
+  };
 }
 
 function stripRevealFromInlineNodes(nodes: readonly MarkdownInlineNode[]): MarkdownInlineNode[] {
@@ -262,7 +287,9 @@ function clampTailRevealRanges(
  *
  * The frozen prefix stays a concatenation of complete top-level blocks; only
  * the tail is parsed, and a tail over the size budget degrades to one plain
- * text block until later updates let it freeze structurally.
+ * text block until later updates let it freeze structurally. When a parse
+ * budget is supplied, one call stops at that budget, shows whatever it could
+ * not finish as final text, and reports `dirty` so the caller can slice again.
  */
 export function updateMarkdownWindow(
   previous: MarkdownWindowState | undefined,
@@ -270,10 +297,17 @@ export function updateMarkdownWindow(
   options: MarkdownWindowOptions = {},
 ): MarkdownWindowState {
   const maxTailLength = options.maxTailLength ?? DEFAULT_MARKDOWN_WINDOW_MAX_LENGTH;
+  const budget = options.budget;
+  const overBudget = (): boolean => budget !== undefined && budget.now() >= budget.deadline;
   const reusePrevious = previous !== undefined && source.startsWith(previous.frozenPrefix);
   let frozenPrefix = reusePrevious ? previous.frozenPrefix : "";
   let frozenBlocks: readonly MarkdownBlock[] = reusePrevious ? previous.frozenBlocks : [];
   let referencePrelude = reusePrevious ? previous.referencePrelude : extractReferencePrelude(frozenPrefix);
+  const baseParseOptions = {
+    ...(options.workspaceDir !== undefined ? { workspaceDir: options.workspaceDir } : {}),
+    ...(budget !== undefined ? { budget } : {}),
+    trackOffsets: true,
+  } satisfies ParseMarkdownDocumentOptions;
 
   // A link reference definition arriving later can resolve an unresolved
   // reference in a frozen block: unfreeze that block back into the window.
@@ -284,13 +318,16 @@ export function updateMarkdownWindow(
     const affected = findEarliestUsageTokenStart(frozenPrefix, tailDefinitions);
     if (affected === undefined || affected >= frozenPrefix.length) break;
     frozenPrefix = frozenPrefix.slice(0, affected);
-    frozenBlocks = parseMarkdownDocument(frozenPrefix, { workspaceDir: options.workspaceDir }).blocks;
+    frozenBlocks = parseMarkdownDocument(frozenPrefix, { ...baseParseOptions }).blocks;
     referencePrelude = extractReferencePrelude(frozenPrefix);
   }
 
   const tailBeforeCut = source.slice(frozenPrefix.length);
-  const spans = rawTokenSpans(tailBeforeCut);
-  let cut = spans ? safeCutOffset(spans) : 0;
+  let cut = 0;
+  if (!overBudget()) {
+    const spans = rawTokenSpans(tailBeforeCut);
+    cut = spans ? safeCutOffset(spans, budget) : 0;
+  }
   if (cut > 0) {
     const segment = tailBeforeCut.slice(0, cut);
     const remaining = tailBeforeCut.slice(cut);
@@ -303,7 +340,7 @@ export function updateMarkdownWindow(
         const affectedInFrozen = findEarliestUsageTokenStart(frozenPrefix, remainingDefinitions);
         if (affectedInFrozen !== undefined) {
           frozenPrefix = frozenPrefix.slice(0, affectedInFrozen);
-          frozenBlocks = parseMarkdownDocument(frozenPrefix, { workspaceDir: options.workspaceDir }).blocks;
+          frozenBlocks = parseMarkdownDocument(frozenPrefix, { ...baseParseOptions }).blocks;
           referencePrelude = extractReferencePrelude(frozenPrefix);
           cut = 0;
         }
@@ -312,29 +349,54 @@ export function updateMarkdownWindow(
   }
   if (cut > 0) {
     const segment = source.slice(frozenPrefix.length, frozenPrefix.length + cut);
-    const segmentBlocks = stripRevealFromBlocks(
-      parseWithReferencePrelude(segment, referencePrelude, { workspaceDir: options.workspaceDir }),
+    const parsedSegment = parseWithReferencePrelude(
+      segment,
+      referencePrelude,
+      baseParseOptions,
+      frozenPrefix.length,
     );
-    frozenBlocks = [...frozenBlocks, ...segmentBlocks];
-    frozenPrefix += segment;
-    referencePrelude = extractReferencePrelude(frozenPrefix);
+    if (parsedSegment.work.truncated || parsedSegment.work.highlightPending) {
+      // The slice could not finish this block's structure or highlight yet;
+      // keep it in the tail so a later slice can upgrade and freeze it.
+      cut = 0;
+    } else {
+      const segmentBlocks = stripRevealFromBlocks(parsedSegment.model.blocks);
+      frozenBlocks = [...frozenBlocks, ...segmentBlocks];
+      frozenPrefix += segment;
+      referencePrelude = extractReferencePrelude(frozenPrefix);
+    }
   }
 
   const tail = source.slice(frozenPrefix.length);
   const reveal = clampTailRevealRanges(options.revealRuns, frozenPrefix.length, tail.length);
   let tailBlocks: readonly MarkdownBlock[];
   let tailPlainText = false;
+  let overWindow = false;
+  let pendingUpgrade = false;
   if (tail.length === 0) {
     tailBlocks = [];
   } else if (tail.length > maxTailLength) {
-    tailBlocks = [{ type: "plain-text", raw: tail, text: tail }];
+    tailBlocks = [{ type: "plain-text", raw: tail, text: tail, offset: frozenPrefix.length }];
+    tailPlainText = true;
+    overWindow = true;
+  } else if (overBudget()) {
+    // New text still lands this frame, as finalized plain text; the next slice
+    // upgrades its structure and highlighting without delaying the characters.
+    tailBlocks = [{ type: "plain-text", raw: tail, text: tail, offset: frozenPrefix.length }];
     tailPlainText = true;
   } else {
-    tailBlocks = parseWithReferencePrelude(tail, referencePrelude, {
-      workspaceDir: options.workspaceDir,
-      revealRuns: reveal,
-    });
+    const parsedTail = parseWithReferencePrelude(
+      tail,
+      referencePrelude,
+      { ...baseParseOptions, ...(reveal !== undefined ? { revealRuns: reveal } : {}) },
+      frozenPrefix.length,
+    );
+    tailBlocks = parsedTail.model.blocks;
+    if (parsedTail.work.truncated || parsedTail.work.highlightPending) {
+      pendingUpgrade = true;
+    }
   }
+  const dirty = tailPlainText || pendingUpgrade;
   return {
     source,
     frozenPrefix,
@@ -343,6 +405,8 @@ export function updateMarkdownWindow(
     tail,
     tailBlocks,
     tailPlainText,
-    dirty: tailPlainText,
+    overWindow,
+    pendingUpgrade,
+    dirty,
   };
 }

@@ -144,6 +144,59 @@ describe("reply settlement owner", () => {
     harness.owner.dispose();
   });
 
+  it("yields between session slices on the frame budget and resumes where it stopped", async () => {
+    const store = createWebuiSessionStore();
+    const timers: Array<{ callback: () => void; delayMs: number }> = [];
+    let tick = 0;
+    const owner = createWebuiReplySettlementOwner({
+      store,
+      history: {
+        synchronizePage: () => new Promise<never>(() => undefined),
+      } as unknown as WebuiTranscriptHistoryOwner,
+      now: () => {
+        const value = tick;
+        tick += 100;
+        return value;
+      },
+      frameBudgetMs: 4,
+      setTimer: (callback, delayMs) => {
+        const timer = { callback, delayMs };
+        timers.push(timer);
+        return () => {
+          const index = timers.indexOf(timer);
+          if (index >= 0) timers.splice(index, 1);
+        };
+      },
+    });
+    for (const id of ["s1", "s2", "s3"]) {
+      store.updateSession(id, (current) => ({
+        ...current,
+        stream: { ...initialTurnStreamState, phase: "done" },
+        reply: { records: [{ id: `m-${id}`, answer: "live", thinking: "" }] },
+        transcript: { ...current.transcript, loading: false },
+      }));
+    }
+    owner.start();
+    await flush();
+    expect(store.readSession("s1").transcript.retainedMessages?.map((record) => record.id)).toEqual(["m-s1"]);
+    expect(store.readSession("s2").transcript.retainedMessages).toBeUndefined();
+    expect(store.readSession("s3").transcript.retainedMessages).toBeUndefined();
+    const first = timers.find((timer) => timer.delayMs === 0);
+    expect(first).toBeDefined();
+    timers.splice(timers.indexOf(first!), 1);
+    first!.callback();
+    await flush();
+    expect(store.readSession("s2").transcript.retainedMessages?.map((record) => record.id)).toEqual(["m-s2"]);
+    expect(store.readSession("s3").transcript.retainedMessages).toBeUndefined();
+    const second = timers.find((timer) => timer.delayMs === 0);
+    expect(second).toBeDefined();
+    timers.splice(timers.indexOf(second!), 1);
+    second!.callback();
+    await flush();
+    expect(store.readSession("s3").transcript.retainedMessages?.map((record) => record.id)).toEqual(["m-s3"]);
+    owner.dispose();
+  });
+
   it("stops listening after dispose", async () => {
     const harness = makeOwner();
     harness.owner.start();

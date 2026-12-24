@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   initialReplyStreamState,
+  type ReplyFrameScheduler,
   type ReplyObservedRecord,
 } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
 import { reduceReplyStreamFrame } from "../../src/client/features/reply-stream/projection/streaming-reply.js";
@@ -13,6 +14,34 @@ import type { WebuiClientMessage } from "../../src/client/features/transcript/co
 
 function frame(payload: unknown): WebuiStreamFrame {
   return { dataJson: typeof payload === "string" ? payload : JSON.stringify(payload) };
+}
+
+function createFakeScheduler() {
+  let time = 0;
+  const microtasks: Array<() => void> = [];
+  const frames: Array<{ readonly callback: () => void; cancelled: boolean }> = [];
+  const scheduler: ReplyFrameScheduler = {
+    now: () => time,
+    queueMicrotask: (callback) => { microtasks.push(callback); },
+    requestFrame: (callback) => {
+      const entry = { callback, cancelled: false };
+      frames.push(entry);
+      return () => { entry.cancelled = true; };
+    },
+    prefersReducedMotion: () => false,
+  };
+  return {
+    scheduler,
+    advance: (ms: number) => { time += ms; },
+    runMicrotasks: () => {
+      for (const run of microtasks.splice(0)) run();
+    },
+    runFrames: () => {
+      for (const entry of frames.splice(0)) if (!entry.cancelled) entry.callback();
+    },
+    pendingMicrotasks: () => microtasks.length,
+    pendingFrames: () => frames.filter((entry) => !entry.cancelled).length,
+  };
 }
 
 describe("reply stream frame reduction", () => {
@@ -93,6 +122,76 @@ describe("reply stream frame port", () => {
     expect(state.records[0]?.answer).toBe("hi");
 
     port.replaceRecords([{ id: "seed", answer: "seeded", thinking: "" }]);
+    expect(state.records.map((record) => record.id)).toEqual(["seed"]);
+  });
+
+  it("coalesces a 50-frame burst into one microtask commit and marks it settled", () => {
+    const harness = createFakeScheduler();
+    let state = initialReplyStreamState;
+    let commits = 0;
+    const port = createReplyStreamFramePort((update) => {
+      state = update(state);
+      commits += 1;
+    }, harness.scheduler);
+    for (let index = 0; index < 50; index += 1) {
+      port.accept(frame({
+        type: "agent_message_chunk",
+        agent_message_chunk: { msg_id: "burst", msg_content: "a" },
+      }));
+    }
+    expect(commits).toBe(0);
+    expect(harness.pendingMicrotasks()).toBe(1);
+    harness.runMicrotasks();
+    expect(commits).toBe(1);
+    expect(state.records[0]?.answer).toBe("a".repeat(50));
+    expect(state.commit).toEqual({ seq: 1, frames: 50, settleImmediately: true });
+  });
+
+  it("commits at most once per display frame and keeps small commits unsettled", () => {
+    const harness = createFakeScheduler();
+    let state = initialReplyStreamState;
+    let commits = 0;
+    const port = createReplyStreamFramePort((update) => {
+      state = update(state);
+      commits += 1;
+    }, harness.scheduler);
+    port.accept(frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: { msg_id: "m1", msg_content: "a" },
+    }));
+    harness.runMicrotasks();
+    expect(commits).toBe(1);
+    expect(state.commit).toEqual({ seq: 1, frames: 1 });
+
+    harness.advance(10);
+    port.accept(frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: { msg_id: "m1", msg_content: "b" },
+    }));
+    port.accept(frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: { msg_id: "m1", msg_content: "c" },
+    }));
+    expect(harness.pendingMicrotasks()).toBe(0);
+    expect(harness.pendingFrames()).toBeGreaterThanOrEqual(1);
+    harness.runFrames();
+    expect(commits).toBe(2);
+    expect(state.records[0]?.answer).toBe("abc");
+    expect(state.commit).toEqual({ seq: 2, frames: 2 });
+  });
+
+  it("drops queued frames when history replaces the records", () => {
+    const harness = createFakeScheduler();
+    let state = initialReplyStreamState;
+    const port = createReplyStreamFramePort((update) => {
+      state = update(state);
+    }, harness.scheduler);
+    port.accept(frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: { msg_id: "m1", msg_content: "x" },
+    }));
+    port.replaceRecords([{ id: "seed", answer: "seeded", thinking: "" }]);
+    harness.runMicrotasks();
     expect(state.records.map((record) => record.id)).toEqual(["seed"]);
   });
 });

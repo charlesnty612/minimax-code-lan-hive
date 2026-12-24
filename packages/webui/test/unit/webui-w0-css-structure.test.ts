@@ -912,10 +912,6 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // popup in the client slide. The fly-out surface is the same sheet: it
       // carries the same motion, so it carries the same override.
       ".webui-dropdown-popup, .webui-dropdown-popup.is-leaving, .webui-flyout-surface",
-      // Streaming reply runs and a live block's one-off entrance both read the
-      // shared surface duration, which already collapses; their reduced-motion
-      // rule names the animation explicitly so a run never flashes.
-      ".webui-markdown [data-webui-reply-run][data-webui-reveal], .webui-markdown-block-enter",
       // The shared motion foundation stops its loading pulse after one pass.
       ".webui-motion-loading",
       // The TurnNavigator jump: the destination message flashes once, so
@@ -925,6 +921,10 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // gets durations near zero, which every surface that reads a duration
       // token inherits.
       ":root",
+      // Streaming reply runs and a live block's one-off entrance both read the
+      // shared surface duration, which already collapses; their reduced-motion
+      // rule names the animation explicitly so a run never flashes.
+      "[data-webui-reply-run][data-webui-reveal], .webui-markdown-block-enter",
     ]);
   });
 

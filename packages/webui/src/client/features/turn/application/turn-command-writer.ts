@@ -5,7 +5,7 @@
 import { buildTurnStreamSink } from "./turn-stream-sink.js";
 import type { WebuiTurnCommandWriter } from "../contracts/turn-command-views.js";
 import type { TurnStreamState } from "../contracts/turn-stream.js";
-import type { ReplyStreamState } from "../../reply-stream/contracts/reply-stream.js";
+import type { ReplyFrameScheduler, ReplyStreamState } from "../../reply-stream/contracts/reply-stream.js";
 import { createReplyStreamFramePort } from "../../reply-stream/application/reply-settlement.public.js";
 import { createWebuiTurnLifecycleCommands } from "./turn-lifecycle-commands.js";
 import type { WebuiClientMessagePage } from "../../transcript/contracts/message-view.js";
@@ -28,6 +28,7 @@ interface WebuiTurnWriterTarget {
 export function createWebuiTurnCommands(
   writer: WebuiTurnWriterTarget,
   replaceHistory?: (sessionId: string, page: WebuiClientMessagePage) => void,
+  frameScheduler?: ReplyFrameScheduler,
 ): WebuiTurnCommandWriter {
   const lifecycle = createWebuiTurnLifecycleCommands({
     setStream: writer.setStream,
@@ -38,7 +39,7 @@ export function createWebuiTurnCommands(
     kind: writer.kind,
     createSink: (options) => buildTurnStreamSink(
       writer.setStream,
-      createReplyStreamFramePort(writer.setReply),
+      createReplyStreamFramePort(writer.setReply, frameScheduler),
       undefined,
       {
         ...options,
@@ -54,7 +55,7 @@ export function createWebuiTurnCommands(
     ...(writer.migrateToSession
       ? {
           migrateToSession: (sessionId: string) =>
-            createWebuiTurnCommands(writer.migrateToSession!(sessionId), replaceHistory),
+            createWebuiTurnCommands(writer.migrateToSession!(sessionId), replaceHistory, frameScheduler),
         }
       : {}),
   };

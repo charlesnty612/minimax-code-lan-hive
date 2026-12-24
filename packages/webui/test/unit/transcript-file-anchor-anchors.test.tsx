@@ -20,7 +20,8 @@ import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { MarkdownDocument, MarkdownWorkspaceFileUrlProvider, markdownInlineMediaKind } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
+import { MarkdownDocument, MarkdownWorkspaceFileUrlProvider } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
+import { markdownInlineMediaKind } from "../../src/client/features/markdown/projection/media.js";
 import {
   parseMarkdownFileReference,
   type MarkdownFileReference,

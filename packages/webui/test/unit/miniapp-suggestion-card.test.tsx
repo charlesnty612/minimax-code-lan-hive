@@ -12,11 +12,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
-  readWebuiTranscriptMiniAppSuggestion,
-  stripWebuiMiniAppSuggestionText,
-  webuiMiniAppSuggestionCreationRequest,
-  webuiMiniAppSuggestionRequestId,
-} from "../../src/client/features/transcript/projection/miniapp-suggestion.js";
+  readReplyMiniAppSuggestion,
+  stripReplyMiniAppSuggestionText,
+  replyMiniAppSuggestionCreationRequest,
+  replyMiniAppSuggestionRequestId,
+} from "../../src/client/features/reply-stream/projection/miniapp-blocks.public.js";
 import { MiniAppSuggestionCardContent } from "../../src/client/features/transcript/ui/MiniAppSuggestionCard.public.js";
 
 const BRIEF = {
@@ -35,7 +35,7 @@ const RESULT = JSON.stringify({
 
 describe("reading a Mini App suggestion from an assistant transcript block", () => {
   it("reads a finished wrap_up result with either tool-call spelling", () => {
-    const snake = readWebuiTranscriptMiniAppSuggestion({
+    const snake = readReplyMiniAppSuggestion({
       sessionId: "session-1",
       messageId: "message-4",
       tools: [
@@ -52,7 +52,7 @@ describe("reading a Mini App suggestion from an assistant transcript block", () 
       ],
     });
     expect(snake).toEqual({
-      requestId: webuiMiniAppSuggestionRequestId("session-1", "message-4"),
+      requestId: replyMiniAppSuggestionRequestId("session-1", "message-4"),
       sourceMessageId: "message-4",
       brief: BRIEF,
       legacyTag: false,
@@ -60,7 +60,7 @@ describe("reading a Mini App suggestion from an assistant transcript block", () 
     expect(snake?.requestId).toMatch(/^[a-zA-Z0-9_.:-]+$/);
     expect(snake?.requestId.length).toBeLessThanOrEqual(128);
     expect(snake?.requestId).toBe(
-      readWebuiTranscriptMiniAppSuggestion({
+      readReplyMiniAppSuggestion({
         sessionId: "session-1",
         messageId: "message-4",
         tools: [
@@ -76,7 +76,7 @@ describe("reading a Mini App suggestion from an assistant transcript block", () 
 
   it("does not offer an unfinished or malformed wrap_up call", () => {
     expect(
-      readWebuiTranscriptMiniAppSuggestion({
+      readReplyMiniAppSuggestion({
         sessionId: "session-1",
         messageId: "message-4",
         tools: [
@@ -89,7 +89,7 @@ describe("reading a Mini App suggestion from an assistant transcript block", () 
       }),
     ).toBeUndefined();
     expect(
-      readWebuiTranscriptMiniAppSuggestion({
+      readReplyMiniAppSuggestion({
         sessionId: "session-1",
         messageId: "message-4",
         tools: [
@@ -102,7 +102,7 @@ describe("reading a Mini App suggestion from an assistant transcript block", () 
       }),
     ).toBeUndefined();
     expect(
-      readWebuiTranscriptMiniAppSuggestion({
+      readReplyMiniAppSuggestion({
         messageId: "message-4",
         tools: [{ tool_call_name: "wrap_up", tool_call_status: 2 }],
       }),
@@ -112,7 +112,7 @@ describe("reading a Mini App suggestion from an assistant transcript block", () 
   it("reads the legacy inline tag and strips it from rendered prose", () => {
     const text =
       "可以把它做成应用。\n<genui-miniapp-suggestion title=\"月度记账\" reason=\"重复记账\" accepted=\"用户认可月汇总\" rules=\"保留月汇总\" inputs=\"消费记录\" outputs=\"月度报表\"/>";
-    const suggestion = readWebuiTranscriptMiniAppSuggestion({
+    const suggestion = readReplyMiniAppSuggestion({
       sessionId: "session-1",
       messageId: "message-9",
       answers: [text],
@@ -129,20 +129,20 @@ describe("reading a Mini App suggestion from an assistant transcript block", () 
         outputs: "月度报表",
       },
     });
-    const stripped = stripWebuiMiniAppSuggestionText([text]);
+    const stripped = stripReplyMiniAppSuggestionText([text]);
     expect(stripped?.[0]).toContain("可以把它做成应用。");
     expect(stripped?.[0]).not.toContain("<genui-miniapp-suggestion");
   });
 
   it("binds create to the reviewed snapshot and preserves every field", () => {
-    const suggestion = readWebuiTranscriptMiniAppSuggestion({
+    const suggestion = readReplyMiniAppSuggestion({
       sessionId: "session-1",
       messageId: "message-4",
       tools: [
         { toolName: "wrap_up", toolCallStatus: 2, toolCallResultData: RESULT },
       ],
     })!;
-    const request = webuiMiniAppSuggestionCreationRequest(
+    const request = replyMiniAppSuggestionCreationRequest(
       suggestion,
       "session-1",
       "miniapp-create-1",

@@ -69,6 +69,7 @@ import {
 import type { WebuiOpenEventChannel, WebuiProcessEventChannel } from "../features/turn/application/event-channel.js";
 import { createWebuiSessionStore, createWebuiTranscriptHistoryWriter } from "./session-store.js";
 import { createWebuiReplySettlementOwner, type WebuiReplySettlementOwner } from "../features/reply-stream/application/reply-settlement.public.js";
+import type { ReplyFrameScheduler } from "../features/reply-stream/contracts/reply-stream.js";
 import { createWebuiQueueSendWorkflow } from "../features/composer/application/queue-send-workflow.js";
 import { isTurnStreamLive } from "../features/turn/contracts/turn-stream.js";
 import { createWebuiTaskSessionWorkflows } from "./task-session-workflows.js";
@@ -202,6 +203,8 @@ export interface WebuiApplicationDeps {
    */
   readonly turnReview?: WebuiTurnReviewPort;
   readonly loadMessages?: WebuiClientMessageLoader;
+  /** Browser frame scheduling injected by the root (microtask, rAF, clock). */
+  readonly replyFrameScheduler?: ReplyFrameScheduler;
   /**
    * The new-task workspace's persisted "no project" choice
    * (`platform/storage.ts`), injected because the application may not import infrastructure.
@@ -621,6 +624,7 @@ export function createWebuiApplication(
       replaceHistory: (target, page) => transcriptHistory.acceptReplacement(target, page),
       sessionId,
       ...(deps.turnCapabilities ? { capabilities: turnCapabilities } : {}),
+      ...(deps.replyFrameScheduler ? { frameScheduler: deps.replyFrameScheduler } : {}),
       deliveries,
       scope: sessionScope,
       // The one creation owner: a first message's session is created by the task
@@ -763,6 +767,7 @@ export function createWebuiApplication(
   const turns = createWebuiTurnCoordinator({
     store,
     ...deps.turns,
+    ...(deps.replyFrameScheduler ? { frameScheduler: deps.replyFrameScheduler } : {}),
     replaceHistory: (target, page) => transcriptHistory.acceptReplacement(target, page),
     deliveries,
     scope: sessionScope,
@@ -779,7 +784,11 @@ export function createWebuiApplication(
     transcript: createWebuiTranscriptHistoryWriter(store),
     loadMessages: deps.loadMessages,
   });
-  const transcriptSettlement = createWebuiReplySettlementOwner({ store, history: transcriptHistory });
+  const transcriptSettlement = createWebuiReplySettlementOwner({
+    store,
+    history: transcriptHistory,
+    ...(deps.replyFrameScheduler ? { now: deps.replyFrameScheduler.now } : {}),
+  });
   const replaceMutatedTranscript = (sessionId: string, generation: number | undefined) => {
     queueSendWorkflow.transcriptRewound(sessionId);
     const stillTarget = store.readSession(sessionId).stream.lastClaimedGeneration === generation;

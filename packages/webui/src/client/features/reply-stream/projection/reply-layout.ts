@@ -28,6 +28,8 @@ export interface ReplyLayoutInput {
   readonly processingStartedAtMs?: number;
   readonly loading: boolean;
   readonly error?: string;
+  /** Skip reveal animation for this commit (burst coalescing or reduced motion). */
+  readonly revealSettled?: boolean;
 }
 
 export interface ReplyLayout {
@@ -212,8 +214,15 @@ export function projectReplyLayout(input: ReplyLayoutInput): ReplyLayout {
     });
     if (own.length === 0) continue;
     liveTurnIds.push(turn.id);
-    const live: { streaming: boolean; processingStartedAtMs?: number; ptcProgramRunning?: boolean; interrupted?: boolean } = {
+    const live: {
+      streaming: boolean;
+      processingStartedAtMs?: number;
+      ptcProgramRunning?: boolean;
+      interrupted?: boolean;
+      revealFinalized?: boolean;
+    } = {
       streaming: turnLive && input.phase === "streaming",
+      ...(input.revealSettled ? { revealFinalized: true } : {}),
       ...(input.processingStartedAtMs !== undefined ? { processingStartedAtMs: input.processingStartedAtMs } : {}),
       ...(turnLive && own.some((record) => hasHiddenRunningPtcProgram(recordPtcParts(record)))
         ? { ptcProgramRunning: true }

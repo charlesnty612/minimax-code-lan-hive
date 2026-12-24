@@ -69,7 +69,7 @@ describe("V30 · publication replaced the ledger, and nothing excuses a private 
       "features/models/ui/ModelPicker.public.tsx",
       "features/markdown/ui/MarkdownDocument.public.tsx",
       "features/markdown/ui/MermaidDiagram.public.tsx",
-      "features/reply-stream/projection/reply-turns.public.ts",
+      "features/reply-stream/projection/miniapp-blocks.public.ts",
       "features/reply-stream/ui/ReplyTranscript.public.tsx",
       "features/transcript/ui/MessageActions.public.tsx",
       "features/transcript/ui/QuestionnaireResponse.public.tsx",

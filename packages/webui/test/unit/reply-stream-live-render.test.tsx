@@ -30,71 +30,83 @@ function renderTranscript(overrides: Partial<WebuiApplicationSessionState>, prop
 describe("reply reveal allocator", () => {
   it("reveals each frame in bounded runs and never splits a surrogate pair", () => {
     const allocator = createReplyRevealAllocator();
-    allocator.begin();
-    expect(allocator.runsFor("k1", "x".repeat(20), true)).toEqual([
+    expect(allocator.report("k1", "x".repeat(20), true)).toEqual([
       { start: 0, end: 20, slot: 0 },
     ]);
     allocator.commit();
 
-    allocator.begin();
-    expect(allocator.runsFor("k1", "x".repeat(30), true)).toEqual([
+    expect(allocator.report("k1", "x".repeat(30), true)).toEqual([
       { start: 20, end: 30, slot: 0 },
     ]);
     allocator.commit();
 
-    allocator.begin();
     const emoji = "😀".repeat(25);
-    expect(allocator.runsFor("k2", emoji, true)).toEqual([
+    expect(allocator.report("k2", emoji, true)).toEqual([
       { start: 0, end: 48, slot: 0 },
       { start: 48, end: 50, slot: 1 },
     ]);
     allocator.commit();
 
-    allocator.begin();
-    expect(allocator.runsFor("k3", "x".repeat(10), false)).toEqual([]);
+    // Inactive content (settled, interrupted, reduced motion) records its length
+    // without markers, so a later live frame starts after the shown text.
+    expect(allocator.report("k3", "x".repeat(10), false)).toEqual([]);
+    allocator.commit();
+    expect(allocator.report("k3", "x".repeat(12), true)).toEqual([
+      { start: 10, end: 12, slot: 0 },
+    ]);
   });
 
-  it("caps one render at four runs across keys and commits the full text", () => {
+  it("caps one frame at four runs across keys and commits overflow as settled text", () => {
     const allocator = createReplyRevealAllocator();
-    allocator.begin();
     const slots = ["k1", "k2", "k3", "k4", "k5"].map((key) => {
-      const ranges = allocator.runsFor(key, "abcdefghij", true);
+      const ranges = allocator.report(key, "abcdefghij", true);
       return ranges.map((range) => range.slot);
     });
     expect(slots).toEqual([[0], [1], [2], [3], []]);
 
     allocator.commit();
-    allocator.begin();
     // Over-budget text is committed as shown; only later growth is revealed.
-    expect(allocator.runsFor("k5", "abcdefghij", true)).toEqual([]);
+    expect(allocator.report("k5", "abcdefghij", true)).toEqual([]);
     allocator.commit();
-    allocator.begin();
-    expect(allocator.runsFor("k5", "abcdefghijX", true)).toEqual([
+    expect(allocator.report("k5", "abcdefghijX", true)).toEqual([
       { start: 10, end: 11, slot: 0 },
     ]);
   });
 
-  it("renders revealed runs as markers and keeps overflow text intact", () => {
+  it("is idempotent within one frame and skips replay for text present on mount", () => {
     const allocator = createReplyRevealAllocator();
-    allocator.begin();
-    for (const key of ["a", "b", "c", "d"]) allocator.runsFor(key, "abcd", true);
+    const first = allocator.report("d", "abc", true);
+    expect(allocator.report("d", "abc", true)).toEqual(first);
+    allocator.commit();
+
+    expect(allocator.report("detail", "already shown", true, { settledOnMount: true })).toEqual([]);
+    allocator.commit();
+    expect(allocator.report("detail", "already shown more", true)).toEqual([
+      { start: 13, end: 18, slot: 0 },
+    ]);
+  });
+
+  it("renders revealed runs as markers and keeps overflow text intact", () => {
     const overflow = renderToStaticMarkup(
-      createElement(ReplyRevealText, { allocator, textKey: "e", text: "full text visible", active: true }),
+      createElement(ReplyRevealText, { textKey: "e", text: "full text visible", active: true, ranges: [] }),
     );
     expect(overflow).toContain("full text visible");
     expect(overflow).not.toContain("data-webui-reply-run");
 
-    allocator.begin();
     const partial = renderToStaticMarkup(
       createElement(ReplyRevealText, {
-        allocator,
         textKey: "f",
         text: "abcdefghij",
         active: true,
+        ranges: [
+          { start: 0, end: 4, slot: 0 },
+          { start: 4, end: 10, slot: 1 },
+        ],
       }),
     );
     expect(partial).toContain('data-webui-reveal="0"');
-    expect(partial).toContain(">abcdefghij<");
+    expect(partial).toContain('data-webui-reveal="1"');
+    expect(partial.replace(/<[^>]*>/gu, "")).toBe("abcdefghij");
   });
 });
 

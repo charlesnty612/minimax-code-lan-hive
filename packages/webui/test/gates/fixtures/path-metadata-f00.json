@@ -42,6 +42,7 @@
     {"path":"client/features/reply-stream/projection/reply-items.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
     {"path":"client/features/reply-stream/projection/message-blocks.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
     {"path":"client/features/reply-stream/projection/miniapp-blocks.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/projection/miniapp-blocks.public.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
     {"path":"client/features/reply-stream/projection/reply-blocks.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
     {"path":"client/features/reply-stream/projection/reply-turns.public.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
     {"path":"client/features/reply-stream/ui/ReplyProcessBlocks.tsx","layers":["bindings"],"role":"feature-ui","business":"reply-stream","home":"target"},

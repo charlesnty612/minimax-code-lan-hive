@@ -2,6 +2,8 @@ import { Lexer, Marked, type Token, type TokenizerExtension } from "marked";
 import { parseMarkdownFileReference } from "../contracts/file-reference.js";
 import type {
   MarkdownInlineNode,
+  MarkdownParseBudget,
+  MarkdownParseWork,
   MarkdownRevealRange,
   MarkdownRevealSlot,
   MarkdownTextNode,
@@ -246,6 +248,9 @@ export function textNodeWithReveal(
 export interface MarkdownInlineOptions {
   readonly workspaceDir?: string;
   readonly reveal?: readonly MarkdownRevealRange[];
+  readonly budget?: MarkdownParseBudget;
+  readonly work?: MarkdownParseWork;
+  readonly trackOffsets?: boolean;
 }
 
 interface InlineTokenFields {

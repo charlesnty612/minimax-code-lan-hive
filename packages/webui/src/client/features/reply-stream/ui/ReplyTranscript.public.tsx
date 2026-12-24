@@ -180,7 +180,7 @@ function WebuiReplyTranscriptView({
     void historyOwner?.loadPage(sessionId);
   }, [historyOwner, initialMessages, sessionId]);
   const allocator = useMemo(() => createReplyRevealAllocator(), [sessionId]);
-  allocator.begin();
+  const revealSettled = reply.commit?.settleImmediately === true;
   const layout = useMemo(
     () => projectReplyLayout({
       sessionId,
@@ -194,9 +194,15 @@ function WebuiReplyTranscriptView({
       ...(stream.processingStartedAtMs !== undefined ? { processingStartedAtMs: stream.processingStartedAtMs } : {}),
       loading,
       ...(error ? { error } : {}),
+      ...(revealSettled ? { revealSettled: true } : {}),
     }),
-    [error, loading, reply.records, sessionId, stream.messageSource, stream.phase, stream.processingStartedAtMs, stream.status, transcriptState.queueSends, transcriptState.retainedMessages, visiblePage],
+    [error, loading, reply.records, revealSettled, sessionId, stream.messageSource, stream.phase, stream.processingStartedAtMs, stream.status, transcriptState.queueSends, transcriptState.retainedMessages, visiblePage],
   );
+  // Children report their reveal ranges in their own layout effects; this
+  // parent passive effect runs after them and closes the frame for the next render.
+  useEffect(() => {
+    allocator.commit();
+  });
   const { turns, turnLive, showEmptyState, showThinking, showAfterQuery, liveByTurnId } = layout;
   const compactionSummary = compactionOutput?.replace(/\s*\r?\n\s*/gu, " · ").trim();
   const { releaseAutoFollow } = useWebuiTranscriptScroll({ transcriptRef, sessionId, turnLive });

@@ -1,5 +1,5 @@
 import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
-import type { MarkdownBlock } from "../contracts/markdown.js";
+import { markdownBlockKey, type MarkdownBlock } from "../contracts/markdown.js";
 import type { MarkdownFileReference } from "../contracts/file-reference.js";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock.js";
 import { MarkdownInlineView } from "./MarkdownInlineView.js";
@@ -61,7 +61,7 @@ export function MarkdownBlockView({ block, onOpenFile }: MarkdownBlockViewProps)
       return (
         <blockquote className={className}>
           {block.blocks.map((child, index) => (
-            <MarkdownBlockView key={`${child.type}-${index}`} block={child} onOpenFile={onOpenFile} />
+            <MarkdownBlockView key={markdownBlockKey(child, index)} block={child} onOpenFile={onOpenFile} />
           ))}
         </blockquote>
       );
@@ -70,9 +70,9 @@ export function MarkdownBlockView({ block, onOpenFile }: MarkdownBlockViewProps)
         ? (
             <ol className={className}>
               {block.items.map((item, index) => (
-                <li key={index}>
+                <li key={item.blocks[0]?.offset !== undefined ? `item@${item.blocks[0].offset}` : index}>
                   {item.blocks.map((child, childIndex) => (
-                    <MarkdownBlockView key={`${child.type}-${childIndex}`} block={child} onOpenFile={onOpenFile} />
+                    <MarkdownBlockView key={markdownBlockKey(child, childIndex)} block={child} onOpenFile={onOpenFile} />
                   ))}
                 </li>
               ))}
@@ -81,9 +81,9 @@ export function MarkdownBlockView({ block, onOpenFile }: MarkdownBlockViewProps)
         : (
             <ul className={className}>
               {block.items.map((item, index) => (
-                <li key={index}>
+                <li key={item.blocks[0]?.offset !== undefined ? `item@${item.blocks[0].offset}` : index}>
                   {item.blocks.map((child, childIndex) => (
-                    <MarkdownBlockView key={`${child.type}-${childIndex}`} block={child} onOpenFile={onOpenFile} />
+                    <MarkdownBlockView key={markdownBlockKey(child, childIndex)} block={child} onOpenFile={onOpenFile} />
                   ))}
                 </li>
               ))}

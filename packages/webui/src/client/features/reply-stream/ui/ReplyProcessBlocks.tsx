@@ -16,6 +16,7 @@ import { WebuiButton } from "../../../ui/button.js";
 import { WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiDisclosure, WebuiMotionSlot } from "../../../ui/page.js";
 import { MarkdownDocument } from "../../markdown/ui/MarkdownDocument.public.js";
+import { clearMarkdownRevealMarker } from "../../markdown/contracts/markdown.js";
 import {
   isWebuiEditTool,
   toolCallInputText,
@@ -42,12 +43,14 @@ function ReplyToolRow({
   index,
   allocator,
   active,
+  settled,
   revealPrefix,
 }: {
   readonly tool: Record<string, unknown>;
   readonly index: number;
   readonly allocator?: ReplyRevealAllocator;
   readonly active?: boolean;
+  readonly settled?: boolean;
   readonly revealPrefix?: string;
 }): ReactElement {
   const input = toolCallInputText(tool);
@@ -64,12 +67,14 @@ function ReplyToolRow({
   const pathSegments = resourcePath?.replaceAll("\\", "/").split("/").filter(Boolean) ?? [];
   const resourceLabel = pathSegments[pathSegments.length - 1] ?? resourcePath;
   const revealKey = (part: string) => `${revealPrefix ?? String(index)}:${part}`;
+  const revealActive = active === true && settled !== true;
   return (
     <div
       key={`tool-call-${toolCallName(tool)}-${index}`}
       className="webui-tool-row"
       data-webui-tool-call={toolCallName(tool)}
       data-webui-tool-status={status}
+      onAnimationEnd={clearMarkdownRevealMarker}
     >
       <WebuiButton
         variant="plain"
@@ -83,7 +88,7 @@ function ReplyToolRow({
           <ReplyToolIcon category={toolCallIconCategory(tool)} />
         </span>
         <span className="webui-tool-label">
-          <ReplyRevealText allocator={allocator} textKey={revealKey("label")} text={`${label}${statusLabel ? ` · ${statusLabel}` : ""}`} active={active} />
+          <ReplyRevealText allocator={allocator} textKey={revealKey("label")} text={`${label}${statusLabel ? ` · ${statusLabel}` : ""}`} active={revealActive} />
         </span>
         {resourcePath ? <span className="webui-tool-resource-path" title={resourcePath}>{resourceLabel}</span> : null}
         {!resourcePath ? (
@@ -99,9 +104,9 @@ function ReplyToolRow({
           </ReplyToolDetailShell>
         ) : input || result || error ? (
           <ReplyToolDetailShell title={label}>
-            {input !== undefined ? <ReplyToolDetailSection label="输入" value={formatToolInputForDisplay(input)} allocator={allocator} active={active} textKey={revealKey("input")} /> : null}
-            {result !== undefined ? <ReplyToolDetailSection label="结果" value={result} allocator={allocator} active={active} textKey={revealKey("result")} /> : null}
-            {error !== undefined ? <ReplyToolDetailSection label="错误" value={error} error allocator={allocator} active={active} textKey={revealKey("error")} /> : status === "error" ? <ReplyToolDetailSection label="错误" value="执行失败" error /> : null}
+            {input !== undefined ? <ReplyToolDetailSection label="输入" value={formatToolInputForDisplay(input)} allocator={allocator} active={revealActive} textKey={revealKey("input")} /> : null}
+            {result !== undefined ? <ReplyToolDetailSection label="结果" value={result} allocator={allocator} active={revealActive} textKey={revealKey("result")} /> : null}
+            {error !== undefined ? <ReplyToolDetailSection label="错误" value={error} error allocator={allocator} active={revealActive} textKey={revealKey("error")} /> : status === "error" ? <ReplyToolDetailSection label="错误" value="执行失败" error /> : null}
           </ReplyToolDetailShell>
         ) : null}
       </WebuiDisclosure>
@@ -117,7 +122,7 @@ function ReplyToolDetailShell({
   readonly children: ReactNode;
 }): ReactElement {
   return (
-    <div className="webui-tool-detail" data-webui-tool-result="true">
+    <div className="webui-tool-detail" data-webui-tool-result="true" onAnimationEnd={clearMarkdownRevealMarker}>
       <div className="webui-tool-detail-surface">
         <WebuiStack gap="small" className="webui-tool-detail-body">
           <div className="webui-tool-detail-title">{title}</div>
@@ -159,7 +164,7 @@ function ReplyToolDetailSection({
   return (
     <WebuiStack as="section" gap="small" className="webui-tool-detail-section">
       <div className={error ? "webui-tool-detail-label is-error" : "webui-tool-detail-label"}>{label}</div>
-      <pre>{allocator && active && textKey ? <ReplyRevealText allocator={allocator} textKey={textKey} text={value.length > 2000 ? `${value.slice(0, 2000)}...` : value} active /> : value.length > 2000 ? `${value.slice(0, 2000)}...` : value}</pre>
+      <pre>{allocator && active && textKey ? <ReplyRevealText allocator={allocator} textKey={textKey} text={value.length > 2000 ? `${value.slice(0, 2000)}...` : value} active settledOnMount /> : value.length > 2000 ? `${value.slice(0, 2000)}...` : value}</pre>
     </WebuiStack>
   );
 }
@@ -183,6 +188,7 @@ export function ReplyToolResults({
   showEditToolRows = false,
   allocator,
   active,
+  settled,
   revealPrefix,
 }: {
   readonly tools: readonly Record<string, unknown>[];
@@ -190,6 +196,7 @@ export function ReplyToolResults({
   readonly showEditToolRows?: boolean;
   readonly allocator?: ReplyRevealAllocator;
   readonly active?: boolean;
+  readonly settled?: boolean;
   readonly revealPrefix?: string;
 }): ReactElement | null {
   const [expanded, setExpanded] = useState(false);
@@ -204,6 +211,7 @@ export function ReplyToolResults({
         index={index}
         allocator={allocator}
         active={active}
+        settled={settled}
         revealPrefix={`${revealPrefix ?? "tools"}:${index}`}
       />
     ));
@@ -300,6 +308,7 @@ export function ReplyActivityGroup({
   initiallyExpanded = false,
   allocator,
   active,
+  settled,
   streaming,
   processingStartedAtMs,
   revealPrefix,
@@ -310,6 +319,7 @@ export function ReplyActivityGroup({
   readonly initiallyExpanded?: boolean;
   readonly allocator?: ReplyRevealAllocator;
   readonly active?: boolean;
+  readonly settled?: boolean;
   readonly streaming?: boolean;
   readonly processingStartedAtMs?: number;
   readonly revealPrefix?: string;
@@ -335,7 +345,7 @@ export function ReplyActivityGroup({
       const item = activityItems[index];
       if (!item) continue;
       if (item.type === "thinking") {
-        detailItems.push(<ReplyThinkingBlock key={`thinking-${index}`} text={item.text} durationMs={item.durationMs} summaryLabel="思考过程" allocator={allocator} active={active} streaming={streaming} processingStartedAtMs={processingStartedAtMs} showStreamingStatus={false} revealKey={`${revealPrefix ?? "group"}:${index}:thinking`} />);
+        detailItems.push(<ReplyThinkingBlock key={`thinking-${index}`} text={item.text} durationMs={item.durationMs} summaryLabel="思考过程" allocator={allocator} active={active} settled={settled} streaming={streaming} processingStartedAtMs={processingStartedAtMs} showStreamingStatus={false} revealKey={`${revealPrefix ?? "group"}:${index}:thinking`} />);
         continue;
       }
       const groupedTools: Record<string, unknown>[] = [item.tool];
@@ -344,7 +354,7 @@ export function ReplyActivityGroup({
         const next = activityItems[index];
         if (next?.type === "tool") groupedTools.push(next.tool);
       }
-      detailItems.push(<ReplyToolResults key={`tools-${index}`} tools={groupedTools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows allocator={allocator} active={active} revealPrefix={`${revealPrefix ?? "group"}:${index}`} />);
+      detailItems.push(<ReplyToolResults key={`tools-${index}`} tools={groupedTools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows allocator={allocator} active={active} settled={settled} revealPrefix={`${revealPrefix ?? "group"}:${index}`} />);
     }
   }
   return (
@@ -371,7 +381,7 @@ export function ReplyActivityGroup({
         <div className="activity-group-body">
           <span className="timeline-spine" aria-hidden="true" />
           <div className="activity-group-items">
-            {activityItems ? detailItems : <ReplyToolResults tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows allocator={allocator} active={active} revealPrefix={revealPrefix} />}
+            {activityItems ? detailItems : <ReplyToolResults tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows allocator={allocator} active={active} settled={settled} revealPrefix={revealPrefix} />}
           </div>
         </div>
       </WebuiDisclosure>
@@ -390,6 +400,7 @@ export function ReplyThinkingBlock({
   showStreamingStatus = true,
   allocator,
   active,
+  settled,
   revealKey,
 }: {
   readonly text: string;
@@ -402,6 +413,7 @@ export function ReplyThinkingBlock({
   readonly showStreamingStatus?: boolean;
   readonly allocator?: ReplyRevealAllocator;
   readonly active?: boolean;
+  readonly settled?: boolean;
   readonly revealKey?: string;
 }): ReactElement | null {
   const [, forceTick] = useState(0);
@@ -473,7 +485,7 @@ export function ReplyThinkingBlock({
             ref={contentRef}
             style={contentOverflows ? { maxHeight: `${contentExpanded ? contentHeight : 224}px`, overflow: "hidden" } : undefined}
           >
-            {allocator && active && revealKey ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active={active} allocator={allocator} /> : <MarkdownDocument source={text} />}
+            {allocator && active && revealKey ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active={active} settled={settled === true} allocator={allocator} /> : <MarkdownDocument source={text} />}
           </div>
           {contentOverflows ? (
             <WebuiButton variant="quiet-subtle" size="inline" className="webui-thinking-expand" onClick={() => setContentExpanded((expanded) => !expanded)}>

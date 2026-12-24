@@ -82,8 +82,22 @@ export interface MarkdownListItem {
 
 export interface MarkdownBlockBase {
   readonly raw: string;
+  /** Absolute source offset when a live window built the block; stable render key. */
+  readonly offset?: number;
   /** Runs the one-off block fade once, when a live block is first inserted. */
   readonly enter?: boolean;
+}
+
+/** Injected clock and deadline for one bounded slice of markdown work. */
+export interface MarkdownParseBudget {
+  readonly now: () => number;
+  readonly deadline: number;
+}
+
+/** What a budgeted parse left unfinished, so the window can continue next frame. */
+export interface MarkdownParseWork {
+  truncated: boolean;
+  highlightPending: boolean;
 }
 
 export type MarkdownBlock =
@@ -95,6 +109,8 @@ export type MarkdownBlock =
       readonly lang?: string;
       readonly language?: string;
       readonly highlightedHtml?: string;
+      /** The highlight overran this slice; show plain code until a later slice. */
+      readonly highlightPending?: boolean;
       readonly gutter: readonly number[];
       readonly runs?: readonly MarkdownTextRun[];
     })
@@ -124,4 +140,16 @@ const MARKDOWN_MERMAID_FENCE_LANGUAGES = new Set(["mermaid", "mmd"]);
 /** Whether a fence's first language word names a Mermaid diagram. */
 export function isMarkdownMermaidFence(language: string | undefined): boolean {
   return language !== undefined && MARKDOWN_MERMAID_FENCE_LANGUAGES.has(language.toLowerCase());
+}
+
+/** The stable React key of one markdown block: its source offset when known. */
+export function markdownBlockKey(block: MarkdownBlock, index: number): string {
+  return block.offset !== undefined ? `${block.type}@${block.offset}` : `${block.type}-${index}`;
+}
+
+/** Clears a finished reveal marker from the element that animated. */
+export function clearMarkdownRevealMarker(event: { readonly target?: unknown }): void {
+  const target = event.target as { hasAttribute?: (name: string) => boolean; removeAttribute?: (name: string) => void } | null | undefined;
+  if (!target || typeof target.hasAttribute !== "function" || typeof target.removeAttribute !== "function") return;
+  if (target.hasAttribute("data-webui-reveal")) target.removeAttribute("data-webui-reveal");
 }
