@@ -759,7 +759,7 @@ function visibleStreamSource(source: string): string {
       continue;
     }
     if (fence !== 0 || source[index] !== "<" || source[index - 1] === "\\") continue;
-    const tail = source.slice(index + 1).toLowerCase();
+    const tail = source.slice(index + 1, index + 16).toLowerCase();
     if (names.some((name) => name.startsWith(tail) || (tail.startsWith(name) && /^(?:\s|>|\/|$)/u.test(tail.slice(name.length))))) {
       return source.slice(0, index);
     }

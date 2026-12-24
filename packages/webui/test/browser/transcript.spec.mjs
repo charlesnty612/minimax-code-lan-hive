@@ -1146,10 +1146,23 @@ test("ordered streamed thinking and quick asset reply stay soft across completio
   await thinking.locator('[data-webui-thinking]').click();
   await thinking.locator('[data-webui-thinking]').click();
   await expect(thinking.locator('[data-webui-markdown-stream="new"]')).toHaveCount(0);
-  await page.evaluate(() => window.__fadeEmit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }, { id: "reply", type: "text", content: "完成" }] }));
-  await expect(body).toContainText("完成");
+  await page.evaluate(async () => {
+    window.__fadeEmit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }, { id: "reply", type: "text", content: "完成" }] });
+    await new Promise((resolve, reject) => {
+      const started = performance.now();
+      const capture = () => {
+        const span = document.querySelector('[data-webui-assistant-body="synthetic-fade"] [data-webui-message-kind="assistant"] [data-webui-markdown-stream="new"]');
+        const animation = span?.getAnimations()[0];
+        if (animation) { animation.pause(); animation.currentTime = 50; return resolve(); }
+        if (performance.now() - started > 1000) return reject(new Error("answer reveal did not start"));
+        requestAnimationFrame(capture);
+      };
+      requestAnimationFrame(capture);
+    });
+  });
   const answer = body.locator('[data-webui-message-kind="assistant"]').last();
   const early = await answer.screenshot({ animations: "allow" });
+  await page.evaluate(() => document.querySelector('[data-webui-assistant-body="synthetic-fade"] [data-webui-message-kind="assistant"] [data-webui-markdown-stream="new"]')?.getAnimations()[0]?.play());
   await page.waitForTimeout(240);
   const settled = await answer.screenshot({ animations: "allow" });
   await test.info().attach("answer-early.png", { body: early, contentType: "image/png" });
