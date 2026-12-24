@@ -841,7 +841,12 @@ function WebuiProjectListView({
         ...(context.onToggleProjectPin
           ? { onToggleProjectPin: context.onToggleProjectPin }
           : {}),
-        ...(hasWorkspace && context.onArchiveProject
+        // Archiving conversations is safe for the default bucket too: its
+        // chats are ordinary recoverable sessions, and the menu already
+        // allows the default group to open. Rename and section moves still
+        // need a real project identity; removal needs a recoverable hide
+        // contract that the host does not expose yet.
+        ...(context.onArchiveProject
           ? { onArchiveProject: context.onArchiveProject }
           : {}),
         ...(hasWorkspace && sectionIdForProject(project)
