@@ -5,20 +5,21 @@
 // the reply-stream, markdown and turn-stream modules. Deleting the files is not
 // enough on its own: a later change could import a retired path again or
 // reintroduce one of its unique exports in parallel with the new contract. This
-// check closes both doors and reads only git-tracked files, so ignored build
+// check closes both doors and reads tracked files plus non-ignored untracked
+// files, so a new file is guarded before its first commit while ignored build
 // output (dist-webui, dist-webui-npm) can never satisfy or fail it.
 //
 // Two layers, matching the design's §9.3:
 //   1. Path guard (primary): every retired path is gone from the tree, and no
-//      tracked TS/TSX/MJS file under packages/webui/src, packages/webui/test or
+//      scanned TS/TSX/MJS file under packages/webui/src, packages/webui/test or
 //      scripts imports, re-exports or dynamically imports a retired path.
-//   2. Symbol guard (auxiliary): no tracked text file contains one of the
+//   2. Symbol guard (auxiliary): no scanned text file contains one of the
 //      retired unique export names. Generic names (MessageItem,
 //      SessionTranscript, AssistantBody, TranscriptPrimitives, ActivityIndicator)
 //      are deliberately excluded; the path guard already covers their files.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -68,7 +69,7 @@ const RETIRED_PATHS = [
   `${CLIENT_ROOT}/features/turn/contracts/stream-loop.ts`,
 ];
 
-/** Roots whose tracked scripts are checked for retired import specifiers. */
+/** Roots whose workspace scripts are checked for retired import specifiers. */
 const IMPORT_SCAN_ROOTS = ["packages/webui/src/", "packages/webui/test/", "scripts/"];
 const IMPORT_SCAN_EXTENSIONS = /\.(?:ts|tsx|mts|cts|mjs|js|cjs)$/u;
 
@@ -117,23 +118,41 @@ const RETIRED_SYMBOLS = [
 
 /**
  * Frozen data fixtures or docs that may quote a retired symbol. None are
- * needed today: the whole tracked tree is already clean. The guard script
+ * needed today: the whole scanned tree is already clean. The guard script
  * itself lists the names as string literals, so it is the one excluded file.
  */
 const SYMBOL_ALLOWLIST = new Set(["scripts/check-webui-retired.mjs"]);
 
 const failures = [];
 
-function gitTrackedFiles() {
-  const output = execFileSync("git", ["ls-files", "-z"], {
+function gitList(args) {
+  const output = execFileSync("git", args, {
     cwd: repoRoot,
     maxBuffer: 64 * 1024 * 1024,
   });
-  return output
-    .toString("utf8")
-    .split("\0")
-    .filter(Boolean)
-    .filter((file) => existsSync(path.join(repoRoot, file)));
+  return output.toString("utf8").split("\0").filter(Boolean);
+}
+
+// Tracked files plus non-ignored untracked files. git's --exclude-standard
+// keeps ignored build output out, and node_modules is dropped defensively so a
+// linked dependency tree is never read.
+function workspaceFiles() {
+  const files = new Set([
+    ...gitList(["ls-files", "-z"]),
+    ...gitList(["ls-files", "--others", "--exclude-standard", "-z"]),
+  ]);
+  return [...files]
+    .filter((file) => !file.split("/").includes("node_modules"))
+    .filter((file) => {
+      const absolute = path.join(repoRoot, file);
+      if (!existsSync(absolute)) return false;
+      try {
+        return statSync(absolute).isFile();
+      } catch {
+        return false;
+      }
+    })
+    .sort();
 }
 
 function stripExtension(file) {
@@ -175,11 +194,11 @@ for (const retired of RETIRED_PATHS) {
   }
 }
 
-const tracked = gitTrackedFiles();
+const scanned = workspaceFiles();
 
 // 2. Path guard: no import/re-export/dynamic import resolves to a retired path.
 let importScanCount = 0;
-for (const file of tracked) {
+for (const file of scanned) {
   if (!IMPORT_SCAN_EXTENSIONS.test(file)) continue;
   if (!IMPORT_SCAN_ROOTS.some((root) => file.startsWith(root))) continue;
   if (PATH_ALLOWLIST.has(file)) continue;
@@ -199,10 +218,10 @@ for (const file of tracked) {
   }
 }
 
-// 3. Symbol guard: no tracked text file mentions a retired unique export.
+// 3. Symbol guard: no scanned text file mentions a retired unique export.
 const symbolPattern = new RegExp(`\\b(?:${RETIRED_SYMBOLS.join("|")})\\b`, "gu");
 let symbolScanCount = 0;
-for (const file of tracked) {
+for (const file of scanned) {
   if (SYMBOL_ALLOWLIST.has(file)) continue;
   const buffer = readFileSync(path.join(repoRoot, file));
   // Skip binary files (images, archives, minified blobs) by NUL byte.
@@ -225,5 +244,5 @@ if (failures.length) {
 }
 
 console.log(
-  `webui-retired: ${RETIRED_PATHS.length} retired paths absent; import scan of ${importScanCount} tracked script files clean; symbol scan of ${symbolScanCount} tracked text files clean (${RETIRED_SYMBOLS.length} symbols, 0 hits)`,
+  `webui-retired: ${RETIRED_PATHS.length} retired paths absent; import scan of ${importScanCount} workspace script files clean; symbol scan of ${symbolScanCount} workspace text files clean (${RETIRED_SYMBOLS.length} symbols, 0 hits)`,
 );

@@ -290,7 +290,7 @@ export const WEBUI_REVIEW_DIFF_BATCH_SIZE = 5;
 // page's own machine, so the two readers share one module rather than one of them
 // keeping a private copy of the failure copy and the mutation decisions.
 //
-// The bodies are verbatim from `DiffCard.tsx`; the move changed the export site
+// The bodies are verbatim from `DiffCard.public.tsx`; the move changed the export site
 // and nothing else.
 // ---------------------------------------------------------------------------
 

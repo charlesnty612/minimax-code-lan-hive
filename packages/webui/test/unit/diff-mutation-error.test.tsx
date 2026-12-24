@@ -18,7 +18,7 @@ import type { WebuiTurnDiffView } from "../../src/shared/contracts/session.js";
  * `renderToStaticMarkup` does not run effects and cannot fire a click, so
  * every assertion here is deliberately aimed at a pure function or at a
  * state object the component accepts through `initialState`. The event path
- * itself (`mutate` in DiffCard.tsx) is therefore not covered by this file —
+ * itself (`mutate` in DiffCard.public.tsx) is therefore not covered by this file —
  * it is covered indirectly, because the whole decision of what a transport
  * result means is delegated to `resolveWebuiDiffMutation` and the rendering
  * of a failure is delegated to `reduceWebuiDiffState` + the JSX below. If

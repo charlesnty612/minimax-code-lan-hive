@@ -5395,6 +5395,7 @@
     "packages/webui/docs/verification/evidence/plugin-detail-reference-shape.json",
     "packages/webui/docs/verification/evidence/plugin-detail-vs-reference.md",
     "packages/webui/docs/verification/gates.md",
+    "packages/webui/docs/verification/reply-stream-real-service-checks.md",
     "packages/webui/package.json",
     "packages/webui/scripts/host-event-catalogue.mjs",
     "packages/webui/src/client/application/create-application.ts",

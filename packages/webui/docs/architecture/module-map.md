@@ -29,8 +29,8 @@ business populates every role — a business with no screen has no `ui/`, and em
 not created. `ls packages/webui/src/client/features` is the list.
 
 The current businesses are `account`, `browser`, `channel`, `composer`, `design`, `goal`, `interactions`,
-`miniapp`, `models`, `plugins`, `remote`, `remote-control`, `review`, `scheduling`, `sessions`, `settings`,
-`shell`, `ssh`, `terminal`, `transcript`, `turn` and `workspace`. What a business is — and what it is not —
+`markdown`, `miniapp`, `models`, `plugins`, `remote`, `remote-control`, `reply-stream`, `review`,
+`scheduling`, `sessions`, `settings`, `shell`, `ssh`, `terminal`, `transcript`, `turn` and `workspace`. What a business is — and what it is not —
 is in `../client/ownership.md`.
 
 `remote` is the 远程 page and its two tabs.

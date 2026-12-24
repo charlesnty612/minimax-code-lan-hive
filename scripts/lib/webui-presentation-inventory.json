@@ -327,7 +327,6 @@
     "features/ssh/ui/ssh-project-form.tsx": "b59f1441d12996fe",
     "features/ssh/ui/ssh-terminal-view.tsx": "4c0a7e868fbb2385",
     "features/transcript/ui/DiffCard.public.tsx": "c709d0876003513b",
-    "features/transcript/ui/DiffCard.tsx": "c709d0876003513b",
     "features/transcript/ui/MessageActions.public.tsx": "1ba0f1ea77f9c3f2",
     "features/transcript/ui/MessageActions.tsx": "1ba0f1ea77f9c3f2",
     "features/transcript/ui/MessageAttachments.public.tsx": "e06226b8d10d3d3e",

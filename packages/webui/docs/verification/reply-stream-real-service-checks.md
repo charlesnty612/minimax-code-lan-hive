@@ -1,0 +1,102 @@
+# Reply-stream real-service checks
+
+Status: **prepared, not executed** by the S4/S5 reply-stream commits. Those commits changed the
+renderer, its tests and the gates, but did not rebuild `dist-webui`, restart the running service or
+run the browser suite. Every check below needs a rebuilt client served by a running service (or a
+fresh browser-suite run against the rebuilt bundle).
+
+## Preconditions
+
+- Build the client and server bundles from the current branch (`pnpm build:webui`). A service still
+  serving an older `dist-webui` bundle cannot exercise the rebuilt renderer.
+- Restart the service and open a session with a live model turn in a Chromium build whose
+  `PerformanceObserver` supports `longtask` (and `long-animation-frame` where available).
+- Keep machine, browser version, viewport and any CPU throttling identical between compared runs.
+  Evidence from a different condition is not comparable.
+- The browser specs use the deterministic in-page transport; measure the real service separately
+  when the claim is about the served application.
+
+## Render latency and script budgets
+
+Primary latency runs from the start of one commit (rAF callback, or the same-task idle commit) until
+new text is written to the DOM and that paint completes. Frame arrival to commit start is the
+separate secondary metric, queued waiting rather than render work.
+
+| Check | Pass criterion | How to observe |
+| --- | --- | --- |
+| Commit-to-DOM-and-paint latency (primary) | p95 ≤ 16.7 ms | Performance marks/trace around commit and paint during a streamed reply |
+| Frame arrival → commit start (secondary) | p95 ≤ 16.7 ms, at most one refresh cycle | Arrival timestamp of queued frames compared with commit start |
+| Per-frame script time | p95 ≤ 4 ms; long replies and replies with code blocks ≤ 8 ms | Scripting/commit marks per frame in a Performance profile |
+| Long tasks while streaming | 0 long tasks > 50 ms across the whole reply | `PerformanceObserver({ type: "longtask" })` |
+| 50-frame burst in one task | The burst coalesces into one commit; no character is lost; overflow is finalized without waiting for structure or highlighting; no long task > 50 ms | Synthetic burst harness/fake-clock unit tests plus a browser run |
+| Active-block-only rendering | Per-frame renders touch only the active answer block; shell, other turn rows, settled blocks and process summary do not re-render on answer append | React Profiler (test-injected) or render-commit marks |
+| Slice carry-over | Markdown parse, highlighting and settlement stop at the frame budget and resume next frame without lifting character latency or breaking the frozen-prefix rule | Marks and the slicing unit tests; the degradation ladder in the architecture decision applies in order when a budget is missed |
+
+If a budget is missed, apply the degradation ladder rather than raising the target: plain-text
+finalization for the frame with structural/highlight upgrade later; whole-block plain text for a
+block past the window; skip reveal under a 50-frame burst; slice highlighting; finalize on
+reduced-motion, interrupt or completion; leave collapsed content unmounted.
+
+## Reveal animation rhythm
+
+Live answer runs render as `<span data-webui-reply-run="true" data-webui-reveal="0|1|2|3">` and are
+styled in `client/styles/markdown.css` by `webui-markdown-reveal-fade` over
+`var(--webui-motion-duration-surface)` (180 ms). Whole inserted blocks use
+`.webui-markdown-block-enter` with the same keyframe.
+
+- At most 4 disclosure runs per commit across all streaming text blocks; each run holds ≤24 code
+  points; delays are 0/10/20/30 ms; duration is 180 ms; only `opacity` animates (no translate or
+  scale).
+- Code points past the fourth run in one commit merge into a settled run at opacity 1 with no
+  animation attributes.
+- Code-fence text animates by run, but fence lines and the line-number gutter do not; a highlighting
+  upgrade after a line completes neither resets opacity nor replays earlier runs.
+- Math, Mermaid, diffs and tool cards fade in once as a whole block rather than per character; media
+  load completion adds no fade; tool state changes (`running` → `completed`) do not flash.
+- A finished run clears its reveal mark on the block through `animationend`; re-render, layout
+  change, completion and retry do not replay it. History and already-settled content carry no
+  reveal attributes or animation.
+- Under `prefers-reduced-motion: reduce`, both reveal and block-enter rules resolve to
+  `animation: none`; interrupted and completed turns finalize immediately; collapsed
+  thinking/tool details mount on first expansion without animation.
+
+## Visual baselines
+
+`test/browser/visual-baselines.spec.mjs` compares `#webui-root` against the committed
+`transcript-and-composer-{linux,darwin,win32}.png`. With no approved visual change, all three must
+report no diff. If an intentional visual change is approved, regenerate all three platform images
+together and review them as one change; updating only one platform is not accepted. The suite uses
+the font files committed under `test/browser/fonts/`, so the comparison does not depend on installed
+system fonts.
+
+## Regression checks alongside the measurements
+
+- **retry / edit / rewind:** `MessageActions` stays usable only while the turn is not live; retry
+  resends, edit truncates and opens the rewind preview, and the preview overlay remains registered.
+- **selection and copy:** selection spans reveal spans, inline content, process and answer; copy
+  yields the complete text with no zero-width or split characters, and one-click copy matches the
+  old behaviour.
+- **scroll:** streaming follows the bottom; a user scroll up is not pulled back; recovery restores
+  following; `TurnNavigator` jump highlight remains and jumping does not replay reveal.
+- **interrupt / reconnect / complete:** interrupt finalizes with no animation; resume never
+  duplicates the prefix; completion causes no DOM rebuild flash or animation replay.
+- **collapsed content:** thinking and tool details stay unmounted while collapsed; first expansion
+  mounts without a streaming animation.
+
+## Browser suites to run
+
+After the rebuild, run the browser suite and record its output; at minimum:
+
+- `packages/webui/test/browser/streaming-performance.spec.mjs` — its current assertions report
+  frame gaps and frame CPU, so pair that summary with the explicit latency and script measurements
+  above instead of treating either alone as the whole budget.
+- `packages/webui/test/browser/transcript.spec.mjs` — rendering, mermaid, media, streaming
+  attributes and reduced-motion scenarios.
+- `packages/webui/test/browser/visual-baselines.spec.mjs` — three-platform screenshots.
+- `packages/webui/test/browser/transcript-scroll.spec.mjs`,
+  `transcript-file-media.spec.mjs` and `turn-lifecycle.spec.mjs` — scroll, file-media and
+  turn-lifecycle regressions.
+
+Record for each run: branch commit, browser version, viewport, CPU throttling setting, the metric
+summary or screenshot diff, and whether the transport was the deterministic fixture or the real
+service.

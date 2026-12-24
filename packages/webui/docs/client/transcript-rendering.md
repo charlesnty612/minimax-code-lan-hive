@@ -83,8 +83,8 @@ Pinned by `test/unit/markdown-codeblock-c2-line-numbers.test.tsx`.
 - A bare `` `file.ts` `` with no line number is still a valid reference.
 - A string that merely contains a colon is not turned into a reference.
 
-The parser is `parseWebuiMessageFileReference`; the anchors are produced by `fileReferenceAnchor` in
-the same module. Pinned by `test/unit/transcript-file-anchor-anchors.test.tsx`,
+The parser is `parseMarkdownFileReference` in `features/markdown/contracts/file-reference.ts`; the
+anchors are produced by `fileReferenceAnchor` in `features/markdown/ui/MarkdownInlineView.tsx`. Pinned by `test/unit/transcript-file-anchor-anchors.test.tsx`,
 `test/unit/markdown-autolink-double-anchor.test.tsx`.
 
 ## Math

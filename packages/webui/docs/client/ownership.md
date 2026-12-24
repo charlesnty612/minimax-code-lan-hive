@@ -265,7 +265,7 @@ React session readers subscribe to immutable session/slice selections. Unrelated
 or selection changes do not notify a stream-only reader. The transcript projection merges content,
 groups it and returns final render views; components do not reconstruct assistant groups or schedule
 settlement reads. Unchanged message/group views retain object identity, allowing constant-time
-identity checks at `MessageItem` instead of recursive comparisons of reply bodies.
+identity checks at `ReplyTurnRow` instead of recursive comparisons of reply bodies.
 
 The 2026-10-16 comparison in
 [`../adr/observation-architecture.md`](../adr/observation-architecture.md) rejected a

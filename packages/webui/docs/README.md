@@ -65,6 +65,7 @@ facets as directed there. The repository glossary is `CONTEXT.md` at the reposit
 | --- | --- | --- |
 | [`verification/gates.md`](verification/gates.md) | The gates, what each proves, the evidence levels, and the comparison methods | You are about to claim work is verified |
 | [`verification/browser-suite.md`](verification/browser-suite.md) | The built-client browser suite: fixture, determinism, server behaviour | You are changing or debugging `test/browser/` |
+| [`verification/reply-stream-real-service-checks.md`](verification/reply-stream-real-service-checks.md) | The checks that need a rebuilt client on a running service: render latency budgets, streaming long tasks, burst coalescing, reveal rhythm and visual baselines | You are about to run or report reply-stream performance and visual verification |
 | [`known-gaps.md`](known-gaps.md) | Capabilities the WebUI does not have, verified against the tree | Something looks missing and you want to know whether it is known |
 | [`browser-use/`](browser-use/) | The Browser Use validation evidence: the capability matrix, the bridge protocol, the extension admission rules, the pairing credentials, the target identity, the runtime authorization trace, the Browser Core layer, and the review record | You are changing a browser contract, or you want to know what was measured and what is still open |
 | [`open-questions.md`](open-questions.md) | Decisions deliberately left to the operator | You are about to pick a behaviour nobody has picked |
