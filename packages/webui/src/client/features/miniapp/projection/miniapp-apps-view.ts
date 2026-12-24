@@ -106,3 +106,29 @@ export function webuiMiniAppCoverTone(pluginId: string): number {
 export function webuiMiniAppStackDepth(offset: number): number {
   return Math.min(Math.abs(offset), WEBUI_MINIAPP_STACK_RADIUS + 1);
 }
+
+/**
+ * A safe, actionable message for a failed inspiration request.
+ *
+ * The wire refusal carries a stable code and a technical English message; the
+ * refusal itself is not something a person can act on, so the page never shows
+ * it verbatim.
+ */
+export function webuiMiniAppIdeasErrorText(failure: unknown): string {
+  const code =
+    failure !== null &&
+    typeof failure === "object" &&
+    typeof (failure as { readonly code?: unknown }).code === "string"
+      ? (failure as { readonly code: string }).code
+      : undefined;
+  switch (code) {
+    case "capability_unavailable":
+      return "当前运行时未提供灵感生成能力。";
+    case "unavailable":
+      return "当前无法生成灵感，请确认已登录后重试。";
+    case "busy":
+      return "正在生成建议，请稍后再试。";
+    default:
+      return "暂时无法生成建议，请检查模型连接后重试。";
+  }
+}

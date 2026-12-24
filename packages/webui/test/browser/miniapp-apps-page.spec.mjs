@@ -301,6 +301,61 @@ test("the grid composer creates an app, suggests ideas and maintains creation re
   await expect(page.getByTestId("miniapp-launchpad-publish")).toBeVisible();
 });
 
+test("the grid composer explains failed or empty inspiration and retries after a failure", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+    window.__WEBUI_FIXTURE_SETUP__.push(() => {
+      window.__fixture.setResponse("listMiniApps", { miniApps: [] });
+      window.__fixture.setResponse("listMiniAppLaunchpad", { creations: [] });
+      window.__fixture.refuseOperation(
+        "suggestMiniAppCreationIdeas",
+        "failed",
+        "Mini App Launchpad refused: failed",
+      );
+    });
+  });
+  await openAppsPage(page);
+  const suggest = page.getByTestId("miniapp-launchpad-suggest-ideas");
+  await suggest.click();
+
+  // The technical refusal is not shown; the person gets an actionable message
+  // and the same control stays available for a retry.
+  const refused = page.getByTestId("miniapp-launchpad-error");
+  await expect(refused).toContainText("暂时无法生成建议，请检查模型连接后重试。");
+  await expect(refused).not.toContainText("Mini App Launchpad refused: failed");
+  await expect(refused).toHaveAttribute("data-webui-toast-tone", "error");
+  await expect(page.getByTestId("miniapp-launchpad-ideas")).toHaveCount(0);
+  await expect(suggest).toBeEnabled();
+
+  // Retrying after the failure succeeds.
+  await page.evaluate(() => {
+    window.__fixture.allowOperation("suggestMiniAppCreationIdeas");
+    window.__fixture.setResponse("suggestMiniAppCreationIdeas", {
+      ideas: [
+        {
+          title: "周报整理",
+          subtitle: "从会议记录生成周报",
+          requirements: "把会议记录整理成周报",
+          sourceSessionId: "A",
+          sourceTitle: "Synthetic session A",
+        },
+      ],
+    });
+  });
+  await suggest.click();
+  await expect(page.getByTestId("miniapp-launchpad-ideas")).toContainText("周报整理");
+
+  // With no qualifying recent conversation the page says so instead of doing nothing.
+  await page.evaluate(() =>
+    window.__fixture.setResponse("suggestMiniAppCreationIdeas", { ideas: [] }),
+  );
+  await suggest.click();
+  await expect(page.getByTestId("miniapp-launchpad-ideas")).toHaveCount(0);
+  await expect(page.getByTestId("miniapp-launchpad-ideas-empty")).toContainText(
+    "近期对话里还没有可生成的新灵感，先聊几句再试。",
+  );
+});
+
 test("app actions open, stop, update, enable, disable and uninstall with other-client protection", async ({ page }) => {
   page.on("dialog", (dialog) => void dialog.accept());
   await configureFixture(page, () => {

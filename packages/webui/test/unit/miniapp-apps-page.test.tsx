@@ -9,6 +9,7 @@ import {
   webuiMiniAppCreationStatusLabel,
   webuiMiniAppCreationTime,
   webuiMiniAppFilterRows,
+  webuiMiniAppIdeasErrorText,
   webuiMiniAppStackOffset,
 } from "../../src/client/features/miniapp/projection/miniapp-apps-view.js";
 import { createWebuiMiniAppWorkflows } from "../../src/client/features/miniapp/application/miniapp-workflows.js";
@@ -76,6 +77,26 @@ describe("the unified apps page projections", () => {
     expect(webuiMiniAppFilterRows(rows, "alpha").map((item) => item.pluginId)).toEqual(["alpha.app"]);
     expect(webuiMiniAppFilterRows(rows, "剪辑").map((item) => item.pluginId)).toEqual(["beta.app"]);
     expect(webuiMiniAppFilterRows(rows, "  ")).toHaveLength(2);
+  });
+
+  it("turns idea refusals into safe, actionable messages", () => {
+    expect(
+      webuiMiniAppIdeasErrorText(
+        Object.assign(new Error("Mini App Launchpad refused: failed"), { code: "failed" }),
+      ),
+    ).toBe("暂时无法生成建议，请检查模型连接后重试。");
+    expect(webuiMiniAppIdeasErrorText({ code: "unavailable" })).toBe(
+      "当前无法生成灵感，请确认已登录后重试。",
+    );
+    expect(webuiMiniAppIdeasErrorText({ code: "busy" })).toBe(
+      "正在生成建议，请稍后再试。",
+    );
+    expect(webuiMiniAppIdeasErrorText({ code: "capability_unavailable" })).toBe(
+      "当前运行时未提供灵感生成能力。",
+    );
+    expect(webuiMiniAppIdeasErrorText(new Error("Mini App Launchpad refused: failed"))).toBe(
+      "暂时无法生成建议，请检查模型连接后重试。",
+    );
   });
 
   it("names every creation status and derives a stable cover tone", () => {
