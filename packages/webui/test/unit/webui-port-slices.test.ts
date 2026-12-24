@@ -40,7 +40,7 @@ const EXPECTED: Record<
     "getSidebarState", "pinSidebarItem", "updateSidebarSection",
     "createSidebarSection", "deleteSidebarSection", "moveSidebarItem",
     "setSidebarBlockOrder", "setSidebarSessionOrder", "setSidebarPinnedOrder",
-    "renameProject",
+    "renameProject", "archiveProjectSessions", "manageHiddenProjects",
   ],
   transcript: [
     "loadMessages", "getSessionDiff", "getTurnDiff", "revertTurnDiff",
