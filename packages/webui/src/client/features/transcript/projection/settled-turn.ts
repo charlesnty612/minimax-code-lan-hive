@@ -3,7 +3,59 @@
 import { projectMessageParts } from "./message-parts.js";
 import type { WebuiStreamMessage } from "../../turn/contracts/stream-state.js";
 import type { WebuiClientMessage } from "../contracts/message-view.js";
+import { normalizeWebuiClientMessage } from "../contracts/message-stream.js";
 import { toolCallStatus } from "./tool-projection.js";
+
+const TOOL_CALL_KEY_ALIASES: Readonly<Record<string, string>> = {
+  name: "toolName",
+  tool_name: "toolName",
+  toolName: "toolName",
+  tool_call_id: "toolCallId",
+  toolCallId: "toolCallId",
+  id: "toolCallId",
+  tool_call_status: "status",
+  toolCallStatus: "status",
+  status: "status",
+  tool_call_args: "toolCallArgs",
+  toolCallArgs: "toolCallArgs",
+  tool_call_args_json: "toolCallArgs",
+  toolCallArgsJson: "toolCallArgs",
+  input: "toolCallArgs",
+  args: "toolCallArgs",
+  tool_call_result_data: "toolCallResultData",
+  toolCallResultData: "toolCallResultData",
+  result: "toolCallResultData",
+  output: "toolCallResultData",
+  parent_tool_call_id: "parentToolCallId",
+  parentToolCallId: "parentToolCallId",
+  plugin_provenances: "pluginProvenances",
+  pluginProvenances: "pluginProvenances",
+  tool_call_duration_ms: "toolCallDurationMs",
+  toolCallDurationMs: "toolCallDurationMs",
+};
+
+const PLUGIN_PROVENANCE_KEY_ALIASES: Readonly<Record<string, string>> = {
+  plugin_name: "pluginName",
+  pluginName: "pluginName",
+  plugin_version: "pluginVersion",
+  pluginVersion: "pluginVersion",
+  capability_type: "capabilityType",
+  capabilityType: "capabilityType",
+  capability_name: "capabilityName",
+  capabilityName: "capabilityName",
+  icon_url: "iconUrl",
+  iconUrl: "iconUrl",
+  dark_icon_url: "darkIconUrl",
+  darkIconUrl: "darkIconUrl",
+};
+
+/** Wire-only execution telemetry: it is not durable message content. */
+const NON_DURABLE_TOOL_CALL_KEYS = new Set([
+  "tool_call_duration_ms",
+  "toolCallDurationMs",
+  "tool_call_args_delta",
+  "toolCallArgsDelta",
+]);
 
 function containsObservedValue(expected: unknown, actual: unknown): boolean {
   if (Object.is(expected, actual)) return true;
@@ -15,14 +67,45 @@ function containsObservedValue(expected: unknown, actual: unknown): boolean {
   return false;
 }
 
+function canonicalPluginProvenances(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return item;
+    const canonical: Record<string, unknown> = {};
+    for (const [key, field] of Object.entries(item as Record<string, unknown>)) {
+      if (field === undefined) continue;
+      const name = PLUGIN_PROVENANCE_KEY_ALIASES[key] ?? key;
+      if (!(name in canonical)) canonical[name] = field;
+    }
+    return canonical;
+  });
+}
+
+function canonicalToolCall(tool: Record<string, unknown>): Record<string, unknown> {
+  const canonical: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(tool)) {
+    if (value === undefined || NON_DURABLE_TOOL_CALL_KEYS.has(key)) continue;
+    const name = TOOL_CALL_KEY_ALIASES[key] ?? key;
+    if (name === "status") continue;
+    if (!(name in canonical)) canonical[name] = value;
+  }
+  if (canonical.pluginProvenances !== undefined) {
+    canonical.pluginProvenances = canonicalPluginProvenances(canonical.pluginProvenances);
+  }
+  return canonical;
+}
+
 function containsObservedTool(expected: Record<string, unknown>, actual: Record<string, unknown>): boolean {
   const before = toolCallStatus(expected);
   const after = toolCallStatus(actual);
   const statusCovered = before === "unknown" || before === after ||
     (before === "pending" && after !== "unknown") ||
     (before === "running" && (after === "completed" || after === "error" || after === "cancelled"));
-  return statusCovered && Object.entries(expected).every(([key, value]) =>
-    key === "status" || key === "tool_call_status" || key === "toolCallStatus" || value === undefined || containsObservedValue(value, actual[key]),
+  if (!statusCovered) return false;
+  const want = canonicalToolCall(expected);
+  const have = canonicalToolCall(actual);
+  return Object.entries(want).every(([key, value]) =>
+    containsObservedValue(value, have[key]),
   );
 }
 /** Compare actual ordered content and asset identities, allowing an appended durable tail. */
@@ -32,7 +115,7 @@ export function isWebuiObservedMessagePersisted(observed: WebuiStreamMessage, du
     msgId: observed.id, msgContent: observed.answer, thinkingContent: observed.thinking,
     toolCalls: observed.toolCalls, parts: observed.parts,
   });
-  const actual = projectMessageParts(durable);
+  const actual = projectMessageParts(normalizeWebuiClientMessage(durable));
   let index = 0;
   return expected.every((part) => {
     for (; index < actual.length; index += 1) {
