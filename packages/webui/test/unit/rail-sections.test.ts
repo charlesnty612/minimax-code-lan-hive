@@ -234,6 +234,45 @@ describe("buildWebuiRailSections", () => {
 });
 
 describe("WebuiProjectList runtime sections", () => {
+  it("shows the rail skeleton only before the first flat page settles", () => {
+    const initial = renderToStaticMarkup(
+      createElement(WebuiProjectList, {
+        page: { sessions: [], hasMore: false },
+        projectRecords: [],
+        loading: true,
+        now: 1_000_000,
+      }),
+    );
+    expect(initial).toContain("webui-project-list-skeleton");
+    expect(initial).toContain("正在加载项目和会话");
+
+    const refreshing = renderToStaticMarkup(
+      createElement(WebuiProjectList, {
+        page: PAGE,
+        projectRecords: [record(WORKSPACE, 1), record(OTHER, 2)],
+        loading: true,
+        catalogLoaded: true,
+        now: 1_000_000,
+        sidebarSections: SECTION_STATE,
+        onToggleSectionCollapsed: () => {},
+      }),
+    );
+    expect(refreshing).not.toContain("webui-project-list-skeleton");
+    expect(refreshing).toContain('data-webui-session-link="s1"');
+    expect(refreshing).toContain('data-webui-rail-section-id="sec_a"');
+
+    const settledEmpty = renderToStaticMarkup(
+      createElement(WebuiProjectList, {
+        page: { sessions: [], hasMore: false },
+        projectRecords: [],
+        loading: true,
+        catalogLoaded: true,
+        now: 1_000_000,
+      }),
+    );
+    expect(settledEmpty).not.toContain("webui-project-list-skeleton");
+  });
+
   it("renders section headers, assigned chats and collapse controls", () => {
     const html = renderToStaticMarkup(
       createElement(WebuiProjectList, {

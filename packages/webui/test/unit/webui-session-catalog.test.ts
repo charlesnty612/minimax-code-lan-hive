@@ -26,6 +26,97 @@ import { selectWebuiSessionAgentName, selectWebuiSessionLookups } from "../../sr
 const purger = () => createWebuiSessionComposerAccess({ purgeSlot: () => undefined });
 
 describe("B21 catalog query ordering", () => {
+  it("keeps an already-settled page rendered while background reads are pending or fail", async () => {
+    const store = createWebuiSessionStore();
+    const first = session({ sessionId: "A", title: "first" });
+    const second = session({ sessionId: "B", title: "second" });
+    let resolveReload!: (page: { sessions: WebuiClientSession[]; hasMore: boolean }) => void;
+    let rejectReload!: (reason: unknown) => void;
+    let read = 0;
+    const workflows = createWebuiSessionWorkflows({
+      store,
+      composer: purger(),
+      port: {
+        loadSessions: () => {
+          read += 1;
+          if (read === 1) return Promise.resolve({ sessions: [first], hasMore: false });
+          if (read === 2) return new Promise((resolve) => { resolveReload = resolve; });
+          return new Promise((_, reject) => { rejectReload = reject; });
+        },
+        loadSessionTree: async () => ({ sessions: [], hasMore: false }),
+      } as unknown as Parameters<typeof createWebuiSessionWorkflows>[0]["port"],
+    });
+    expect(store.getSnapshot().catalog.flat.loaded).toBe(false);
+    await workflows.loadFlat();
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: ["A"], loading: false, loaded: true,
+    });
+
+    const reload = workflows.loadFlat();
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: ["A"], loading: true, loaded: true,
+    });
+    resolveReload({ sessions: [second], hasMore: false });
+    await reload;
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: ["B"], loading: false, loaded: true,
+    });
+
+    const failed = workflows.refresh();
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: ["B"], loading: true, loaded: true,
+    });
+    rejectReload(new Error("refresh failed"));
+    await expect(failed).rejects.toThrow("refresh failed");
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: ["B"], loading: false, loaded: true, error: "refresh failed",
+    });
+    workflows.dispose();
+  });
+
+  it("treats a settled empty page as loaded and keeps the newest background answer", async () => {
+    const store = createWebuiSessionStore();
+    const first = pendingPage();
+    const older = pendingPage();
+    const newer = pendingPage();
+    let reads = 0;
+    const workflows = createWebuiSessionWorkflows({
+      store,
+      composer: purger(),
+      port: {
+        loadSessions: () => {
+          reads += 1;
+          return reads === 1 ? first.promise
+            : reads === 2 ? older.promise
+            : newer.promise;
+        },
+      } as unknown as Parameters<typeof createWebuiSessionWorkflows>[0]["port"],
+    });
+    const initial = workflows.loadFlat();
+    first.resolve({ sessions: [], hasMore: false });
+    await initial;
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: [], loading: false, loaded: true,
+    });
+
+    const stale = workflows.loadFlat();
+    const current = workflows.loadFlat();
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: [], loading: true, loaded: true,
+    });
+    older.resolve({ sessions: [session({ sessionId: "stale" })], hasMore: false });
+    await stale;
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: [], loading: true, loaded: true,
+    });
+    newer.resolve({ sessions: [session({ sessionId: "current" })], hasMore: false });
+    await current;
+    expect(store.getSnapshot().catalog.flat).toMatchObject({
+      ids: ["current"], loading: false, loaded: true,
+    });
+    workflows.dispose();
+  });
+
   it("coalesces created facts and does not restart dirty initial reads after disposal", async () => {
     const store = createWebuiSessionStore();
     const pending = pendingPage(); let calls = 0;

@@ -31,6 +31,14 @@ export interface WebuiCatalogFlatQuery {
   readonly hasMore: boolean;
   readonly nextCursor?: string;
   readonly loading: boolean;
+  /**
+   * Whether the flat query has settled with a page at least once. `loading`
+   * also covers background reloads and next-page reads; only the first read
+   * (before any page has arrived) replaces the rendered tree with a skeleton.
+   * A successfully loaded empty page is settled too: an empty list is a
+   * legitimate answer and must not look like a cold load on every refresh.
+   */
+  readonly loaded: boolean;
   readonly error?: string;
 }
 
@@ -52,6 +60,7 @@ export const initialWebuiCatalogFlatQuery: WebuiCatalogFlatQuery = {
   ids: [],
   hasMore: false,
   loading: false,
+  loaded: false,
 };
 
 export const initialWebuiCatalogTreeQuery: WebuiCatalogTreeQuery = {

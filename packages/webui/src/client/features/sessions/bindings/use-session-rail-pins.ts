@@ -18,7 +18,7 @@
 // `sidebar_*` tools and the WebUI agree. Browser storage remains the fallback
 // for a host that wires no runtime sidebar state (the legacy overlay keys and
 // their normalization stay in `platform/storage.ts`).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type {
   WebuiProjectRenameRequest,
@@ -187,6 +187,7 @@ export function useSessionRailPins(
     () => storage.readPinnedOrder?.() ?? [],
   );
   const refreshToken = options.refreshToken;
+  const sectionWriteVersions = useRef(new Map<string, number>());
 
   useEffect(() => {
     if (!runtimeEnabled || !runtime?.getSidebarState) return;
@@ -387,18 +388,37 @@ export function useSessionRailPins(
             }
           : current,
       );
+      // The optimistic state is the click itself. Persist in place without
+      // calling `onChanged`: a host that publishes `sidebar.changed` refreshes
+      // in the background (the rail keeps its mounted tree), and a host that
+      // does not publish events still already has the new collapse state.
+      const version = (sectionWriteVersions.current.get(sectionId) ?? 0) + 1;
+      sectionWriteVersions.current.set(sectionId, version);
       void runtime
         .updateSidebarSection({ section: sectionId, collapsed })
         .then(() => {
+          if (sectionWriteVersions.current.get(sectionId) !== version) return;
           if (pinnedOrderFallback) {
             setPinnedOrderFallback(false);
             storage.writePinnedOrderFallback?.(false);
           }
-          options.onChanged?.();
         })
-        .catch(() => undefined);
+        .catch(() => {
+          // Only the newest write owns the optimistic state. A stale failure
+          // must not undo a later click in an expand/collapse burst.
+          if (sectionWriteVersions.current.get(sectionId) !== version) return;
+          setSidebarSections((current) => {
+            if (!current) return current;
+            const currentlyCollapsed = current.collapsed[sectionId] === true;
+            if (currentlyCollapsed !== collapsed) return current;
+            const nextCollapsed = { ...current.collapsed };
+            if (collapsed) delete nextCollapsed[sectionId];
+            else nextCollapsed[sectionId] = true;
+            return { ...current, collapsed: nextCollapsed };
+          });
+        });
     },
-    [runtimeEnabled, runtime?.updateSidebarSection, options.onChanged],
+    [runtimeEnabled, runtime?.updateSidebarSection],
   );
   const reorderPinnedItems = useCallback(
     (items: WebuiRailPinnedOrder) => {

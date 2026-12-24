@@ -64,6 +64,7 @@ export function ProjectList({
   pinnedSessionState,
   pinnedProjects,
   catalogLoading,
+  catalogLoaded,
   pinnedSectionExpanded,
   projectSectionExpanded,
   projectLoading,
@@ -116,6 +117,8 @@ export function ProjectList({
   readonly pinnedSessionState?: Readonly<Record<string, boolean>>;
   readonly pinnedProjects?: Readonly<Record<string, boolean>>;
   readonly catalogLoading: boolean;
+  /** False only before the first flat page settles; background reads keep the tree. */
+  readonly catalogLoaded?: boolean;
   readonly pinnedSectionExpanded: boolean;
   readonly projectSectionExpanded: boolean;
   readonly projectLoading: boolean;
@@ -340,7 +343,7 @@ export function ProjectList({
       : `Unable to load project list: ${projectLoadError}`,
   );
 
-  if (catalogLoading) {
+  if (catalogLoading && !catalogLoaded) {
     return (
       <>
         <FeedbackAnnouncement message="正在加载项目和会话" />

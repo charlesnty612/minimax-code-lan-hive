@@ -489,7 +489,7 @@ function SettingsWorktreePage(): ReactElement {
   if (catalog.flat.error && sessions.length === 0) {
     return <WebuiWorktreePanel workspaces={workspaces} error={catalog.flat.error} />;
   }
-  if (catalog.flat.loading && sessions.length === 0) {
+  if (catalog.flat.loading && !catalog.flat.loaded && sessions.length === 0) {
     return (
       <SettingsPage loading testId="settings-worktree-page" dataAttributes={{ "data-webui-worktree-state": "loading" }} />
     );

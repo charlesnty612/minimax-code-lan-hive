@@ -1554,6 +1554,7 @@ export function WebuiClientFoundationApp(
                 teamModeLabel: props.teamModeLabel, page: railPage, treePage: railTreePage,
                 projectRecords, projectLoadError: projectState.error, query: railSearchQuery,
                 loading, onLoadMore: loadMore, selectedSessionId, activity: sessionActivity,
+                catalogLoaded: catalog.flat.loaded,
                 now: activityNow, onCreateTaskInProject: createTaskInProject,
                 error: pageError, pinnedSessions, pinnedProjects, projectNames,
                 pinnedAgents,
