@@ -193,6 +193,12 @@ describe("the rail menu is declared once", () => {
       expect.arrayContaining(["上移", "下移", "在文件夹中显示"]),
     );
   });
+
+  it("wires project archive for default and workspace project rows", () => {
+    const menu = rail.slice(rail.indexOf("const openProjectMenu"), rail.indexOf("const openAgentMenu"));
+    expect(flat(menu)).toContain("context.onArchiveProject ? { onArchiveProject: context.onArchiveProject }");
+    expect(flat(menu)).not.toContain("hasWorkspace && context.onArchiveProject");
+  });
 });
 
 describe("no second renderer can enumerate independently", () => {
