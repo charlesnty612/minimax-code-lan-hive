@@ -12,38 +12,60 @@
     overflow: clip;
     color: var(--text_default_primary);
     background: var(--bg_default_primary);
+    container-type: inline-size;
+    container-name: webui-design;
   }
   .webui-design-standalone {
     height: 100dvh;
   }
+  .webui-design-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
   .webui-design-toolbar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--spacing_12);
+    gap: var(--spacing_8);
     padding: var(--spacing_8) var(--spacing_12);
     border-bottom: 1px solid var(--border_default);
     background: var(--bg_default_primary);
     z-index: 2;
+    min-width: 0;
   }
-  .webui-design-toolbar-primary,
-  .webui-design-toolbar-secondary,
+  .webui-design-toolbar-primary {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--spacing_8);
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .webui-design-toolbar-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--spacing_8);
+    flex: 0 0 auto;
+  }
   .webui-design-toolbar-group {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--spacing_8);
     min-width: 0;
   }
-  .webui-design-toolbar-secondary {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .webui-design-toolbar-primary {
-    flex-wrap: wrap;
-  }
-  .webui-design-toolbar-group {
-    flex-wrap: wrap;
+  /* A toolbar action keeps its full label width. The toolbar never wraps, so
+   * a shrunk button would overlap its neighbour instead of making room. */
+  .webui-design-toolbar .webui-mavis-button,
+  .webui-design-secondary-bar .webui-mavis-button {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
   .webui-design-brand {
     display: flex;
@@ -57,13 +79,45 @@
     flex: none;
   }
   .webui-design-board-picker {
-    min-width: 80px;
+    display: flex;
+    flex: 1 1 160px;
+    min-width: 0;
     max-width: 240px;
-    flex: 1;
   }
   .webui-design-rename {
+    flex: 1 1 140px;
     width: 220px;
-    max-width: 100%;
+    min-width: 80px;
+    max-width: 240px;
+  }
+  .webui-design-secondary-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--spacing_12);
+    padding: var(--spacing_6) var(--spacing_12);
+    border-bottom: 1px solid var(--border_default);
+    background: var(--bg_default_primary);
+    overflow-x: auto;
+    overflow-y: hidden;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .webui-design-secondary-group {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--spacing_8);
+    flex: 0 0 auto;
+  }
+  .webui-design-secondary-label {
+    flex: 0 0 auto;
+    color: var(--text_default_tertiary);
+    font-size: var(--size_12);
+    line-height: var(--line_height_16);
+  }
+  .webui-design-secondary-meta {
+    gap: var(--spacing_6);
   }
   .webui-design-toolbar-separator {
     height: 16px;
@@ -139,9 +193,81 @@
     white-space: nowrap;
   }
   .webui-design-save-state {
-    color: var(--text_default_tertiary);
-    white-space: nowrap;
+    position: absolute;
+    left: var(--spacing_12);
+    top: var(--spacing_12);
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing_6);
+    min-width: 104px;
+    max-width: min(220px, calc(100% - 24px));
+    height: 28px;
+    padding: 0 var(--spacing_8);
+    border: 1px solid var(--border_default);
+    border-radius: var(--radius_full);
+    background: var(--bg_default_primary);
+    box-shadow: var(--elevation_sm);
+    color: var(--text_default_secondary);
     font-size: var(--size_12);
+    line-height: var(--line_height_16);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    user-select: none;
+  }
+  .webui-design-save-state::before {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius_full);
+    background: var(--text_status_success);
+  }
+  .webui-design-save-state[data-save-state="pending"]::before,
+  .webui-design-save-state[data-save-state="activity"]::before {
+    background: var(--text_status_warning);
+  }
+  .webui-design-save-state[data-save-state="error"]::before {
+    background: var(--text_status_error);
+  }
+  .webui-design-save-state-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Embedded in the workspace panel the page is about half as wide as the
+   * standalone tab. Compact the bar's furniture instead of letting an action
+   * shrink or wrap; the canvas keeps its controls at 700px unchanged. */
+  @container webui-design (max-width: 640px) {
+    .webui-design-toolbar {
+      gap: var(--spacing_4);
+      padding: var(--spacing_6) var(--spacing_8);
+    }
+    .webui-design-toolbar-primary,
+    .webui-design-toolbar-actions {
+      gap: var(--spacing_4);
+    }
+    .webui-design-brand {
+      padding-right: 0;
+    }
+    .webui-design-brand strong {
+      display: none;
+    }
+    .webui-design-toolbar-separator {
+      display: none;
+    }
+    .webui-design-board-picker {
+      max-width: 160px;
+    }
+    .webui-design-rename {
+      width: 140px;
+    }
+    .webui-design-secondary-bar {
+      gap: var(--spacing_8);
+      padding: var(--spacing_6) var(--spacing_8);
+    }
   }
   .webui-design-draft-notice {
     display: flex;

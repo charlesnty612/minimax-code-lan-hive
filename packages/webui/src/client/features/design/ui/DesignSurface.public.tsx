@@ -165,6 +165,7 @@ export function DesignSurface({
     bottom: number;
   }>();
   const [minimap, setMinimap] = useState(false);
+  const [secondaryOpen, setSecondaryOpen] = useState(true);
   const [localError, setLocalError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [menu, setMenu] = useState<{
@@ -1005,6 +1006,19 @@ export function DesignSurface({
         });
     }
   };
+  const saveState = snapshot.error
+    ? { key: "error", label: "操作未完成" }
+    : pendingEditors.size > 0
+      ? { key: "pending", label: "编辑待保存" }
+      : snapshot.activity === "content"
+        ? { key: "activity", label: "保存中…" }
+        : snapshot.activity === "view"
+          ? { key: "activity", label: "保存视图…" }
+          : snapshot.activity === "operation"
+            ? { key: "activity", label: "处理中…" }
+            : document
+              ? { key: "saved", label: "已保存" }
+              : undefined;
   return (
     <WebuiPage
       as="main"
@@ -1058,21 +1072,6 @@ export function DesignSurface({
               />
             </div>
           )}
-          <span className="webui-design-save-state">
-            {snapshot.error
-              ? "操作未完成"
-              : pendingEditors.size > 0
-                ? "编辑待保存"
-                : snapshot.activity === "content"
-                  ? "保存中…"
-                  : snapshot.activity === "view"
-                    ? "保存视图…"
-                    : snapshot.activity === "operation"
-                      ? "处理中…"
-                      : document
-                        ? "已保存"
-                        : ""}
-          </span>
           <WebuiButton
             variant="outline-secondary"
             size="inline-dense"
@@ -1110,130 +1109,18 @@ export function DesignSurface({
             删除
           </WebuiButton>
         </div>
-        <div className="webui-design-toolbar-secondary">
-          <span
-            className="webui-design-build"
-            title={
-              snapshot.versionError ??
-              `WebUI 原生 Design · 协议 ${snapshot.runtimeVersion?.protocolVersion ?? "—"}`
-            }
-          >
-            {snapshot.runtimeVersion
-              ? `v${snapshot.runtimeVersion.version}`
-              : "Native"}
-          </span>
-          <span className="webui-design-zoom">
-            {Math.round(viewport.k * 100)}%
-          </span>
+        <div className="webui-design-toolbar-actions">
           <WebuiButton
             variant="outline-secondary"
             size="inline-dense"
-            title={snapshot.historyResetReason ?? "撤销 (Ctrl+Z)"}
-            disabled={!snapshot.canUndo || snapshot.busy}
-            onClick={() => owner?.undo()}
+            aria-label="工具与视图"
+            aria-expanded={secondaryOpen}
+            aria-controls="webui-design-secondary-bar"
+            onClick={() => setSecondaryOpen((open) => !open)}
           >
-            撤销
+            工具与视图
+            <span aria-hidden="true">{secondaryOpen ? "▾" : "▸"}</span>
           </WebuiButton>
-          <WebuiButton
-            variant="outline-secondary"
-            size="inline-dense"
-            title={
-              snapshot.historyResetReason ?? "重做 (Ctrl+Shift+Z / Ctrl+Y)"
-            }
-            disabled={!snapshot.canRedo || snapshot.busy}
-            onClick={() => owner?.redo()}
-          >
-            重做
-          </WebuiButton>
-          <WebuiButton
-            variant="outline-secondary"
-            size="inline-dense"
-            data-overlay-layer="webui-design-global-panel"
-            aria-expanded={dialog === "capabilities"}
-            onClick={(event) => openPanel("capabilities", event.currentTarget)}
-          >
-            能力清单
-          </WebuiButton>
-          <WebuiButton
-            variant="outline-secondary"
-            size="inline-dense"
-            data-overlay-layer="webui-design-global-panel"
-            aria-expanded={dialog === "tools"}
-            onClick={(event) => openPanel("tools", event.currentTarget)}
-          >
-            工具
-          </WebuiButton>
-          <WebuiButton
-            variant="outline-secondary"
-            size="inline-dense"
-            data-overlay-layer="webui-design-global-panel"
-            aria-expanded={dialog === "library"}
-            onClick={(event) => openPanel("library", event.currentTarget)}
-          >
-            资产库
-          </WebuiButton>
-          <WebuiButton
-            variant="outline-secondary"
-            size="inline-dense"
-            aria-pressed={minimap}
-            onClick={() => setMinimap(!minimap)}
-          >
-            {minimap ? "小地图：开" : "小地图"}
-          </WebuiButton>
-          <WebuiButton
-            variant="outline-secondary"
-            size="inline-dense"
-            onClick={() =>
-              document
-                ? act({
-                    type: "save",
-                    document: {
-                      ...document,
-                      backgroundMode:
-                        document.backgroundMode === "lines" ? "dots" : "lines",
-                    },
-                  }).then(() => undefined)
-                : undefined
-            }
-          >
-            网格：{document?.backgroundMode === "dots" ? "圆点" : "线条"}
-          </WebuiButton>
-          <WebuiButton
-            variant="outline-secondary"
-            size="inline-dense"
-            onClick={appearance.cycle}
-          >
-            主题：
-            {
-              { system: "跟随系统", light: "亮色", dark: "暗色" }[
-                appearance.preference
-              ]
-            }
-          </WebuiButton>
-          <WebuiButton
-            variant="outline-secondary"
-            size="inline-dense"
-            onClick={() => fit()}
-          >
-            重置视图
-          </WebuiButton>
-          {!standalone ? (
-            <WebuiButton
-              variant="outline-secondary"
-              size="inline-dense"
-              aria-label="在新标签页打开 Design"
-              onClick={() => {
-                const url = owner?.standaloneUrl({
-                  sessionId,
-                  documentId: document?.id,
-                });
-                if (url) openDesignTab(url);
-                else setLocalError("当前连接无法打开独立 Design 页面。");
-              }}
-            >
-              独立窗口
-            </WebuiButton>
-          ) : null}
           <WebuiButton
             variant="primary"
             size="inline-dense"
@@ -1257,6 +1144,149 @@ export function DesignSurface({
           </WebuiButton>
         </div>
       </header>
+      {secondaryOpen ? (
+        <div
+          id="webui-design-secondary-bar"
+          className="webui-design-secondary-bar"
+          role="region"
+          aria-label="工具与视图"
+        >
+          <div className="webui-design-secondary-group">
+            <span className="webui-design-secondary-label">编辑</span>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              title={snapshot.historyResetReason ?? "撤销 (Ctrl+Z)"}
+              disabled={!snapshot.canUndo || snapshot.busy}
+              onClick={() => owner?.undo()}
+            >
+              撤销
+            </WebuiButton>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              title={
+                snapshot.historyResetReason ?? "重做 (Ctrl+Shift+Z / Ctrl+Y)"
+              }
+              disabled={!snapshot.canRedo || snapshot.busy}
+              onClick={() => owner?.redo()}
+            >
+              重做
+            </WebuiButton>
+          </div>
+          <div className="webui-design-secondary-group">
+            <span className="webui-design-secondary-label">面板</span>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              data-overlay-layer="webui-design-global-panel"
+              aria-expanded={dialog === "capabilities"}
+              onClick={(event) => openPanel("capabilities", event.currentTarget)}
+            >
+              能力清单
+            </WebuiButton>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              data-overlay-layer="webui-design-global-panel"
+              aria-expanded={dialog === "tools"}
+              onClick={(event) => openPanel("tools", event.currentTarget)}
+            >
+              工具
+            </WebuiButton>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              data-overlay-layer="webui-design-global-panel"
+              aria-expanded={dialog === "library"}
+              onClick={(event) => openPanel("library", event.currentTarget)}
+            >
+              资产库
+            </WebuiButton>
+          </div>
+          <div className="webui-design-secondary-group">
+            <span className="webui-design-secondary-label">视图</span>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              aria-pressed={minimap}
+              onClick={() => setMinimap(!minimap)}
+            >
+              {minimap ? "小地图：开" : "小地图"}
+            </WebuiButton>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              onClick={() =>
+                document
+                  ? act({
+                      type: "save",
+                      document: {
+                        ...document,
+                        backgroundMode:
+                          document.backgroundMode === "lines" ? "dots" : "lines",
+                      },
+                    }).then(() => undefined)
+                  : undefined
+              }
+            >
+              网格：{document?.backgroundMode === "dots" ? "圆点" : "线条"}
+            </WebuiButton>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              onClick={appearance.cycle}
+            >
+              主题：
+              {
+                { system: "跟随系统", light: "亮色", dark: "暗色" }[
+                  appearance.preference
+                ]
+              }
+            </WebuiButton>
+            <WebuiButton
+              variant="outline-secondary"
+              size="inline-dense"
+              onClick={() => fit()}
+            >
+              重置视图
+            </WebuiButton>
+            {!standalone ? (
+              <WebuiButton
+                variant="outline-secondary"
+                size="inline-dense"
+                aria-label="在新标签页打开 Design"
+                onClick={() => {
+                  const url = owner?.standaloneUrl({
+                    sessionId,
+                    documentId: document?.id,
+                  });
+                  if (url) openDesignTab(url);
+                  else setLocalError("当前连接无法打开独立 Design 页面。");
+                }}
+              >
+                独立窗口
+              </WebuiButton>
+            ) : null}
+          </div>
+          <div className="webui-design-secondary-group webui-design-secondary-meta">
+            <span
+              className="webui-design-build"
+              title={
+                snapshot.versionError ??
+                `WebUI 原生 Design · 协议 ${snapshot.runtimeVersion?.protocolVersion ?? "—"}`
+              }
+            >
+              {snapshot.runtimeVersion
+                ? `v${snapshot.runtimeVersion.version}`
+                : "Native"}
+            </span>
+            <span className="webui-design-zoom">
+              {Math.round(viewport.k * 100)}%
+            </span>
+          </div>
+        </div>
+      ) : null}
       {data?.draft ? (
         <FeedbackLiveRegion className="webui-design-draft-notice">
           <span>这张画布有一份未提交的草稿。</span>
@@ -1286,15 +1316,16 @@ export function DesignSurface({
           </WebuiButton>
         </FeedbackLiveRegion>
       ) : null}
-      {snapshot.status === "unavailable" ? (
-        <FeedbackEmpty
-          title="当前运行时未提供 Design"
-          description="请使用支持原生 Design 的 WebUI 服务。"
-        />
-      ) : (
-        <div
-          ref={stage}
-          className="webui-design-viewport"
+      <div className="webui-design-stage">
+        {snapshot.status === "unavailable" ? (
+          <FeedbackEmpty
+            title="当前运行时未提供 Design"
+            description="请使用支持原生 Design 的 WebUI 服务。"
+          />
+        ) : (
+          <div
+            ref={stage}
+            className="webui-design-viewport"
           tabIndex={0}
           aria-label="Design 节点画布"
           data-testid="design-viewport"
@@ -1578,8 +1609,20 @@ export function DesignSurface({
           <FeedbackLiveRegion className="sr-only">
             {snapshot.busy ? "正在保存画布" : document ? "画布已保存" : ""}
           </FeedbackLiveRegion>
-        </div>
-      )}
+          </div>
+        )}
+        {saveState ? (
+          <span
+            className="webui-design-save-state"
+            data-save-state={saveState.key}
+            title={saveState.label}
+          >
+            <span className="webui-design-save-state-label">
+              {saveState.label}
+            </span>
+          </span>
+        ) : null}
+      </div>
       {data ? (
         <DesignDialogs
           viewport={viewport}
