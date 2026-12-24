@@ -841,6 +841,43 @@ test("project actions preserve project identity and allow recovery", async ({ pa
   await expect.poll(() => page.evaluate(() => window.__fixture.requests.find((r) => r.operation === "manageHiddenProjects" && r.body.action === "restore")?.body)).toEqual({ action: "restore", project_id: 42 });
 });
 
+test("hidden project stays hidden after refresh and returns after restore", async ({ page }) => {
+  await configureFixture(page, () => {
+    const project = { projectId: 42, projectKind: "workspace", workspaceDir: "/synthetic/hide-test", displayName: "待恢复项目", pinned: false, hidden: false, orderIndex: 0, recentAtMs: 2, latestActivityAtMs: 2, sessionCount: 0 };
+    const defaultProject = { projectId: 1, projectKind: "default", workspaceDir: null, pinned: false, hidden: false, orderIndex: 1, recentAtMs: 1, latestActivityAtMs: 1, sessionCount: 0 };
+    window.__fixture.setProjects(localStorage.getItem("fixture-hidden-42") ? [defaultProject] : [project, defaultProject]);
+    window.__fixture.setSidebarState({ pins: [], sections: { sections: [], assignments: {}, projectAssignments: {}, collapsed: {}, sessionOrder: {}, pinnedFrom: { sessions: {}, projects: {} }, blockOrder: [], imported: true } });
+    window.__fixture.setResponse("manageHiddenProjects", { projects: [{ project_id: 42, name: "待恢复项目", workspace_dir: "/synthetic/hide-test" }] });
+    window.__fixture.delayNext("manageHiddenProjects", { action: "hide", project_id: 42 });
+  });
+  await openApp(page);
+  const row = page.locator('[data-webui-project-link="/synthetic/hide-test"]');
+  await expect(row).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "移除", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.some((r) => r.operation === "manageHiddenProjects" && r.body.action === "hide" && r.body.project_id === 42))).toBe(true);
+  await page.evaluate(() => {
+    localStorage.setItem("fixture-hidden-42", "1");
+    window.__fixture.setProjects([{ projectId: 1, projectKind: "default", workspaceDir: null, pinned: false, hidden: false, orderIndex: 1, recentAtMs: 1, latestActivityAtMs: 1, sessionCount: 0 }]);
+    window.__fixture.resolve("manageHiddenProjects", { action: "hide", project_id: 42 }, { projects: [] });
+  });
+  await expect(row).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('[data-webui-project-link="default"]')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await page.evaluate(() => window.__fixture.delayNext("manageHiddenProjects", { action: "restore", project_id: 42 }));
+  page.once("dialog", (dialog) => dialog.accept("1"));
+  await page.getByText("恢复项目", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.some((r) => r.operation === "manageHiddenProjects" && r.body.action === "restore" && r.body.project_id === 42))).toBe(true);
+  await page.evaluate(() => {
+    localStorage.removeItem("fixture-hidden-42");
+    window.__fixture.setProjects([{ projectId: 42, projectKind: "workspace", workspaceDir: "/synthetic/hide-test", displayName: "待恢复项目", pinned: false, hidden: false, orderIndex: 0, recentAtMs: 2, latestActivityAtMs: 2, sessionCount: 0 }, { projectId: 1, projectKind: "default", workspaceDir: null, pinned: false, hidden: false, orderIndex: 1, recentAtMs: 1, latestActivityAtMs: 1, sessionCount: 0 }]);
+    window.__fixture.resolve("manageHiddenProjects", { action: "restore", project_id: 42 }, { projects: [] });
+  });
+  await expect(row).toBeVisible();
+});
+
 test("dragging a pinned agent across mixed rows drops it at the global index", async ({ page }) => {
   await configureFixture(page, () => {
     window.__fixture.setProjects([

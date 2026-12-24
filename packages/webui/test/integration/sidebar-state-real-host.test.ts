@@ -119,7 +119,10 @@ describe("runtime sidebar state over the real host", () => {
     const afterPin = (await call("getSidebarState", undefined)) as {
       pins: readonly { item_type: string; id: string }[];
     };
-    expect(afterPin.pins).toContainEqual({ item_type: "session", id: sessionId });
+    expect(afterPin.pins).toContainEqual({
+      item_type: "session", id: sessionId,
+      session: expect.objectContaining({ sessionId, workspaceDir }),
+    });
 
     await call("pinSidebarItem", {
       item_type: "session",
@@ -163,6 +166,7 @@ describe("runtime sidebar state over the real host", () => {
       item_type: "project",
       id: "default",
       project_key: "default",
+      project: expect.objectContaining({ projectKind: "default", workspaceDir: null }),
     });
     await call("pinSidebarItem", {
       item_type: "project",
@@ -417,9 +421,13 @@ describe("runtime sidebar state over the real host", () => {
     expect(hidden.projects.some((project) => project.project_id === projectId)).toBe(true);
     const whileHidden = (await call("listVisibleProjects", { limit: 100 })) as readonly { projectId: number }[];
     expect(whileHidden.some((project) => project.projectId === projectId)).toBe(false);
+    const hiddenState = (await call("getSidebarState", undefined)) as { sectionMembers: { projects: Record<string, unknown> } };
+    expect(hiddenState.sectionMembers.projects[workspaceDir]).toBeUndefined();
     await call("manageHiddenProjects", { action: "restore", project_id: projectId });
     const afterRestore = (await call("listVisibleProjects", { limit: 100 })) as readonly { projectId: number }[];
     expect(afterRestore.some((project) => project.projectId === projectId)).toBe(true);
+    const restoredState = (await call("getSidebarState", undefined)) as { sectionMembers: { projects: Record<string, unknown> } };
+    expect(restoredState.sectionMembers.projects[workspaceDir]).toEqual(expect.objectContaining({ projectId, workspaceDir }));
     const restoredSessions = (await call("listSessions", { name: "main", limit: 100 })) as { sessions: readonly { sessionId: string }[] };
     expect(restoredSessions.sessions.map((session) => session.sessionId)).toEqual(expect.arrayContaining([sessionId, sessionId2]));
     const archived = (await call("archiveProjectSessions", { project_id: projectId })) as { archived: readonly string[]; failed: readonly string[]; skipped: readonly string[] };
