@@ -293,7 +293,6 @@ export function WebuiClientFoundationApp(
     sessionWorkflows.retainedDeletionDrafts,
   );
   const projectState = useSessionRailState(sessionWorkflows);
-  const projectRecords = projectState.projects;
   // The one workspace query owner: it caches the workspace file tree, file
   // contents, the working-tree review and the git environment, and discards a
   // late response from a superseded request. Provided to the two workspace
@@ -722,6 +721,7 @@ export function WebuiClientFoundationApp(
     pinnedSessions,
     pinnedProjects,
     pinnedAgents,
+    sidebarProjectRecords,
     sidebarRuntimeAvailable,
     projectNames,
     sidebarSections,
@@ -759,6 +759,7 @@ export function WebuiClientFoundationApp(
     setPageError,
     sidebarRuntime: portSlices.sessions,
     sidebarRefreshToken,
+    sessionEntities: catalog.entities,
     onSidebarChanged: () => {
       setSidebarRefreshToken((current) => current + 1);
       void Promise.allSettled([
@@ -767,6 +768,22 @@ export function WebuiClientFoundationApp(
       ]);
     },
   });
+  const railProjectRecords = useMemo(() => {
+    const loaded = projectState.projects ?? [];
+    const keyOf = (project: { readonly projectKind: string; readonly workspaceDir: string | null }) =>
+      project.projectKind === "default" || !project.workspaceDir
+        ? "default"
+        : project.workspaceDir.trim();
+    const seen = new Set(loaded.map(keyOf));
+    const merged = [...loaded];
+    for (const project of sidebarProjectRecords) {
+      const key = keyOf(project);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(project);
+    }
+    return merged;
+  }, [projectState.projects, sidebarProjectRecords]);
   const pluginManagementArea = webuiPluginManagementArea(shellSurface);
   const pluginManagementOpen = isPluginManagementSurface(shellSurface);
   const pinnedAgentNames = useMemo(
@@ -1552,7 +1569,7 @@ export function WebuiClientFoundationApp(
               hasSearchResults={railPage.sessions.length > 0}
               projectList={{
                 teamModeLabel: props.teamModeLabel, page: railPage, treePage: railTreePage,
-                projectRecords, projectLoadError: projectState.error, query: railSearchQuery,
+                projectRecords: railProjectRecords, projectLoadError: projectState.error, query: railSearchQuery,
                 loading, onLoadMore: loadMore, selectedSessionId, activity: sessionActivity,
                 catalogLoaded: catalog.flat.loaded,
                 now: activityNow, onCreateTaskInProject: createTaskInProject,

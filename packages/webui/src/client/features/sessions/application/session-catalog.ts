@@ -51,10 +51,17 @@ export function reduceWebuiCatalogFlatLoaded(
   catalog: WebuiSessionCatalogState,
   page: WebuiClientSessionPage,
 ): WebuiSessionCatalogState {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const session of page.sessions) {
+    if (seen.has(session.sessionId)) continue;
+    seen.add(session.sessionId);
+    ids.push(session.sessionId);
+  }
   return {
     entities: mergeSessions(catalog.entities, page.sessions),
     flat: {
-      ids: page.sessions.map((session) => session.sessionId),
+      ids,
       hasMore: page.hasMore,
       ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
       loading: false,
@@ -69,13 +76,17 @@ export function reduceWebuiCatalogFlatAppended(
   catalog: WebuiSessionCatalogState,
   page: WebuiClientSessionPage,
 ): WebuiSessionCatalogState {
+  const ids = [...catalog.flat.ids];
+  const seen = new Set(ids);
+  for (const session of page.sessions) {
+    if (seen.has(session.sessionId)) continue;
+    seen.add(session.sessionId);
+    ids.push(session.sessionId);
+  }
   return {
     entities: mergeSessions(catalog.entities, page.sessions),
     flat: {
-      ids: [
-        ...catalog.flat.ids,
-        ...page.sessions.map((session) => session.sessionId),
-      ],
+      ids,
       hasMore: page.hasMore,
       ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
       loading: catalog.flat.loading,
@@ -84,6 +95,32 @@ export function reduceWebuiCatalogFlatAppended(
     },
     tree: catalog.tree,
   };
+}
+
+/**
+ * Merge hydrated sidebar members (pins and section assignments outside the
+ * first page) into the session entity map without adding them to the flat/tree
+ * query membership. The newer record by `updatedAt` wins, so a stale sidebar
+ * payload cannot undo a newer page read, rename fact or visibility change.
+ */
+export function mergeWebuiCatalogSidebarSessions(
+  catalog: WebuiSessionCatalogState,
+  sessions: readonly WebuiClientSession[],
+): WebuiSessionCatalogState {
+  let entities: Map<string, WebuiClientSession> | undefined;
+  for (const session of sessions) {
+    const current = catalog.entities.get(session.sessionId);
+    if (!current) {
+      entities ??= new Map(catalog.entities);
+      entities.set(session.sessionId, session);
+      continue;
+    }
+    if (session === current) continue;
+    if ((session.updatedAt ?? 0) <= (current.updatedAt ?? 0)) continue;
+    entities ??= new Map(catalog.entities);
+    entities.set(session.sessionId, session);
+  }
+  return entities ? { ...catalog, entities } : catalog;
 }
 
 /**

@@ -15,6 +15,7 @@ import {
   toWebuiMessagesResult,
   toWebuiRecord,
   toWebuiSessionPage,
+  toWebuiSidebarState,
   toWebuiSessionTreePage,
   toRuntimeAttachmentRequest,
 } from "./result-conversion.js";
@@ -117,7 +118,7 @@ export function createSessionsAdapter(
         service.getSidebarState,
         "sidebar state",
       );
-      return getSidebarState.call(service);
+      return toWebuiSidebarState(await getSidebarState.call(service));
     },
 
     async pinSidebarItem(request) {

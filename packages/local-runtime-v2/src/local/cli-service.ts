@@ -10,7 +10,9 @@ import type {
 import { basename } from "node:path";
 import type { GlobalEventInput } from "@mavis/shared/global-events";
 import type { ProjectListInput } from "../service/session-system/projects/contracts.js";
+import type { ProjectRecord } from "../service/session-system/projects/repo/contract.js";
 import type { ProjectService } from "../service/session-system/projects/service.js";
+import { SessionKind, type SessionInfoView } from "../application/session/view-contract.js";
 import type {
   SpaceServiceRequest,
   SpaceServiceResponse,
@@ -293,20 +295,80 @@ export class CliService {
   /**
    * The WebUI sidebar's complete runtime state: pinned items plus the sidebar
    * sections state (records, assignments, collapse, ordering, import marker).
+   * Pinned items and section members carry the visible Session/Project payload
+   * the rail renders, so a reference that falls past the first catalog page is
+   * still present without turning the rail into a full-catalog read. Hidden,
+   * archived and internal items keep their reference in the order but expose no
+   * payload.
    */
   async getSidebarState() {
     const sections = this.options.sidebarSections;
     if (!sections) throw new Error("sidebar sections are unavailable on this host");
     const pins = await this.options.applications.session.pin.getOrder();
+    const projectService = this.options.projectService;
+    const recordForProject = async (
+      reference: Parameters<ProjectService["resolve"]>[0],
+    ): Promise<ProjectRecord | undefined> => {
+      if (!projectService) return undefined;
+      try {
+        const record = await projectService.resolve(reference, false);
+        return record.hidden ? undefined : record;
+      } catch {
+        return undefined;
+      }
+    };
+    const pinnedProjects = await Promise.all(
+      pins.items.map((item) =>
+        item.itemType === 3
+          ? recordForProject({ projectKey: item.id })
+          : Promise.resolve(undefined),
+      ),
+    );
+    const sectionState = sections.read();
+    const memberSessionIds = [...new Set(Object.keys(sectionState.assignments))];
+    const memberProjectKeys = [...new Set(Object.keys(sectionState.projectAssignments))];
+    const [memberSessionViews, memberProjectRecords] = await Promise.all([
+      Promise.all(
+        memberSessionIds.map(async (id) => {
+          try {
+            const result = await this.getSession({ id });
+            return result.session as SessionInfoView | undefined;
+          } catch {
+            return undefined;
+          }
+        }),
+      ),
+      Promise.all(
+        memberProjectKeys.map((key) =>
+          recordForProject(
+            key === "default" || key.startsWith("workspace:")
+              ? { projectKey: key }
+              : { workspaceDir: key },
+          ),
+        ),
+      ),
+    ]);
+    const visibleSectionSessions: Record<string, SessionInfoView> = {};
+    for (const session of memberSessionViews) {
+      if (!session || !isSidebarMemberVisible(session)) continue;
+      visibleSectionSessions[session.sessionId] = session;
+    }
+    const visibleSectionProjects: Record<string, ProjectRecord> = {};
+    for (const [index, key] of memberProjectKeys.entries()) {
+      const project = memberProjectRecords[index];
+      if (project) visibleSectionProjects[key] = project;
+    }
     return {
-      pins: pins.items.map((item) => {
+      pins: pins.items.map((item, index) => {
         if (item.itemType === 3) {
           const workspaceDir = item.desktopProject?.workspaceDir;
+          const project = pinnedProjects[index];
           return {
             item_type: "project" as const,
             id: workspaceDir ?? item.id,
             ...(workspaceDir ? { workspace_dir: workspaceDir } : {}),
             project_key: item.id,
+            ...(project ? { project } : {}),
           };
         }
         if (item.itemType === 2) {
@@ -335,9 +397,19 @@ export class CliService {
               : {}),
           };
         }
-        return { item_type: "session" as const, id: item.id };
+        return {
+          item_type: "session" as const,
+          id: item.id,
+          ...(item.session && isSidebarMemberVisible(item.session as SessionInfoView)
+            ? { session: item.session as SessionInfoView }
+            : {}),
+        };
       }),
       sections: { ...sections.read(), imported: sections.isImported() },
+      sectionMembers: {
+        sessions: visibleSectionSessions,
+        projects: visibleSectionProjects,
+      },
     };
   }
 
@@ -2502,4 +2574,19 @@ function mergePinnedOrderPreservingAgentSlots(
     requestedIndex += 1;
   }
   return merged;
+}
+
+/**
+ * A pinned or section-assigned Session may be rendered by the sidebar only when
+ * the normal sidebar list would show it: unarchived, non-hidden and not an
+ * internal tree kind. The reference itself stays in the pin roster so ordering
+ * never drops an item the user cannot currently see.
+ */
+function isSidebarMemberVisible(session: SessionInfoView): boolean {
+  return (
+    session.archived !== true &&
+    session.visibility !== "hidden" &&
+    session.sessionKind !== SessionKind.Peek &&
+    session.sessionKind !== SessionKind.Cron
+  );
 }

@@ -28,6 +28,7 @@ import {
   WEBUI_DEFAULT_PROJECT_KEY,
 } from "../features/sessions/projection/rail-groups.js";
 import type {
+  WebuiClientProject,
   WebuiClientSession,
   WebuiClientSessionPage,
 } from "../features/sessions/contracts/session-view.js";
@@ -50,6 +51,9 @@ export type WebuiRailTreePage = ReturnType<typeof selectWebuiCatalogTreePage>;
 export interface WebuiRailWorkflows {
   readonly canMutate: boolean;
   readonly canFork: boolean;
+  readonly mergeSidebarMembers?: (
+    sessions: readonly WebuiClientSession[],
+  ) => void;
   rename(sessionId: string, title: string): Promise<unknown>;
   archive(sessionId: string): Promise<unknown>;
   archiveMany(sessionIds: readonly string[]): Promise<unknown>;
@@ -82,6 +86,8 @@ export interface UseSessionRailActionsOptions {
   readonly sidebarRuntime?: WebuiRailSidebarRuntime;
   /** Bumped when the runtime reports `sidebar.changed` so the rail reloads. */
   readonly sidebarRefreshToken?: number;
+  /** The one catalog entity map, for fresh titles/visibility of hydrated members. */
+  readonly sessionEntities?: ReadonlyMap<string, WebuiClientSession>;
   /** Called after a rail pin/section write so the owner can reload its lists. */
   readonly onSidebarChanged?: () => void;
 }
@@ -124,6 +130,7 @@ export interface SessionRailActions {
   readonly onSetRailBlockOrder: (order: readonly string[]) => void;
   readonly pinnedOrder: WebuiRailPinnedOrder;
   readonly pinnedAgents: Readonly<Record<string, WebuiRailPinnedAgent>>;
+  readonly sidebarProjectRecords: readonly WebuiClientProject[];
   readonly onToggleAgentPin: (agent: WebuiRailPinnedAgent) => void;
   readonly onRenameProject: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin: (project: WebuiProjectGroup) => void;
@@ -149,6 +156,7 @@ export function useSessionRailActions({
   setPageError,
   sidebarRuntime,
   sidebarRefreshToken,
+  sessionEntities,
   onSidebarChanged,
 }: UseSessionRailActionsOptions): SessionRailActions {
   // The overlay state itself belongs to Sessions and is read through that
@@ -156,6 +164,9 @@ export function useSessionRailActions({
   const overlays = useSessionRailPins(storage, sidebarRuntime, {
     ...(sidebarRefreshToken !== undefined ? { refreshToken: sidebarRefreshToken } : {}),
     ...(onSidebarChanged ? { onChanged: onSidebarChanged } : {}),
+    onSidebarMembers: (members) => {
+      workflows.mergeSidebarMembers?.(members.sessions);
+    },
   });
   const {
     pinnedSessions,
@@ -165,6 +176,8 @@ export function useSessionRailActions({
     sidebarRuntimeAvailable,
     pinnedOrder,
     pinnedAgents,
+    sidebarMemberSessionIds,
+    sidebarMemberProjects,
     reorderPinnedItems,
   } = overlays;
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -188,13 +201,50 @@ export function useSessionRailActions({
     setRailSearchOpen(false);
     setRailSearchQuery("");
   }, []);
-  const railPage = useMemo(
-    () =>
-      railSearchQuery.trim()
-        ? { ...page, sessions: filterWebuiSessionsByQuery(page.sessions, railSearchQuery) }
-        : page,
-    [page, railSearchQuery],
-  );
+  const extraSessions = useMemo(() => {
+    const assigned = new Set(Object.keys(sidebarSections?.assignments ?? {}));
+    const pageIds = new Set(page.sessions.map((session) => session.sessionId));
+    const result: WebuiClientSession[] = [];
+    const seen = new Set<string>();
+    for (const id of sidebarMemberSessionIds) {
+      if (seen.has(id) || pageIds.has(id)) continue;
+      if (!pinnedSessions[id] && !assigned.has(id)) continue;
+      const session = sessionEntities?.get(id);
+      if (!session) continue;
+      if (
+        session.archived === true ||
+        session.visibility === "hidden" ||
+        session.sessionKind === "cron" ||
+        session.sessionKind === "peek"
+      ) continue;
+      seen.add(id);
+      result.push(session);
+    }
+    return result;
+  }, [page.sessions, pinnedSessions, sessionEntities, sidebarMemberSessionIds, sidebarSections]);
+  const railPage = useMemo(() => {
+    if (!railSearchQuery.trim()) {
+      return extraSessions.length === 0
+        ? page
+        : { ...page, sessions: [...page.sessions, ...extraSessions] };
+    }
+    const visiblePage = filterWebuiSessionsByQuery(page.sessions, railSearchQuery);
+    const visibleExtra = filterWebuiSessionsByQuery(extraSessions, railSearchQuery);
+    return {
+      ...page,
+      sessions: visibleExtra.length === 0 ? visiblePage : [...visiblePage, ...visibleExtra],
+    };
+  }, [extraSessions, page, railSearchQuery]);
+  const sidebarProjectRecords = useMemo(() => {
+    const assignedKeys = new Set(
+      Object.keys(sidebarSections?.projectAssignments ?? {}).map(projectKeyOf),
+    );
+    return sidebarMemberProjects.filter((project) => {
+      if (project.hidden) return false;
+      const key = railProjectKeyOf(project);
+      return Boolean(pinnedProjects[key]) || project.pinned || assignedKeys.has(projectKeyOf(key));
+    });
+  }, [pinnedProjects, sidebarMemberProjects, sidebarSections]);
   // Child sessions live on the tree page rather than the flat page, so the
   // query has to be applied there too or a match on a child would not show.
   // A node whose children are all filtered out is dropped, and a tree that
@@ -384,7 +434,10 @@ export function useSessionRailActions({
     overlays.toggleSessionPins("pins", session.sessionId);
   };
   const handleArchiveSession = (session: WebuiClientSession) => {
-    void workflows.archive(session.sessionId).catch(fail);
+    void workflows
+      .archive(session.sessionId)
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
   };
   const handleArchiveProject = (project: WebuiProjectGroup) => {
     const ids = new Set(project.sessionIds);
@@ -392,7 +445,10 @@ export function useSessionRailActions({
       if (!project.sessionIds.includes(node.session.sessionId)) continue;
       for (const child of node.childSessions) ids.add(child.sessionId);
     }
-    void workflows.archiveMany([...ids]).catch(fail);
+    void workflows
+      .archiveMany([...ids])
+      .then(() => refreshSidebarAfterWrite())
+      .catch(fail);
   };
   const handleForkSession = (session: WebuiClientSession, createIsolatedWorktree: boolean) => {
     if (!workflows.canFork) return;
@@ -455,6 +511,7 @@ export function useSessionRailActions({
         if (selectedSessionId === session.sessionId) {
           selectSession(undefined);
         }
+        refreshSidebarAfterWrite();
       })
       .catch(fail);
   };
@@ -488,6 +545,7 @@ export function useSessionRailActions({
     onSetRailBlockOrder: handleRailBlockOrder,
     pinnedOrder,
     pinnedAgents,
+    sidebarProjectRecords,
     sidebarRuntimeAvailable,
     onToggleAgentPin: handleToggleAgentPin,
     onRenameProject: handleRenameProject,
@@ -503,3 +561,15 @@ export function useSessionRailActions({
     onSessionImportPicked: handleSessionImportPicked,
   };
 }
+
+const normalizeProjectKey = (value: string): string => {
+  const trimmed = value.trim().replace(/^workspace:/u, "");
+  return trimmed.length > 1 ? trimmed.replace(/\/+$/u, "") : trimmed;
+};
+
+const projectKeyOf = (value: string): string => normalizeProjectKey(value);
+
+const railProjectKeyOf = (project: WebuiClientProject): string =>
+  project.projectKind === "default" || !project.workspaceDir
+    ? WEBUI_DEFAULT_PROJECT_KEY
+    : project.workspaceDir.trim();

@@ -28,6 +28,7 @@ import type { WebuiSessionListItem } from "../../../../shared/contracts/session.
 import { randomId } from "../../../../shared/random-id.js";
 import {
   patchWebuiCatalogEntity,
+  mergeWebuiCatalogSidebarSessions,
   reduceWebuiCatalogFlatAppended,
   reduceWebuiCatalogFlatLoaded,
   reduceWebuiCatalogTreeLoaded,
@@ -281,6 +282,8 @@ export interface WebuiSessionWorkflows {
   readonly loadTree: () => Promise<void>;
   /** Acquire a directly opened session without changing either catalogue page. */
   readonly acquireSession: (sessionId: string) => Promise<void>;
+  /** Merge hydrated sidebar member records into entities only. */
+  readonly mergeSidebarMembers: (sessions: readonly WebuiClientSession[]) => void;
   /** Reload both queries in parallel — the post-mutation refresh. */
   readonly refresh: () => Promise<void>;
   /** Append the next flat page. */
@@ -690,6 +693,23 @@ export function createWebuiSessionWorkflows(deps: {
     return read;
   };
 
+  const mergeSidebarMembers = (
+    sessions: readonly WebuiClientSession[],
+  ): void => {
+    if (disposed || sessions.length === 0) return;
+    const visible = sessions.filter(
+      (session) =>
+        session.archived !== true &&
+        session.visibility !== "hidden" &&
+        session.sessionKind !== "cron" &&
+        session.sessionKind !== "peek",
+    );
+    if (visible.length === 0) return;
+    commitCatalog((current) =>
+      mergeWebuiCatalogSidebarSessions(current, visible),
+    );
+  };
+
   const loadFlat = async (propagateError = false): Promise<void> => {
     if (disposed || !port.loadSessions) return;
     const read = ++flatRead;
@@ -786,6 +806,7 @@ export function createWebuiSessionWorkflows(deps: {
     loadFlat,
     loadTree,
     acquireSession,
+    mergeSidebarMembers,
     refresh,
     loadMore,
     setError: (message) => {
@@ -836,9 +857,14 @@ export function createWebuiSessionWorkflows(deps: {
         case "visibility":
           // Hiding is a presentation fact about a session that still exists, so
           // it filters the catalogue rather than deleting anything.
-          if (fact.hidden) {
-            commitCatalog((current) => hideWebuiCatalogSessions(current, [fact.sessionId]));
-          }
+          commitCatalog((owned) => {
+            const patched = patchWebuiCatalogEntity(owned, fact.sessionId, {
+              visibility: fact.hidden ? "hidden" : "visible",
+            });
+            return fact.hidden
+              ? hideWebuiCatalogSessions(patched, [fact.sessionId])
+              : patched;
+          });
           return;
         case "pinned":
           deps.sessionFactInvalidated?.(fact.sessionId);
@@ -869,12 +895,22 @@ export function createWebuiSessionWorkflows(deps: {
     archive: async (sessionId) => {
       if (!port.archiveSession) return;
       await port.archiveSession({ id: sessionId });
+      commitCatalog((current) =>
+        patchWebuiCatalogEntity(current, sessionId, { archived: true }),
+      );
       await refresh();
       if (archived.status !== "idle") await loadArchived();
     },
     archiveMany: async (sessionIds) => {
       if (!port.archiveSession) return;
       await Promise.all(sessionIds.map((id) => port.archiveSession!({ id })));
+      commitCatalog((current) =>
+        sessionIds.reduce(
+          (next, id) =>
+            patchWebuiCatalogEntity(next, id, { archived: true }),
+          current,
+        ),
+      );
       await refresh();
       if (archived.status !== "idle") await loadArchived();
     },
@@ -931,6 +967,9 @@ export function createWebuiSessionWorkflows(deps: {
     unarchive: async (sessionId) => {
       if (!port.archiveSession) return;
       await port.archiveSession({ id: sessionId, archived: false });
+      commitCatalog((current) =>
+        patchWebuiCatalogEntity(current, sessionId, { archived: false }),
+      );
       await refresh();
       if (archived.status !== "idle") await loadArchived();
     },

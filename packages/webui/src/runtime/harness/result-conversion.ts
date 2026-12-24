@@ -50,6 +50,8 @@ import type {
   WebuiSessionListItem,
   WebuiSessionPage,
   WebuiSessionTreePage,
+  WebuiProjectRecord,
+  WebuiSidebarState,
   WebuiGetSessionDiffResult,
   WebuiTurnDiffView,
   WebuiRevertTurnDiffResult,
@@ -450,6 +452,113 @@ export function toWebuiSessionPage(
     sessions: page.sessions.map(toSessionListItem),
     hasMore: page.hasMore === true,
     ...(typeof page.nextCursor === "string" ? { nextCursor: page.nextCursor } : {}),
+  };
+}
+
+type RuntimeProject = RuntimeResult<"listVisibleProjects">[number];
+type RuntimeSidebarState = RuntimeResult<"getSidebarState">;
+
+function toWebuiProjectRecord(project: RuntimeProject): WebuiProjectRecord {
+  return {
+    projectId: project.projectId,
+    projectKind: project.projectKind,
+    workspaceDir: project.workspaceDir ?? null,
+    pinned: project.pinned === true,
+    hidden: project.hidden === true,
+    orderIndex: typeof project.orderIndex === "number" ? project.orderIndex : 0,
+    recentAtMs:
+      typeof project.recentAtMs === "number" ? project.recentAtMs : null,
+    latestActivityAtMs:
+      typeof project.latestActivityAtMs === "number"
+        ? project.latestActivityAtMs
+        : 0,
+    sessionCount:
+      typeof project.sessionCount === "number" ? project.sessionCount : 0,
+    ...(typeof project.displayName === "string"
+      ? { displayName: project.displayName }
+      : {}),
+  };
+}
+
+/**
+ * Convert the runtime sidebar state's hydrated payloads to the WebUI wire DTOs.
+ * The pin order and every reference stay intact; only the optional visible
+ * payloads are converted (and filtered in the runtime before arriving here).
+ */
+export function toWebuiSidebarState(
+  state: RuntimeSidebarState,
+): WebuiSidebarState {
+  return {
+    pins: state.pins.map((pin) => {
+      if (pin.item_type === "project") {
+        return {
+          item_type: "project" as const,
+          id: pin.id,
+          ...(pin.workspace_dir !== undefined
+            ? { workspace_dir: pin.workspace_dir }
+            : {}),
+          ...(pin.project_key !== undefined
+            ? { project_key: pin.project_key }
+            : {}),
+          ...(pin.project
+            ? { project: toWebuiProjectRecord(pin.project) }
+            : {}),
+        };
+      }
+      if (pin.item_type === "agent") {
+        return {
+          item_type: "agent" as const,
+          id: pin.id,
+          ...(pin.agent
+            ? {
+                agent: {
+                  name: pin.agent.name,
+                  ...(pin.agent.displayName
+                    ? { displayName: pin.agent.displayName }
+                    : {}),
+                  ...(pin.agent.rootSessionId
+                    ? { rootSessionId: pin.agent.rootSessionId }
+                    : {}),
+                  ...(pin.agent.defaultWorkspaceDir
+                    ? { defaultWorkspaceDir: pin.agent.defaultWorkspaceDir }
+                    : {}),
+                  ...(pin.agent.agentRole
+                    ? { agentRole: pin.agent.agentRole }
+                    : {}),
+                  ...(pin.agent.avatar ? { avatar: pin.agent.avatar } : {}),
+                },
+              }
+            : {}),
+        };
+      }
+      return {
+        item_type: "session" as const,
+        id: pin.id,
+        ...(pin.session
+          ? { session: toSessionListItem(pin.session as RuntimeSession) }
+          : {}),
+      };
+    }),
+    sections: state.sections,
+    ...(state.sectionMembers
+      ? {
+          sectionMembers: {
+            sessions: Object.fromEntries(
+              Object.entries(state.sectionMembers.sessions).map(
+                ([id, session]) => [
+                  id,
+                  toSessionListItem(session as RuntimeSession),
+                ],
+              ),
+            ),
+            projects: Object.fromEntries(
+              Object.entries(state.sectionMembers.projects).map(
+                ([key, project]) => [key, toWebuiProjectRecord(project)],
+              ),
+            ),
+          },
+        }
+      : {}),
   };
 }
 

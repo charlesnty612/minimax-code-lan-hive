@@ -45,9 +45,14 @@ import type {
 import {
   mergeWebuiRailPinnedOrder,
   pinnedOrderOfState,
+  webuiRailProjectKey,
   type WebuiRailPinnedAgent,
   type WebuiRailPinnedOrder,
 } from "../projection/rail-groups.js";
+import type {
+  WebuiClientProject,
+  WebuiClientSession,
+} from "../contracts/session-view.js";
 
 /** The per-session overlay retained by the rail. */
 export type WebuiSessionPinKind = "pins";
@@ -120,6 +125,10 @@ export interface SessionRailPins {
   readonly pinnedOrder: WebuiRailPinnedOrder;
   /** Hydrated runtime agent pins, keyed by pin id. */
   readonly pinnedAgents: Readonly<Record<string, WebuiRailPinnedAgent>>;
+  /** Visible pinned/section session ids; may lie beyond the loaded page. */
+  readonly sidebarMemberSessionIds: readonly string[];
+  /** Visible pinned/section project records; may lie beyond the loaded page. */
+  readonly sidebarMemberProjects: readonly WebuiClientProject[];
   /** Persist a new pinned-region order, falling back to browser storage when unsupported. */
   readonly reorderPinnedItems: (items: WebuiRailPinnedOrder) => void;
   /** Toggle one session's pin and take the persisted map as truth. */
@@ -148,6 +157,9 @@ export function useSessionRailPins(
   options: {
     readonly refreshToken?: number;
     readonly onChanged?: () => void;
+    readonly onSidebarMembers?: (members: {
+      readonly sessions: readonly WebuiClientSession[];
+    }) => void;
   } = {},
 ): SessionRailPins {
   const runtimeWired = Boolean(
@@ -174,6 +186,14 @@ export function useSessionRailPins(
   const [pinnedAgents, setPinnedAgents] = useState<
     Readonly<Record<string, WebuiRailPinnedAgent>>
   >({});
+  const [sidebarMemberSessionIds, setSidebarMemberSessionIds] = useState<
+    readonly string[]
+  >([]);
+  const [sidebarMemberProjects, setSidebarMemberProjects] = useState<
+    readonly WebuiClientProject[]
+  >([]);
+  const onSidebarMembersRef = useRef(options.onSidebarMembers);
+  onSidebarMembersRef.current = options.onSidebarMembers;
   const [projectNames, setProjectNames] = useState<Record<string, string>>(
     () => (runtimeProjectNaming ? {} : storage.readProjectNames()),
   );
@@ -201,6 +221,10 @@ export function useSessionRailPins(
         setPinnedSessions(pinsOf(state, "session"));
         setPinnedProjects(pinsOf(state, "project"));
         setPinnedAgents(agentsOf(state));
+        const members = sidebarMembersOf(state);
+        setSidebarMemberSessionIds(members.sessionIds);
+        setSidebarMemberProjects(members.projects);
+        onSidebarMembersRef.current?.({ sessions: members.sessions });
         const runtimeOrder = pinnedOrderOfState(state);
         setPinnedOrder(
           runtimePinnedOrderEnabled
@@ -216,6 +240,8 @@ export function useSessionRailPins(
         if (alive) {
           setRuntimeAvailable(false);
           setPinnedOrder(storage.readPinnedOrder?.() ?? []);
+          setSidebarMemberSessionIds([]);
+          setSidebarMemberProjects([]);
         }
       });
     return () => {
@@ -469,6 +495,8 @@ export function useSessionRailPins(
     sidebarRuntimeAvailable: runtimeEnabled,
     pinnedOrder,
     pinnedAgents,
+    sidebarMemberSessionIds,
+    sidebarMemberProjects,
     reorderPinnedItems,
     toggleSessionPins,
     toggleProjectPin,
@@ -512,4 +540,48 @@ function agentsOf(
     };
   }
   return result;
+}
+
+function sidebarMembersOf(state: WebuiSidebarState): {
+  readonly sessions: readonly WebuiClientSession[];
+  readonly sessionIds: readonly string[];
+  readonly projects: readonly WebuiClientProject[];
+} {
+  const sessions = new Map<string, WebuiClientSession>();
+  const projects = new Map<string, WebuiClientProject>();
+  const addSession = (record: WebuiClientSession | undefined): void => {
+    if (!record) return;
+    if (
+      record.archived === true ||
+      record.visibility === "hidden" ||
+      record.sessionKind === "cron" ||
+      record.sessionKind === "peek"
+    ) return;
+    sessions.set(record.sessionId, record);
+  };
+  const addProject = (record: WebuiClientProject | undefined): void => {
+    if (!record || record.hidden) return;
+    projects.set(
+      webuiRailProjectKey({
+        ...(record.projectKind === "default" ? { isDefaultWorkspace: true } : {}),
+        workspaceDir: record.workspaceDir ?? undefined,
+      }),
+      record,
+    );
+  };
+  for (const pin of state.pins) {
+    if (pin.item_type === "session") addSession(pin.session);
+    else if (pin.item_type === "project") addProject(pin.project);
+  }
+  for (const session of Object.values(state.sectionMembers?.sessions ?? {})) {
+    addSession(session);
+  }
+  for (const project of Object.values(state.sectionMembers?.projects ?? {})) {
+    addProject(project);
+  }
+  return {
+    sessions: [...sessions.values()],
+    sessionIds: [...sessions.keys()],
+    projects: [...projects.values()],
+  };
 }
