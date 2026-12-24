@@ -200,7 +200,7 @@ export class ProjectService {
     );
   }
 
-  async setHidden(reference: ProjectReference, hidden: boolean): Promise<ProjectRecord> {
+  async setHidden(reference: ProjectReference, hidden: boolean, restoreSessions = false): Promise<ProjectRecord> {
     const project = await this.resolve(reference, true);
     // The default Project is the bucket of chats that belong to no project: it
     // has no folder and no name the user chose, and hiding it would take every
@@ -212,8 +212,11 @@ export class ProjectService {
         'The default project cannot be hidden',
       );
     }
+    const now = this.nowMs();
     return requireProject(
-      await this.options.projects.setHidden(project.projectId, hidden, this.nowMs()),
+      restoreSessions
+        ? await this.options.projects.setHidden(project.projectId, hidden, now, true)
+        : await this.options.projects.setHidden(project.projectId, hidden, now),
     );
   }
 

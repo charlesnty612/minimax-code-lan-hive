@@ -351,6 +351,35 @@ export const renameProjectOperation: WebuiOperation<
   },
 };
 
+export const archiveProjectSessionsOperation: WebuiOperation<
+  { readonly project_id: number },
+  { readonly archived: readonly string[]; readonly skipped: readonly string[]; readonly failed: readonly string[] }
+> = {
+  name: "archiveProjectSessions",
+  validate: (body) => {
+    const record = requireRecord("archiveProjectSessions", body);
+    if (!record.ok) return record;
+    const id = record.body.project_id;
+    if (!Number.isSafeInteger(id) || (id as number) < 0) return invalidBody("archiveProjectSessions requires a project_id");
+    return { ok: true, body: { project_id: id as number } };
+  },
+};
+
+export const manageHiddenProjectsOperation: WebuiOperation<
+  import("../../shared/operation-names.js").OperationSpec["manageHiddenProjects"]["request"],
+  import("../../shared/operation-names.js").OperationSpec["manageHiddenProjects"]["response"]
+> = {
+  name: "manageHiddenProjects",
+  validate: (body) => {
+    const record = requireRecord("manageHiddenProjects", body);
+    if (!record.ok) return record;
+    const { action, project_id: id } = record.body;
+    if (action !== "list" && action !== "hide" && action !== "restore") return invalidBody("invalid project action");
+    if (action !== "list" && (!Number.isSafeInteger(id) || (id as number) < 0)) return invalidBody("project_id is required");
+    return { ok: true, body: { action, ...(action !== "list" ? { project_id: id as number } : {}) } };
+  },
+};
+
 export const setSidebarBlockOrderOperation: WebuiOperation<
   WebuiSidebarBlockOrderRequest,
   WebuiSidebarBlockOrderResult

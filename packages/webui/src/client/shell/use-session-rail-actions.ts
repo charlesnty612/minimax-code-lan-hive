@@ -135,6 +135,8 @@ export interface SessionRailActions {
   readonly onRenameProject: (project: WebuiProjectGroup) => void;
   readonly onToggleProjectPin: (project: WebuiProjectGroup) => void;
   readonly onArchiveProject: (project: WebuiProjectGroup) => void;
+  readonly onRemoveProject: (project: WebuiProjectGroup) => void;
+  readonly onRestoreProject: () => void;
   readonly onRenameSession: (session: WebuiClientSession) => void;
   readonly onToggleSessionPin: (session: WebuiClientSession) => void;
   readonly onArchiveSession: (session: WebuiClientSession) => void;
@@ -274,9 +276,15 @@ export function useSessionRailActions({
     if (typeof window === "undefined") return;
     const next = window.prompt("重命名项目", projectNames[project.key] ?? project.name)?.trim();
     if (!next || next === (projectNames[project.key] ?? project.name)) return;
-    if (sidebarRuntimeAvailable && sidebarRuntime?.renameProject && project.workspaceDir) {
+    if (sidebarRuntimeAvailable && sidebarRuntime?.renameProject &&
+        (project.projectId !== undefined || project.workspaceDir)) {
       void sidebarRuntime
-        .renameProject({ workspace_dir: project.workspaceDir, name: next })
+        .renameProject({
+          ...(project.projectId !== undefined
+            ? { project_id: project.projectId }
+            : { workspace_dir: project.workspaceDir }),
+          name: next,
+        })
         .then(() => refreshSidebarAfterWrite())
         .catch(fail);
       return;
@@ -342,7 +350,7 @@ export function useSessionRailActions({
     void sidebarRuntime
       .moveSidebarItem({
         item_type: "project",
-        id: project.workspaceDir,
+        id: project.projectId !== undefined ? `project:${project.projectId}` : project.key,
         section: sectionId,
       })
       .then(() => refreshSidebarAfterWrite())
@@ -350,7 +358,7 @@ export function useSessionRailActions({
   };
   const handleMoveProjectToNewSection = (project: WebuiProjectGroup) => {
     if (!project.workspaceDir || project.key === WEBUI_DEFAULT_PROJECT_KEY) return;
-    createSection({ projectKey: project.workspaceDir });
+    createSection({ projectKey: project.projectId !== undefined ? `project:${project.projectId}` : project.key });
   };
   const handleRailDropPlan = (plan: WebuiRailOrderPlan) => {
     if (plan.action === "order-pinned") {
@@ -440,15 +448,36 @@ export function useSessionRailActions({
       .catch(fail);
   };
   const handleArchiveProject = (project: WebuiProjectGroup) => {
-    const ids = new Set(project.sessionIds);
-    for (const node of treePage.sessions) {
-      if (!project.sessionIds.includes(node.session.sessionId)) continue;
-      for (const child of node.childSessions) ids.add(child.sessionId);
+    if (project.projectId !== undefined && sidebarRuntimeAvailable && sidebarRuntime?.archiveProjectSessions) {
+      void sidebarRuntime.archiveProjectSessions({ project_id: project.projectId })
+        .then((result) => {
+          refreshSidebarAfterWrite();
+          if (result.skipped.length || result.failed.length) {
+            fail(`已归档 ${result.archived.length} 个对话，跳过 ${result.skipped.length} 个运行中对话，失败 ${result.failed.length} 个。`);
+          }
+        }).catch(fail);
+      return;
     }
-    void workflows
-      .archiveMany([...ids])
-      .then(() => refreshSidebarAfterWrite())
-      .catch(fail);
+    fail("当前服务不支持归档项目的全部对话。");
+  };
+  const handleRemoveProject = (project: WebuiProjectGroup) => {
+    if (project.key === WEBUI_DEFAULT_PROJECT_KEY || project.projectId === undefined || !sidebarRuntime?.manageHiddenProjects) return;
+    if (!window.confirm(`移除项目「${project.name}」？项目文件和对话会保留，可稍后恢复。`)) return;
+    void sidebarRuntime.manageHiddenProjects({ action: "hide", project_id: project.projectId })
+      .then(refreshSidebarAfterWrite).catch(fail);
+  };
+  const handleRestoreProject = () => {
+    if (!sidebarRuntime?.manageHiddenProjects) return;
+    void sidebarRuntime.manageHiddenProjects({ action: "list" }).then(async ({ projects }) => {
+      if (!projects.length) { window.alert("没有可恢复的项目。"); return; }
+      const options = projects.map((project, index) => `${index + 1}. ${project.name}${project.workspace_dir ? ` — ${project.workspace_dir}` : ""}`).join("\n");
+      const answer = window.prompt(`输入要恢复的项目编号：\n${options}`);
+      if (answer === null) return;
+      const index = Number(answer.trim());
+      if (!Number.isInteger(index) || index < 1 || index > projects.length) throw new Error("无效的项目编号。");
+      await sidebarRuntime.manageHiddenProjects!({ action: "restore", project_id: projects[index - 1]!.project_id });
+      refreshSidebarAfterWrite();
+    }).catch(fail);
   };
   const handleForkSession = (session: WebuiClientSession, createIsolatedWorktree: boolean) => {
     if (!workflows.canFork) return;
@@ -551,6 +580,8 @@ export function useSessionRailActions({
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,
+    onRemoveProject: handleRemoveProject,
+    onRestoreProject: handleRestoreProject,
     onRenameSession: handleRenameSession,
     onToggleSessionPin: handleToggleSessionPin,
     onArchiveSession: handleArchiveSession,

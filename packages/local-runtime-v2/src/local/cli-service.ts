@@ -8,11 +8,13 @@ import type {
   SearchSessionsInput,
 } from "../application/session/query-contract.js";
 import { basename } from "node:path";
+import { SessionStatusView } from "../application/session/view-contract.js";
 import type { GlobalEventInput } from "@mavis/shared/global-events";
 import type { ProjectListInput } from "../service/session-system/projects/contracts.js";
 import type { ProjectRecord } from "../service/session-system/projects/repo/contract.js";
 import type { ProjectService } from "../service/session-system/projects/service.js";
 import { SessionKind, type SessionInfoView } from "../application/session/view-contract.js";
+import { projectSessionFilter } from "../service/session-system/sessions/query/tree-query-policy.js";
 import type {
   SpaceServiceRequest,
   SpaceServiceResponse,
@@ -218,7 +220,7 @@ export interface CliServiceOptions {
   /** Pin owner used by the WebUI sidebar; absent on hosts without it. */
   readonly pinService?: Pick<PinService, "pinProject" | "pinAgent">;
   /** Project naming owner used by the WebUI rail rename entry. */
-  readonly projectService?: Pick<ProjectService, "resolve" | "updateDisplayName">;
+  readonly projectService?: Pick<ProjectService, "resolve" | "updateDisplayName" | "listRootSessionIds" | "list" | "setHidden">;
   readonly safety?: { readonly review: ContentSafetyChecker };
   /** Publishes `sidebar.changed` so other connected clients refresh. */
   readonly publishGlobalEvent?: (event: GlobalEventInput) => void;
@@ -526,9 +528,12 @@ export class CliService {
   }) {
     const sections = this.options.sidebarSections;
     if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const target = input.target && 'projectKey' in input.target
+      ? { projectKey: await this.sidebarProjectKey(input.target.projectKey) }
+      : input.target;
     const result = await sections.create({
       name: input.name,
-      ...(input.target ? { target: input.target } : {}),
+      ...(target ? { target } : {}),
     });
     this.publishSidebar(input.target ? ["sections", "pins"] : ["sections"]);
     return result;
@@ -557,9 +562,10 @@ export class CliService {
   }) {
     const sections = this.options.sidebarSections;
     if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const id = input.item_type === 'project' ? await this.sidebarProjectKey(input.id) : input.id;
     const result = await sections.move({
       item_type: input.item_type,
-      id: input.id,
+      id,
       section: input.section,
       ...(input.position !== undefined ? { position: input.position } : {}),
     });
@@ -571,6 +577,21 @@ export class CliService {
       section_name: result.section?.name ?? null,
       unpinned: result.unpinned,
     };
+  }
+
+  private async sidebarProjectKey(id: string): Promise<string> {
+    const match = /^project:(\d+)$/u.exec(id);
+    if (!match) {
+      if (id === 'default') throw new Error('The default project cannot be moved to a section.');
+      return id;
+    }
+    const projects = this.options.projectService;
+    if (!projects) throw new Error('project service is unavailable on this host');
+    const project = await projects.resolve({ projectId: Number(match[1]) }, false);
+    if (project.projectKind === 'default' || !project.workspaceDir) {
+      throw new Error('This project cannot be moved to a section.');
+    }
+    return project.workspaceDir;
   }
 
   /** Persist the top-to-bottom order of the rail's blocks (pinned + sections). */
@@ -751,6 +772,57 @@ export class CliService {
 
   listVisibleProjects(limit = 100) {
     return this.options.applications.session.query.listVisibleProjects(limit);
+  }
+
+  async archiveProjectSessions(input: { readonly project_id: number }) {
+    const projects = this.options.projectService;
+    if (!projects) throw new Error("project service is unavailable on this host");
+    await projects.resolve({ projectId: input.project_id }, false);
+    const ids = await projects.listRootSessionIds(input.project_id, { filter: projectSessionFilter({}) });
+    const archived: string[] = [];
+    const skipped: string[] = [];
+    const failed: string[] = [];
+    for (const id of ids) {
+      try {
+        const { session } = await this.getSession({ id });
+        if (session.status.statusType === SessionStatusView.Started) {
+          skipped.push(id);
+          continue;
+        }
+        await this.options.applications.session.lifecycle.archiveSessionById(id);
+        archived.push(id);
+      } catch {
+        failed.push(id);
+      }
+    }
+    if (archived.length) this.publishSidebar(["projects", "pins"]);
+    return { archived, skipped, failed };
+  }
+
+  async manageHiddenProjects(input: { readonly action: "list" | "hide" | "restore"; readonly project_id?: number }) {
+    const projects = this.options.projectService;
+    if (!projects) throw new Error("project service is unavailable on this host");
+    if (input.action !== "list") {
+      if (input.project_id === undefined) throw new Error("project_id is required");
+      const reference = { projectId: input.project_id };
+      const project = await projects.resolve(reference, false);
+      if (project.projectKind === "default") throw new Error("The default project cannot be removed.");
+      await projects.setHidden(reference, input.action === "hide", input.action === "restore");
+      this.publishSidebar(["projects", "pins", "sections"]);
+      return { projects: [] };
+    }
+    const result: { project_id: number; name: string; workspace_dir?: string }[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await projects.list({ includeHiddenProjects: true, includeEmptyProjects: true, sessionFilter: projectSessionFilter({}), limit: 200, sessionLimit: 1, ...(cursor ? { cursor } : {}) });
+      for (const { project } of page.projects) {
+        if (!project.hidden || project.projectKind === "default") continue;
+        result.push({ project_id: project.projectId, name: project.displayName?.trim() || (project.workspaceDir ? basename(project.workspaceDir) : String(project.projectId)), ...(project.workspaceDir ? { workspace_dir: project.workspaceDir } : {}) });
+      }
+      if (page.hasMore && !page.nextCursor) throw new Error("Project page is missing a continuation cursor");
+      cursor = page.hasMore ? page.nextCursor : undefined;
+    } while (cursor);
+    return { projects: result };
   }
 
   /**

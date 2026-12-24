@@ -385,7 +385,7 @@ export function ProjectList({
         }
       : undefined;
     const canOpenProjectMenu = Boolean(
-      project.workspaceDir || project.key === WEBUI_DEFAULT_PROJECT_KEY,
+      project.projectId !== undefined || project.workspaceDir || project.key === WEBUI_DEFAULT_PROJECT_KEY,
     );
     return (
       <li

@@ -406,5 +406,25 @@ describe("runtime sidebar state over the real host", () => {
     });
     expect(denied).toMatchObject({ ok: false, code: "OUT_OF_WORKSPACE" });
     expect(audit.map((entry) => entry.outcome)).toEqual(["dispatch_pending", "dispatched", "denied"]);
+
+    const projectId = Number(renamedProject.project_id);
+    const projectMove = (await call("moveSidebarItem", { item_type: "project", id: `project:${projectId}`, section: sectionId })) as { unpinned: boolean };
+    expect(projectMove.unpinned).toBe(true);
+    const movedState = (await call("getSidebarState", undefined)) as { sections: { projectAssignments: Record<string, string> } };
+    expect(movedState.sections.projectAssignments[workspaceDir]).toBe(sectionId);
+    await call("manageHiddenProjects", { action: "hide", project_id: projectId });
+    const hidden = (await call("manageHiddenProjects", { action: "list" })) as { projects: readonly { project_id: number }[] };
+    expect(hidden.projects.some((project) => project.project_id === projectId)).toBe(true);
+    const whileHidden = (await call("listVisibleProjects", { limit: 100 })) as readonly { projectId: number }[];
+    expect(whileHidden.some((project) => project.projectId === projectId)).toBe(false);
+    await call("manageHiddenProjects", { action: "restore", project_id: projectId });
+    const afterRestore = (await call("listVisibleProjects", { limit: 100 })) as readonly { projectId: number }[];
+    expect(afterRestore.some((project) => project.projectId === projectId)).toBe(true);
+    const restoredSessions = (await call("listSessions", { name: "main", limit: 100 })) as { sessions: readonly { sessionId: string }[] };
+    expect(restoredSessions.sessions.map((session) => session.sessionId)).toEqual(expect.arrayContaining([sessionId, sessionId2]));
+    const archived = (await call("archiveProjectSessions", { project_id: projectId })) as { archived: readonly string[]; failed: readonly string[]; skipped: readonly string[] };
+    expect(archived.failed).toEqual([]);
+    expect(archived.skipped).toEqual([]);
+    expect(archived.archived).toEqual(expect.arrayContaining([sessionId, sessionId2]));
   }, 240_000);
 });

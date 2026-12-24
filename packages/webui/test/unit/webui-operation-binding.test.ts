@@ -44,16 +44,18 @@ function deterministicPort(): WebuiHarnessPort {
 describe("WebUI operation bindings", () => {
   it("covers every operation exactly once as a binding or a dedicated handler", () => {
     const bindingNames = Object.keys(WEBUI_OPERATION_BINDINGS);
-    expect(bindingNames).toHaveLength(157);
+    expect(bindingNames).toHaveLength(159);
     expect(DEDICATED_OPERATION_NAMES).toHaveLength(23);
     const all = new Set<string>([...bindingNames, ...DEDICATED_OPERATION_NAMES]);
-    expect(all.size).toBe(180);
+    expect(all.size).toBe(182);
     for (const dedicated of DEDICATED_OPERATION_NAMES)
       expect(bindingNames).not.toContain(dedicated);
   });
 
   it("declares one binding per operation name constant", () => {
     expect(Object.keys(WEBUI_OPERATION_BINDINGS)).toContain("archiveSession");
+    expect(Object.keys(WEBUI_OPERATION_BINDINGS)).toContain("archiveProjectSessions");
+    expect(Object.keys(WEBUI_OPERATION_BINDINGS)).toContain("manageHiddenProjects");
     expect(Object.keys(WEBUI_OPERATION_BINDINGS)).toContain("getUsageQuota");
     expect(Object.keys(WEBUI_OPERATION_BINDINGS)).not.toContain("sendMessage");
     expect(Object.keys(WEBUI_OPERATION_BINDINGS)).not.toContain("getMessages");
@@ -91,7 +93,7 @@ describe("WebUI operation bindings", () => {
 
   it("materialises every binding into a registry entry keyed by operation name", () => {
     const entries = createBindingEntries(deterministicPort());
-    expect(entries.size).toBe(157);
+    expect(entries.size).toBe(159);
     expect(entries.has("archiveSession")).toBe(true);
     expect(entries.has("sendMessage")).toBe(false);
     for (const entry of entries.values())

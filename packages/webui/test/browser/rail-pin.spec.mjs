@@ -794,6 +794,7 @@ test("the default project keeps its runtime key and can be pinned and unpinned f
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "取消置顶项目" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "重命名项目" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "移除", exact: true })).toBeDisabled();
   await menu.getByRole("menuitem", { name: "取消置顶项目" }).click();
 
   await expect.poll(() =>
@@ -807,6 +808,37 @@ test("the default project keeps its runtime key and can be pinned and unpinned f
     page.locator('[data-webui-pinned-section="true"] [data-webui-project-link="default"]'),
   ).toHaveCount(0);
   await expect(page.locator('[data-webui-project-link="default"]')).toBeVisible();
+});
+
+test("project actions preserve project identity and allow recovery", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setProjects([
+      { projectId: 42, projectKind: "workspace", workspaceDir: null, displayName: "无路径项目", pinned: true, hidden: false, orderIndex: 0, recentAtMs: 2, latestActivityAtMs: 2, sessionCount: 0 },
+      { projectId: 1, projectKind: "default", workspaceDir: null, pinned: false, hidden: false, orderIndex: 1, recentAtMs: 1, latestActivityAtMs: 1, sessionCount: 0 },
+    ]);
+    window.__fixture.setSidebarState({ pins: [], sections: { sections: [], assignments: {}, projectAssignments: {}, collapsed: {}, sessionOrder: {}, pinnedFrom: { sessions: {}, projects: {} }, blockOrder: [], imported: true } });
+    window.__fixture.setResponse("renameProject", { project_id: "42", name: "新项目名" });
+    window.__fixture.setResponse("archiveProjectSessions", { archived: [], skipped: [], failed: [] });
+    window.__fixture.setResponse("manageHiddenProjects", { projects: [{ project_id: 42, name: "无路径项目" }] });
+  });
+  await openApp(page);
+  const row = page.locator('[data-webui-project-link="project:42"]');
+  await expect(row).toBeVisible();
+  await expect(page.locator('[data-webui-project-link="default"]')).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept("新项目名"));
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "重命名项目" }).click();
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.find((r) => r.operation === "renameProject")?.body)).toEqual({ project_id: 42, name: "新项目名" });
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "归档对话" }).click();
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.find((r) => r.operation === "archiveProjectSessions")?.body)).toEqual({ project_id: 42 });
+  page.once("dialog", (dialog) => dialog.accept());
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "移除", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.find((r) => r.operation === "manageHiddenProjects" && r.body.action === "hide")?.body)).toEqual({ action: "hide", project_id: 42 });
+  page.once("dialog", (dialog) => dialog.accept("1"));
+  await page.getByText("恢复项目", { exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.find((r) => r.operation === "manageHiddenProjects" && r.body.action === "restore")?.body)).toEqual({ action: "restore", project_id: 42 });
 });
 
 test("dragging a pinned agent across mixed rows drops it at the global index", async ({ page }) => {

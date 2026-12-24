@@ -35,6 +35,8 @@ import {
   setSidebarSessionOrderOperation,
   setSidebarPinnedOrderOperation,
   renameProjectOperation,
+  archiveProjectSessionsOperation,
+  manageHiddenProjectsOperation,
   getSessionTreeOperation,
   createSessionOperation,
   getSessionOperation,
@@ -333,6 +335,18 @@ export const WEBUI_OPERATION_BINDINGS = {
       "renameProject",
       "runtime host does not expose project renaming",
     ),
+  }),
+  archiveProjectSessions: bind("sessions")("archiveProjectSessions")("archiveProjectSessions")({
+    operation: archiveProjectSessionsOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy("archiveProjectSessions", "runtime host does not expose project archiving"),
+  }),
+  manageHiddenProjects: bind("sessions")("manageHiddenProjects")("manageHiddenProjects")({
+    operation: manageHiddenProjectsOperation,
+    args: (body) => [body],
+    result: identity,
+    missing: optionalPolicy("manageHiddenProjects", "runtime host does not expose project recovery"),
   }),
   getSessionTree: bind("sessions")("getSessionTree")("getSessionTree")({
     operation: getSessionTreeOperation,

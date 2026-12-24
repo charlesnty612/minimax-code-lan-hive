@@ -31,6 +31,7 @@ export interface ProjectListInput {
   readonly agentName?: string;
   readonly sessionFilter: SessionTreeFilter;
   readonly includeHiddenProjects?: boolean;
+  readonly includeEmptyProjects?: boolean;
   readonly limit?: number;
   readonly cursor?: string;
   readonly sessionLimit?: number;

@@ -34,6 +34,10 @@ export function webuiRailProjectKey(input: {
   readonly workspaceDir?: string | null;
 }): string {
   const workspaceDir = input.workspaceDir?.trim();
+  if (input.isDefaultWorkspace === false && !workspaceDir) {
+    // Without an identity this session cannot safely be assigned to the default project.
+    return "unresolved-project";
+  }
   if (input.isDefaultWorkspace === true || !workspaceDir) {
     return WEBUI_DEFAULT_PROJECT_KEY;
   }
@@ -42,6 +46,7 @@ export function webuiRailProjectKey(input: {
 
 export interface WebuiProjectGroup {
   readonly key: string;
+  readonly projectId?: number;
   readonly name: string;
   readonly workspaceDir?: string;
   readonly latestSessionId: string;

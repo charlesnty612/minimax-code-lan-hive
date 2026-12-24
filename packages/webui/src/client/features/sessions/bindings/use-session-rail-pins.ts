@@ -111,6 +111,8 @@ export interface WebuiRailSidebarRuntime {
   readonly renameProject?: (
     request: WebuiProjectRenameRequest,
   ) => Promise<WebuiProjectRenameResult>;
+  readonly archiveProjectSessions?: (request: { readonly project_id: number }) => Promise<{ readonly archived: readonly string[]; readonly skipped: readonly string[]; readonly failed: readonly string[] }>;
+  readonly manageHiddenProjects?: (request: import("../../../../shared/operation-names.js").OperationSpec["manageHiddenProjects"]["request"]) => Promise<import("../../../../shared/operation-names.js").OperationSpec["manageHiddenProjects"]["response"]>;
 }
 
 export interface SessionRailPins {

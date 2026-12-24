@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, expect, it, vi } from "vitest";
 import { CliService } from "../../../local-runtime-v2/src/local/cli-service.js";
+import { ProjectService } from "../../../local-runtime-v2/src/service/session-system/projects/service.js";
 
 import {
   createSidebarSectionOperation,
@@ -339,6 +340,12 @@ describe("CliService.renameProject", () => {
     });
   });
 
+  it("renames the project identified by project_id", async () => {
+    const { cli, updateDisplayName } = makeService();
+    await cli.renameProject({ project_id: 7, name: "New name" });
+    expect(updateDisplayName).toHaveBeenCalledWith({ projectId: 7 }, "New name");
+  });
+
   it("refuses a blocked name without writing", async () => {
     const { cli, updateDisplayName } = makeService({
       verdict: { pass: false, errorKind: "rejected" },
@@ -365,6 +372,59 @@ describe("CliService.renameProject", () => {
       cli.renameProject({ workspace_dir: "/w/one", name: "新名字" }),
     ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
     expect(updateDisplayName).not.toHaveBeenCalled();
+  });
+});
+
+describe("CliService project section identity", () => {
+  it("resolves the project id before moving and creating a section", async () => {
+    const resolve = vi.fn(async () => ({ projectId: 7, projectKind: "workspace", workspaceDir: "/w/one" }));
+    const move = vi.fn(async () => ({ item_type: "project", id: "/w/one", section: null, unpinned: true }));
+    const create = vi.fn(async () => ({ section: { section_id: "s", name: "Work" }, created: true }));
+    const cli = new CliService({ projectService: { resolve }, sidebarSections: { move, create } } as never);
+    await cli.moveSidebarItem({ item_type: "project", id: "project:7", section: "s" });
+    await cli.createSidebarSection({ name: "Work", target: { projectKey: "project:7" } });
+    expect(resolve).toHaveBeenCalledWith({ projectId: 7 }, false);
+    expect(move).toHaveBeenCalledWith({ item_type: "project", id: "/w/one", section: "s" });
+    expect(create).toHaveBeenCalledWith({ name: "Work", target: { projectKey: "/w/one" } });
+  });
+
+  it("rejects moving the default project by id", async () => {
+    const move = vi.fn();
+    const cli = new CliService({
+      projectService: { resolve: async () => ({ projectKind: "default", workspaceDir: null }) },
+      sidebarSections: { move },
+    } as never);
+    await expect(cli.moveSidebarItem({ item_type: "project", id: "project:1", section: "s" })).rejects.toThrow();
+    expect(move).not.toHaveBeenCalled();
+  });
+});
+
+describe("CliService.archiveProjectSessions", () => {
+  it("collects project roots from every page", async () => {
+    const listProjectRootPage = vi.fn(async (input: { cursor?: string }) => input.cursor
+      ? { sessions: [{ sessionId: "last" }], hasMore: false }
+      : { sessions: Array.from({ length: 200 }, (_, index) => ({ sessionId: `s${index}` })), hasMore: true, nextCursor: "next" });
+    const service = new ProjectService({ sessions: { listProjectRootPage } } as never);
+    const ids = await service.listRootSessionIds(7, { filter: { includeHidden: false, excludeInternalTreeSessions: false } });
+    expect(ids).toHaveLength(201);
+    expect(ids.at(-1)).toBe("last");
+    expect(listProjectRootPage).toHaveBeenCalledWith(expect.objectContaining({ projectId: 7, cursor: "next" }));
+  });
+  it("archives every returned root and reports running and failed sessions", async () => {
+    const listRootSessionIds = vi.fn(async () => ["first", "running", "failed", "last"]);
+    const archiveSessionById = vi.fn(async (id: string) => { if (id === "failed") throw new Error("failed"); });
+    const getSession = vi.fn(async (_ctx: unknown, req: { id: string }) => ({
+      session: { status: { statusType: req.id === "running" ? 1 : 0 } },
+    }));
+    const cli = new CliService({
+      projectService: { resolve: async () => ({ projectId: 7 }), listRootSessionIds },
+      applications: { session: { query: { getSession }, lifecycle: { archiveSessionById } } },
+    } as never);
+    await expect(cli.archiveProjectSessions({ project_id: 7 })).resolves.toEqual({
+      archived: ["first", "last"], skipped: ["running"], failed: ["failed"],
+    });
+    expect(listRootSessionIds).toHaveBeenCalledWith(7, expect.objectContaining({ filter: expect.objectContaining({ archived: false }) }));
+    expect(archiveSessionById).not.toHaveBeenCalledWith("running");
   });
 });
 

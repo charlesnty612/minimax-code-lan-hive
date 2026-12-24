@@ -277,7 +277,7 @@ class DrizzleProjectRepository implements ProjectRepository {
       updatedAtMs: nowMs,
     });
   }
-  async setHidden(projectId: number, hidden: boolean, nowMs: number) {
+  async setHidden(projectId: number, hidden: boolean, nowMs: number, restoreSessions = false) {
     this.options.db.transaction(
       (tx) => {
         const project = tx
@@ -293,6 +293,9 @@ class DrizzleProjectRepository implements ProjectRepository {
             ...(!hidden && project.hidden
               ? listedFirstValues(tx, nowMs, { unhide: true })
               : { hidden: hidden ? 1 : 0 }),
+            ...(!hidden && restoreSessions
+              ? { extraDataJson: sql`json_remove(${projects.extraDataJson}, '$.sidebarRemoval')` }
+              : {}),
             updatedAtMs: nowMs,
           })
           .where(eq(projects.projectId, projectId))
