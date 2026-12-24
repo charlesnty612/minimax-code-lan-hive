@@ -160,16 +160,24 @@ const WEBUI_RAIL_SESSION_MENU_HIDDEN_KEYS: ReadonlySet<string> = new Set([
   "feedback",
 ]);
 
+const WEBUI_RAIL_PROJECT_MENU_HIDDEN_KEYS: ReadonlySet<string> = new Set([
+  "move-project-up",
+  "move-project-down",
+  "show-project-in-folder",
+]);
+
 /** Drop hidden session entries and any divider left leading, trailing or doubled. */
 export function webuiRailMenuVisibleFor(
   subject: WebuiRailMenuSubject,
   state: WebuiRailMenuState,
 ): readonly WebuiRailMenuEntry[] {
   const entries = webuiRailMenuFor(subject, state);
-  if (subject !== "session") return entries;
+  const hidden = subject === "session" ? WEBUI_RAIL_SESSION_MENU_HIDDEN_KEYS
+    : subject === "project" ? WEBUI_RAIL_PROJECT_MENU_HIDDEN_KEYS : undefined;
+  if (!hidden) return entries;
   const visible: WebuiRailMenuEntry[] = [];
   for (const entry of entries) {
-    if (entry.kind === "item" && WEBUI_RAIL_SESSION_MENU_HIDDEN_KEYS.has(entry.key)) continue;
+    if (entry.kind === "item" && hidden.has(entry.key)) continue;
     if (entry.kind === "divider") {
       if (visible.length === 0 || visible[visible.length - 1]?.kind === "divider") continue;
     }

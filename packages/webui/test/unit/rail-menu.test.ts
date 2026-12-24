@@ -183,15 +183,24 @@ describe("the rail menu is declared once", () => {
     });
   });
 
-  it("leaves project, agent, block and child-session menus unchanged", () => {
-    for (const subject of ["child-session", "project", "agent", "section", "section-move", "block"] as const) {
+  it("hides project presentation entries without removing their declarations", () => {
+    for (const pinned of [false, true]) {
+      const declared = webuiRailMenuFor("project", { ...state(), pinned }).map((entry) => entry.key);
+      const visible = webuiRailMenuVisibleFor("project", { ...state(), pinned }).map((entry) => entry.key);
+      for (const key of ["move-project-up", "move-project-down", "show-project-in-folder"]) {
+        expect(declared).toContain(key);
+        expect(visible).not.toContain(key);
+      }
+      expect(visible).toEqual(["rename-project", "toggle-pin-project", "move-to-section", "archive-project-sessions", "remove-project"]);
+    }
+  });
+
+  it("leaves agent, section, block and child-session menus unchanged", () => {
+    for (const subject of ["child-session", "agent", "section", "section-move", "block"] as const) {
       expect(webuiRailMenuVisibleFor(subject, state())).toEqual(
         webuiRailMenuFor(subject, state()),
       );
     }
-    expect(webuiRailMenuVisibleFor("project", state()).map((entry) => entry.label)).toEqual(
-      expect.arrayContaining(["上移", "下移", "在文件夹中显示"]),
-    );
   });
 
   it("wires project archive for default and workspace project rows", () => {
