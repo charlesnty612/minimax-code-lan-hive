@@ -420,21 +420,21 @@ describe("15 · reveal runs and block enter markers", () => {
         { start: 6, end: 11, slot: 3 },
       ],
     });
-    expect(revealed).toContain('<span data-webui-reply-run="true" data-webui-reveal="1">hello</span>');
-    expect(revealed).toContain('<span data-webui-reply-run="true" data-webui-reveal="3">world</span>');
-    expect(revealed).not.toContain('data-webui-reveal="0"');
+    expect(revealed).toContain('<span data-webui-reply-run="true" data-webui-reply-reveal="1">hello</span>');
+    expect(revealed).toContain('<span data-webui-reply-run="true" data-webui-reply-reveal="3">world</span>');
+    expect(revealed).not.toContain('data-webui-reply-reveal="0"');
 
     const settled = render("hello world");
     expect(settled).not.toContain("data-webui-reply-run");
 
     const strong = render("**bold**", { revealRuns: [{ start: 2, end: 4, slot: 1 }] });
-    expect(strong).toContain('<strong><span data-webui-reply-run="true" data-webui-reveal="1">bo</span>ld</strong>');
+    expect(strong).toContain('<strong><span data-webui-reply-run="true" data-webui-reply-reveal="1">bo</span>ld</strong>');
 
     const code = render("```ts\nconst a = 1;\n```", {
       revealRuns: [{ start: 0, end: 21, slot: 2 }],
     });
     expect(code).toContain('data-webui-reply-run="true"');
-    expect(code).toContain('data-webui-reveal="2"');
+    expect(code).toContain('data-webui-reply-reveal="2"');
     expect(code).not.toContain('class="hljs language-ts"');
 
     const rawBullet = "[报告]\n(/repo/out.md) — 摘要";
@@ -442,7 +442,7 @@ describe("15 · reveal runs and block enter markers", () => {
       onOpenFile: true,
       revealRuns: [{ start: rawBullet.length - 2, end: rawBullet.length, slot: 3 }],
     });
-    expect(mapped).toContain('<span data-webui-reply-run="true" data-webui-reveal="3">摘要</span>');
+    expect(mapped).toContain('<span data-webui-reply-run="true" data-webui-reply-reveal="3">摘要</span>');
   });
 
   it("puts the one-off block enter class on each block carrier that supports it", () => {

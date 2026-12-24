@@ -4068,15 +4068,6 @@
       "home": "target"
     },
     {
-      "path": "client/features/turn/projection/stream-state.public.ts",
-      "layers": [
-        "view"
-      ],
-      "role": "feature-projection",
-      "business": "turn",
-      "home": "target"
-    },
-    {
       "path": "client/features/turn/projection/stream-state.ts",
       "layers": [
         "view"

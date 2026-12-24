@@ -3,7 +3,7 @@
 // transcript primitives without streaming timers, live indicators, or reveal
 // state; collapsed details mount on first open.
 
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { memo, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ReplyStreamMarkdown, ReplyRevealText, type ReplyRevealAllocator } from "./ReplyStreamMarkdown.js";
 import { ReplyActivityIndicator } from "./ReplyActivityIndicator.public.js";
 import { IconBrowser, IconBrain, IconCode, IconFile, IconHammer, IconHexagon, IconListCheck, IconMusic, IconPhoto, IconRobot, IconSearch, IconSquares, IconTarget, IconTerminal2, IconVideo, IconWorld } from "@tabler/icons-react";
@@ -38,7 +38,7 @@ import {
   ptcRunCodeTitle,
 } from "../projection/ptc-blocks.js";
 
-function ReplyToolRow({
+function ReplyToolRowView({
   tool,
   index,
   allocator,
@@ -114,6 +114,8 @@ function ReplyToolRow({
   );
 }
 
+const ReplyToolRow = memo(ReplyToolRowView);
+
 function ReplyToolDetailShell({
   title,
   children,
@@ -146,7 +148,7 @@ function formatToolInputForDisplay(value: string): string {
   return value;
 }
 
-function ReplyToolDetailSection({
+function ReplyToolDetailSectionView({
   label,
   value,
   error = false,
@@ -169,6 +171,8 @@ function ReplyToolDetailSection({
   );
 }
 
+const ReplyToolDetailSection = memo(ReplyToolDetailSectionView);
+
 function ReplyToolIcon({ category }: { readonly category: WebuiToolIcon }): ReactElement {
   const icons = {
     command: IconTerminal2, file: IconFile, code: IconCode, search: IconSearch,
@@ -181,16 +185,7 @@ function ReplyToolIcon({ category }: { readonly category: WebuiToolIcon }): Reac
   return <Glyph aria-hidden="true" size={20} stroke={1.55} />;
 }
 
-/** Tool rows remain the fallback only when the runtime diff facade is absent. */
-export function ReplyToolResults({
-  tools,
-  authoritativeDiffAvailable = false,
-  showEditToolRows = false,
-  allocator,
-  active,
-  settled,
-  revealPrefix,
-}: {
+interface ReplyToolResultsProps {
   readonly tools: readonly Record<string, unknown>[];
   readonly authoritativeDiffAvailable?: boolean;
   readonly showEditToolRows?: boolean;
@@ -198,7 +193,33 @@ export function ReplyToolResults({
   readonly active?: boolean;
   readonly settled?: boolean;
   readonly revealPrefix?: string;
-}): ReactElement | null {
+}
+
+// Streaming rebuilds the projected tool arrays every frame, but each tool item
+// keeps its object identity unless its call changed. Compare the list element
+// by element so an answer append does not re-render completed tool rows.
+function sameToolList(
+  previous: readonly Record<string, unknown>[],
+  next: readonly Record<string, unknown>[],
+): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  for (let index = 0; index < previous.length; index += 1) {
+    if (previous[index] !== next[index]) return false;
+  }
+  return true;
+}
+
+/** Tool rows remain the fallback only when the runtime diff facade is absent. */
+function ReplyToolResultsView({
+  tools,
+  authoritativeDiffAvailable = false,
+  showEditToolRows = false,
+  allocator,
+  active,
+  settled,
+  revealPrefix,
+}: ReplyToolResultsProps): ReactElement | null {
   const [expanded, setExpanded] = useState(false);
   const statsDisclosureId = useId();
   const edits = tools.filter(isWebuiEditTool);
@@ -296,23 +317,21 @@ export function ReplyToolResults({
   );
 }
 
+export const ReplyToolResults = memo(ReplyToolResultsView, (previous, next) =>
+  sameToolList(previous.tools, next.tools) &&
+  previous.authoritativeDiffAvailable === next.authoritativeDiffAvailable &&
+  previous.showEditToolRows === next.showEditToolRows &&
+  previous.allocator === next.allocator &&
+  previous.active === next.active &&
+  previous.settled === next.settled &&
+  previous.revealPrefix === next.revealPrefix,
+);
+
 export type ReplyActivityGroupItem =
   | { readonly type: "thinking"; readonly text: string; readonly durationMs?: number }
   | { readonly type: "tool"; readonly tool: Record<string, unknown> };
 
-/** Activity group: a 16px activity header and a timeline body. */
-export function ReplyActivityGroup({
-  tools,
-  authoritativeDiffAvailable = false,
-  activityItems,
-  initiallyExpanded = false,
-  allocator,
-  active,
-  settled,
-  streaming,
-  processingStartedAtMs,
-  revealPrefix,
-}: {
+interface ReplyActivityGroupProps {
   readonly tools: readonly Record<string, unknown>[];
   readonly authoritativeDiffAvailable?: boolean;
   readonly activityItems?: readonly ReplyActivityGroupItem[];
@@ -323,7 +342,44 @@ export function ReplyActivityGroup({
   readonly streaming?: boolean;
   readonly processingStartedAtMs?: number;
   readonly revealPrefix?: string;
-}): ReactElement | null {
+}
+
+function sameActivityItems(
+  previous: readonly ReplyActivityGroupItem[] | undefined,
+  next: readonly ReplyActivityGroupItem[] | undefined,
+): boolean {
+  if (previous === next) return true;
+  if (!previous || !next || previous.length !== next.length) return false;
+  for (let index = 0; index < previous.length; index += 1) {
+    const left = previous[index];
+    const right = next[index];
+    if (!left || !right) {
+      if (left !== right) return false;
+      continue;
+    }
+    if (left.type !== right.type) return false;
+    if (left.type === "thinking" && right.type === "thinking") {
+      if (left.text !== right.text || left.durationMs !== right.durationMs) return false;
+    } else if (left.type === "tool" && right.type === "tool") {
+      if (left.tool !== right.tool) return false;
+    }
+  }
+  return true;
+}
+
+/** Activity group: a 16px activity header and a timeline body. */
+function ReplyActivityGroupView({
+  tools,
+  authoritativeDiffAvailable = false,
+  activityItems,
+  initiallyExpanded = false,
+  allocator,
+  active,
+  settled,
+  streaming,
+  processingStartedAtMs,
+  revealPrefix,
+}: ReplyActivityGroupProps): ReactElement | null {
   const toolActive = tools.some((tool) => {
     const status = toolCallStatus(tool);
     return status === "pending" || status === "running";
@@ -389,7 +445,20 @@ export function ReplyActivityGroup({
   );
 }
 
-export function ReplyThinkingBlock({
+export const ReplyActivityGroup = memo(ReplyActivityGroupView, (previous, next) =>
+  sameToolList(previous.tools, next.tools) &&
+  previous.authoritativeDiffAvailable === next.authoritativeDiffAvailable &&
+  sameActivityItems(previous.activityItems, next.activityItems) &&
+  previous.initiallyExpanded === next.initiallyExpanded &&
+  previous.allocator === next.allocator &&
+  previous.active === next.active &&
+  previous.settled === next.settled &&
+  previous.streaming === next.streaming &&
+  previous.processingStartedAtMs === next.processingStartedAtMs &&
+  previous.revealPrefix === next.revealPrefix,
+);
+
+function ReplyThinkingBlockView({
   text,
   durationMs,
   summaryLabel,
@@ -504,3 +573,5 @@ export function ReplyThinkingBlock({
     </section>
   );
 }
+
+export const ReplyThinkingBlock = memo(ReplyThinkingBlockView);

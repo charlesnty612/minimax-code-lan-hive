@@ -7,9 +7,9 @@ import type {
 import { isMarkdownMermaidFence } from "../contracts/markdown.js";
 import {
   highlightMarkdownCodeFence,
+  highlightMarkdownCodeFenceInSlices,
   markdownCodeFenceGutter,
   markdownCodeFenceLanguage,
-  peekMarkdownCodeFenceHighlight,
 } from "./code-fence.js";
 import {
   buildInlineNodes,
@@ -115,20 +115,20 @@ export function buildMarkdownBlocks(
       let highlighted: string | undefined;
       let highlightPending = false;
       if (language !== undefined) {
-        const cached = peekMarkdownCodeFenceHighlight(language, text);
-        if (cached.hit) {
-          highlighted = cached.html;
+        if (options.budget === undefined) {
+          // Static/history parses keep the exact whole-block hljs output.
+          highlighted = highlightMarkdownCodeFence(text, language);
         } else {
-          // Highlighting a fresh fence is the expensive step of this slice:
-          // skip it when the remaining budget cannot cover even a small fence
-          // and let a later slice upgrade the same code in place.
-          const estimate = Math.min(2, 0.2 + text.length * 0.0005);
-          const budget = options.budget;
-          if (budget !== undefined && budget.deadline - budget.now() < estimate) {
+          // Live slices highlight in line batches from the line cache: the
+          // growing fence reuses completed lines, and an exhausted deadline
+          // leaves the rest as plain text for a later slice instead of
+          // blocking this frame. The settled static render above replaces the
+          // live model with the whole-block result.
+          const sliced = highlightMarkdownCodeFenceInSlices(text, language, options.budget);
+          highlighted = sliced.html;
+          if (sliced.pending) {
             highlightPending = true;
             if (options.work) options.work.highlightPending = true;
-          } else {
-            highlighted = highlightMarkdownCodeFence(text, language);
           }
         }
       }

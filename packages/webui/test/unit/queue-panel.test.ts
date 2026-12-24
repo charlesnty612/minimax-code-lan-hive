@@ -384,11 +384,11 @@ describe("immediate queue send workflow", () => {
       submit: () => new Promise<void>((resolve) => { finish = resolve; }), refreshHistory: async () => undefined });
     workflow.start();
     const pending = workflow.send({ sessionId: "mvs_a", itemId: "q1" });
-    store.updateSession("mvs_a", (current) => ({ ...current, stream: { ...current.stream,
-      messages: [{ id: "different", answer: "把测试跑一遍", thinking: "", role: "user", sourceMessageId: "another-queue" }] } }));
+    store.updateSession("mvs_a", (current) => ({ ...current, reply: { ...current.reply,
+      records: [{ id: "different", answer: "把测试跑一遍", thinking: "", role: "user", sourceMessageId: "another-queue" }] } }));
     expect(store.readSession("mvs_a").transcript.queueSends?.[0]?.phase).toBe("pending");
-    store.updateSession("mvs_a", (current) => ({ ...current, stream: { ...current.stream,
-      messages: [{ id: "canonical-user", answer: "把测试跑一遍", thinking: "", role: "user", sourceMessageId: "q1" }] } }));
+    store.updateSession("mvs_a", (current) => ({ ...current, reply: { ...current.reply,
+      records: [{ id: "canonical-user", answer: "把测试跑一遍", thinking: "", role: "user", sourceMessageId: "q1" }] } }));
     finish(); await pending;
     expect(store.readSession("mvs_a").transcript.queueSends?.[0]).toMatchObject({ phase: "confirmed", messageId: "canonical-user" });
     workflow.dispose();

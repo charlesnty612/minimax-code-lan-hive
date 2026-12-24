@@ -12,9 +12,9 @@ import {
   parseMarkdownDocumentWithWork,
 } from "../../src/client/features/markdown/projection/parse-document.js";
 import {
-  clearMarkdownHighlightCache,
-  highlightMarkdownCodeFence,
-  markdownHighlightCacheSize,
+  MARKDOWN_HIGHLIGHT_LINE_CACHE_LIMIT,
+  highlightMarkdownCodeFenceInSlices,
+  peekMarkdownCodeFenceHighlight,
 } from "../../src/client/features/markdown/projection/code-fence.js";
 import {
   DEFAULT_MARKDOWN_WINDOW_MAX_LENGTH,
@@ -193,6 +193,22 @@ describe("bounded markdown window", () => {
     expect(renderBlocks(markdownWindowBlocks(withDefinition))).toContain('href="https://example.com"');
   });
 
+  it("keeps frozen blocks structural when a later definition unfreezes them under an exhausted budget", () => {
+    const text = "前言。\n\n见 [文档][ref]。\n\n下一段。\n\n";
+    const initial = updateMarkdownWindow(undefined, text);
+    assertWindowInvariants(initial);
+    expect(initial.frozenPrefix.startsWith("前言。")).toBe(true);
+    expect(initial.frozenPrefix).toContain("[文档][ref]");
+
+    const unfrozen = updateMarkdownWindow(initial, `${text}[ref]: https://example.com\n`, {
+      budget: { now: () => 10, deadline: 5 },
+    });
+    expect(unfrozen.frozenPrefix).toBe("前言。\n\n");
+    expect(unfrozen.frozenBlocks.some((block) => block.type === "paragraph")).toBe(true);
+    expect(unfrozen.frozenBlocks.every((block) => block.type !== "plain-text")).toBe(true);
+    assertWindowInvariants(unfrozen);
+  });
+
   it("carries link reference definitions from the frozen prefix into tail parsing", () => {
     const source = "[ref]: https://example.org\n\n已有段落。\n\n见 [文档][ref]。";
     const state = updateMarkdownWindow(undefined, source);
@@ -217,8 +233,8 @@ describe("bounded markdown window", () => {
     expect(JSON.stringify(first.frozenBlocks)).not.toContain("runs");
     const markup = renderBlocks(markdownWindowBlocks(first));
     expect(markup).toContain('data-webui-reply-run="true"');
-    expect(markup).toContain('data-webui-reveal="2"');
-    expect(markup).not.toContain('data-webui-reveal="0"');
+    expect(markup).toContain('data-webui-reply-reveal="2"');
+    expect(markup).not.toContain('data-webui-reply-reveal="0"');
 
     const frozenOnly = updateMarkdownWindow(first, source, {
       revealRuns: [{ start: 0, end: 4, slot: 1 }],
@@ -277,7 +293,6 @@ describe("markdown parse budget and stable keys", () => {
   });
 
   it("defers a fresh code highlight when the remaining budget is short, then upgrades it from cache", () => {
-    clearMarkdownHighlightCache();
     const fence = "```ts\nconst a = 1;\n```";
     const work = { truncated: false, highlightPending: false };
     let call = 0;
@@ -299,7 +314,9 @@ describe("markdown parse budget and stable keys", () => {
     expect(generousWork.highlightPending).toBe(false);
     expect(upgradedBlock?.type === "code" && upgradedBlock.highlightPending).toBeUndefined();
     expect(upgradedBlock?.type === "code" ? upgradedBlock.highlightedHtml : undefined).toContain("hljs-");
-    expect(markdownHighlightCacheSize()).toBe(1);
+    const cachedLine = peekMarkdownCodeFenceHighlight("ts", "const a = 1;");
+    expect(cachedLine.hit).toBe(true);
+    expect(cachedLine.html).toContain("hljs-");
 
     // A cached highlight is reused even under a slice that refuses new highlights.
     const cachedWork = { truncated: false, highlightPending: false };
@@ -312,13 +329,43 @@ describe("markdown parse budget and stable keys", () => {
     expect(cached.model.blocks[0]?.type === "code" ? cached.model.blocks[0].highlightedHtml : undefined).toContain("hljs-");
   });
 
-  it("bounds the shared code highlight cache", () => {
-    clearMarkdownHighlightCache();
-    for (let index = 0; index < 140; index += 1) {
-      highlightMarkdownCodeFence(`const value${index} = ${index};`, "ts");
+  it("highlights a growing fence line by line and reuses the cached lines", () => {
+    const text = "const first = 1;\nconst second = 2;\nconst third = 3;";
+    let calls = 0;
+    const firstSlice = highlightMarkdownCodeFenceInSlices(text, "ts", {
+      now: () => {
+        calls += 1;
+        return calls === 1 ? 0 : 10;
+      },
+      deadline: 5,
+    });
+    expect(firstSlice.pending).toBe(true);
+    expect(firstSlice.html).toContain("hljs-keyword");
+    expect(firstSlice.html).toContain("const second = 2;");
+    expect(firstSlice.html).toContain("const third = 3;");
+    expect(peekMarkdownCodeFenceHighlight("ts", "const first = 1;").hit).toBe(true);
+    expect(peekMarkdownCodeFenceHighlight("ts", "const second = 2;").hit).toBe(false);
+    expect(peekMarkdownCodeFenceHighlight("ts", "const first = 1;").html).toContain("hljs-keyword");
+
+    const secondSlice = highlightMarkdownCodeFenceInSlices(text, "ts", { now: () => 0, deadline: 100 });
+    expect(secondSlice.pending).toBe(false);
+    expect(secondSlice.html).toContain("hljs-keyword");
+    expect(secondSlice.html).not.toContain("const second = 2;");
+    expect(secondSlice.html).toContain('<span class="hljs-keyword">const</span> second');
+  });
+
+  it("bounds the shared line highlight cache", () => {
+    const total = MARKDOWN_HIGHLIGHT_LINE_CACHE_LIMIT + 20;
+    for (let index = 0; index < total; index += 1) {
+      highlightMarkdownCodeFenceInSlices(`const lruValue${index} = ${index};`, "ts", {
+        now: () => 0,
+        deadline: 100,
+      });
     }
-    expect(markdownHighlightCacheSize()).toBeLessThanOrEqual(128);
-    clearMarkdownHighlightCache();
+    expect(peekMarkdownCodeFenceHighlight("ts", "const lruValue0 = 0;").hit).toBe(false);
+    expect(peekMarkdownCodeFenceHighlight("ts", "const lruValue19 = 19;").hit).toBe(false);
+    expect(peekMarkdownCodeFenceHighlight("ts", "const lruValue20 = 20;").hit).toBe(true);
+    expect(peekMarkdownCodeFenceHighlight("ts", `const lruValue${total - 1} = ${total - 1};`).hit).toBe(true);
   });
 
   it("degrades a budget-exhausted tail to plain text and upgrades it on the next slice", () => {
@@ -354,13 +401,13 @@ describe("markdown parse budget and stable keys", () => {
   });
 
   it("clears a reveal marker only from the element that animated", () => {
-    const attrs = new Map([["data-webui-reveal", "0"]]);
+    const attrs = new Map([["data-webui-reply-reveal", "0"]]);
     const element = {
       hasAttribute: (name: string) => attrs.has(name),
       removeAttribute: (name: string) => { attrs.delete(name); },
     };
     clearMarkdownRevealMarker({ target: element });
-    expect(attrs.has("data-webui-reveal")).toBe(false);
+    expect(attrs.has("data-webui-reply-reveal")).toBe(false);
     const other = new Map([["data-webui-reply-run", "true"]]);
     const target = {
       hasAttribute: (name: string) => other.has(name),

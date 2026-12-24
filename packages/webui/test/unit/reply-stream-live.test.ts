@@ -147,6 +147,26 @@ describe("reply stream frame port", () => {
     expect(state.commit).toEqual({ seq: 1, frames: 50, settleImmediately: true });
   });
 
+  it("keeps a 49-frame burst unsettled and settles only at the 50-frame limit", () => {
+    const harness = createFakeScheduler();
+    let state = initialReplyStreamState;
+    let commits = 0;
+    const port = createReplyStreamFramePort((update) => {
+      state = update(state);
+      commits += 1;
+    }, harness.scheduler);
+    for (let index = 0; index < 49; index += 1) {
+      port.accept(frame({
+        type: "agent_message_chunk",
+        agent_message_chunk: { msg_id: "burst49", msg_content: "a" },
+      }));
+    }
+    harness.runMicrotasks();
+    expect(commits).toBe(1);
+    expect(state.records[0]?.answer).toBe("a".repeat(49));
+    expect(state.commit).toEqual({ seq: 1, frames: 49 });
+  });
+
   it("commits at most once per display frame and keeps small commits unsettled", () => {
     const harness = createFakeScheduler();
     let state = initialReplyStreamState;

@@ -12,15 +12,8 @@ import {
 import type { TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
 import { reduceReplyStreamFrame } from "../../src/client/features/reply-stream/projection/streaming-reply.js";
-import { webuiSessionStatusType } from "../../src/client/features/turn/projection/stream-state.public.js";
 
 const frame = (dataJson: string) => ({ dataJson });
-
-describe("session stream recovery status", () => {
-  it("recognizes the numeric SessionStatusInfoView started status", () => {
-    expect(webuiSessionStatusType({ statusType: 1 })).toBe("started");
-  });
-});
 
 describe("WebUI mixed stream reducer", () => {
   it("projects the latest inner context record from a batch and retains it across context-free batches", () => {

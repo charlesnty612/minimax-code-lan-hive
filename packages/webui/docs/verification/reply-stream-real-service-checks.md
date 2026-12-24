@@ -39,7 +39,7 @@ reduced-motion, interrupt or completion; leave collapsed content unmounted.
 
 ## Reveal animation rhythm
 
-Live answer runs render as `<span data-webui-reply-run="true" data-webui-reveal="0|1|2|3">` and are
+Live answer runs render as `<span data-webui-reply-run="true" data-webui-reply-reveal="0|1|2|3">` and are
 styled in `client/styles/markdown.css` by `webui-markdown-reveal-fade` over
 `var(--webui-motion-duration-surface)` (180 ms). Whole inserted blocks use
 `.webui-markdown-block-enter` with the same keyframe.
@@ -50,7 +50,10 @@ styled in `client/styles/markdown.css` by `webui-markdown-reveal-fade` over
 - Code points past the fourth run in one commit merge into a settled run at opacity 1 with no
   animation attributes.
 - Code-fence text animates by run, but fence lines and the line-number gutter do not; a highlighting
-  upgrade after a line completes neither resets opacity nor replays earlier runs.
+  upgrade after a line completes neither resets opacity nor replays earlier runs. A live fence over the
+  slice budget upgrades line by line from the per-line highlight cache (already completed lines are
+  reused, the rest stay escaped plain text until a later slice); multi-line tokens can show line-local
+  colouring until the settled static render highlights the whole fence.
 - Tool row labels and expanded tool detail text (input/result/error) share the same budgeted
   reveal rather than being excluded from it; text that already existed when a collapsed detail
   first expands is registered as settled, so only later growth reveals.

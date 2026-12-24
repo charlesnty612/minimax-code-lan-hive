@@ -224,44 +224,21 @@ export function ReplyStreamMarkdown({
   return <MarkdownDocument blocks={blocks} onOpenFile={onOpenFile} workspaceDir={workspaceDir} />;
 }
 
-/** Plain streaming text (tool labels, inputs, results) uses the same budget. */
-export function ReplyRevealText({
-  allocator,
-  textKey,
+/** Renders text split by the reveal ranges of one budgeted commit. */
+export function ReplyRevealSpans({
   text,
-  active,
-  settledOnMount = false,
-  ranges: suppliedRanges,
+  ranges,
 }: {
-  readonly allocator?: ReplyRevealAllocator;
-  readonly textKey: string;
   readonly text: string;
-  readonly active?: boolean;
-  readonly settledOnMount?: boolean;
-  /** Precomputed ranges for SSR snapshots and focused tests. */
-  readonly ranges?: readonly MarkdownRevealRange[];
+  readonly ranges: readonly MarkdownRevealRange[];
 }): ReactElement {
-  const [ranges, setRanges] = useState<readonly MarkdownRevealRange[]>(suppliedRanges ?? []);
-  const reportRef = useRef<{ readonly key: string; readonly text: string; readonly active: boolean } | undefined>(undefined);
-  const activeNow = active === true;
-
-  useLayoutEffect(() => {
-    if (suppliedRanges !== undefined || !allocator) return;
-    const previous = reportRef.current;
-    if (previous && previous.key === textKey && previous.text === text && previous.active === activeNow) return;
-    reportRef.current = { key: textKey, text, active: activeNow };
-    const next = allocator.report(textKey, text, activeNow, { settledOnMount });
-    setRanges((current) => (sameMarkdownRanges(current, next) ? current : next));
-  });
-
-  const shownRanges = suppliedRanges ?? ranges;
-  if (shownRanges.length === 0) return <>{text}</>;
+  if (ranges.length === 0) return <>{text}</>;
   const out: ReactElement[] = [];
   let cursor = 0;
-  for (const range of shownRanges) {
+  for (const range of ranges) {
     if (range.start > cursor) out.push(<span key={`t-${cursor}`}>{text.slice(cursor, range.start)}</span>);
     out.push(
-      <span key={`r-${range.start}`} data-webui-reply-run="true" data-webui-reveal={range.slot}>
+      <span key={`r-${range.start}`} data-webui-reply-run="true" data-webui-reply-reveal={range.slot}>
         {text.slice(range.start, range.end)}
       </span>,
     );
@@ -269,4 +246,34 @@ export function ReplyRevealText({
   }
   if (cursor < text.length) out.push(<span key={`t-${cursor}`}>{text.slice(cursor)}</span>);
   return <>{out}</>;
+}
+
+/** Plain streaming text (tool labels, inputs, results) uses the same budget. */
+export function ReplyRevealText({
+  allocator,
+  textKey,
+  text,
+  active,
+  settledOnMount = false,
+}: {
+  readonly allocator?: ReplyRevealAllocator;
+  readonly textKey: string;
+  readonly text: string;
+  readonly active?: boolean;
+  readonly settledOnMount?: boolean;
+}): ReactElement {
+  const [ranges, setRanges] = useState<readonly MarkdownRevealRange[]>([]);
+  const reportRef = useRef<{ readonly key: string; readonly text: string; readonly active: boolean } | undefined>(undefined);
+  const activeNow = active === true;
+
+  useLayoutEffect(() => {
+    if (!allocator) return;
+    const previous = reportRef.current;
+    if (previous && previous.key === textKey && previous.text === text && previous.active === activeNow) return;
+    reportRef.current = { key: textKey, text, active: activeNow };
+    const next = allocator.report(textKey, text, activeNow, { settledOnMount });
+    setRanges((current) => (sameMarkdownRanges(current, next) ? current : next));
+  });
+
+  return <ReplyRevealSpans text={text} ranges={ranges} />;
 }

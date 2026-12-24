@@ -8,6 +8,7 @@ import { initialTurnStreamState } from "../../src/client/features/turn/contracts
 import { WebuiReplyTranscript } from "../../src/client/features/reply-stream/ui/ReplyTranscript.public.js";
 import {
   createReplyRevealAllocator,
+  ReplyRevealSpans,
   ReplyRevealText,
 } from "../../src/client/features/reply-stream/ui/ReplyStreamMarkdown.js";
 import type { WebuiApplicationSessionState } from "../../src/client/application/state.js";
@@ -88,24 +89,22 @@ describe("reply reveal allocator", () => {
 
   it("renders revealed runs as markers and keeps overflow text intact", () => {
     const overflow = renderToStaticMarkup(
-      createElement(ReplyRevealText, { textKey: "e", text: "full text visible", active: true, ranges: [] }),
+      createElement(ReplyRevealText, { textKey: "e", text: "full text visible", active: true }),
     );
     expect(overflow).toContain("full text visible");
     expect(overflow).not.toContain("data-webui-reply-run");
 
     const partial = renderToStaticMarkup(
-      createElement(ReplyRevealText, {
-        textKey: "f",
+      createElement(ReplyRevealSpans, {
         text: "abcdefghij",
-        active: true,
         ranges: [
           { start: 0, end: 4, slot: 0 },
           { start: 4, end: 10, slot: 1 },
         ],
       }),
     );
-    expect(partial).toContain('data-webui-reveal="0"');
-    expect(partial).toContain('data-webui-reveal="1"');
+    expect(partial).toContain('data-webui-reply-reveal="0"');
+    expect(partial).toContain('data-webui-reply-reveal="1"');
     expect(partial.replace(/<[^>]*>/gu, "")).toBe("abcdefghij");
   });
 });

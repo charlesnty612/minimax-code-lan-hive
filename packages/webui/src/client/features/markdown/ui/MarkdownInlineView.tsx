@@ -15,7 +15,7 @@ export function MarkdownTextRuns({ runs }: { readonly runs: readonly MarkdownTex
               <span
                 key={`run-${index}`}
                 data-webui-reply-run="true"
-                data-webui-reveal={run.reveal}
+                data-webui-reply-reveal={run.reveal}
               >
                 {run.text}
               </span>
@@ -56,7 +56,7 @@ function fileReferenceAnchor(
     </>
   );
   return reveal !== undefined
-    ? <span key={key} data-webui-reply-run="true" data-webui-reveal={reveal}>{content}</span>
+    ? <span key={key} data-webui-reply-run="true" data-webui-reply-reveal={reveal}>{content}</span>
     : <Fragment key={key}>{content}</Fragment>;
 }
 

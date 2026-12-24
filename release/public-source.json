@@ -5964,7 +5964,6 @@
     "packages/webui/src/client/features/turn/contracts/turn-command-views.ts",
     "packages/webui/src/client/features/turn/contracts/turn-commands.ts",
     "packages/webui/src/client/features/turn/contracts/turn-stream.ts",
-    "packages/webui/src/client/features/turn/projection/stream-state.public.ts",
     "packages/webui/src/client/features/turn/projection/turn-recovery.ts",
     "packages/webui/src/client/features/turn/projection/turn-stream.ts",
     "packages/webui/src/client/features/workspace/application/workspace-archive-owner.ts",

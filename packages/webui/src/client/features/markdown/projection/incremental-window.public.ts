@@ -308,6 +308,14 @@ export function updateMarkdownWindow(
     ...(budget !== undefined ? { budget } : {}),
     trackOffsets: true,
   } satisfies ParseMarkdownDocumentOptions;
+  // Frozen blocks are an invariant of the window: they are always complete
+  // top-level blocks, never a budget-degraded plain-text placeholder. Parsing
+  // them without a budget keeps that invariant even when a link reference
+  // definition unfreezes a block after the frame budget is spent.
+  const frozenParseOptions = {
+    ...(options.workspaceDir !== undefined ? { workspaceDir: options.workspaceDir } : {}),
+    trackOffsets: true,
+  } satisfies ParseMarkdownDocumentOptions;
 
   // A link reference definition arriving later can resolve an unresolved
   // reference in a frozen block: unfreeze that block back into the window.
@@ -318,7 +326,7 @@ export function updateMarkdownWindow(
     const affected = findEarliestUsageTokenStart(frozenPrefix, tailDefinitions);
     if (affected === undefined || affected >= frozenPrefix.length) break;
     frozenPrefix = frozenPrefix.slice(0, affected);
-    frozenBlocks = parseMarkdownDocument(frozenPrefix, { ...baseParseOptions }).blocks;
+    frozenBlocks = parseMarkdownDocument(frozenPrefix, frozenParseOptions).blocks;
     referencePrelude = extractReferencePrelude(frozenPrefix);
   }
 
@@ -340,7 +348,7 @@ export function updateMarkdownWindow(
         const affectedInFrozen = findEarliestUsageTokenStart(frozenPrefix, remainingDefinitions);
         if (affectedInFrozen !== undefined) {
           frozenPrefix = frozenPrefix.slice(0, affectedInFrozen);
-          frozenBlocks = parseMarkdownDocument(frozenPrefix, { ...baseParseOptions }).blocks;
+          frozenBlocks = parseMarkdownDocument(frozenPrefix, frozenParseOptions).blocks;
           referencePrelude = extractReferencePrelude(frozenPrefix);
           cut = 0;
         }

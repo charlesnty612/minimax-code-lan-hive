@@ -924,7 +924,7 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // Streaming reply runs and a live block's one-off entrance both read the
       // shared surface duration, which already collapses; their reduced-motion
       // rule names the animation explicitly so a run never flashes.
-      "[data-webui-reply-run][data-webui-reveal], .webui-markdown-block-enter",
+      "[data-webui-reply-run][data-webui-reply-reveal], .webui-markdown-block-enter",
     ]);
   });
 

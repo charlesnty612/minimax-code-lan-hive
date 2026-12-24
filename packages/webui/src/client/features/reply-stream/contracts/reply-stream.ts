@@ -34,7 +34,7 @@ export const initialReplyStreamState: ReplyStreamState = { records: [] };
 export const REPLY_REVEAL_SLOT_COUNT = 4;
 export const REPLY_REVEAL_RUN_MAX_CODE_POINTS = 24;
 /** A commit that coalesced at least this many frames skips reveal animation. */
-export const REPLY_BURST_FRAME_LIMIT = 8;
+export const REPLY_BURST_FRAME_LIMIT = 50;
 
 /** One commit's identity and size, read by the live view to settle a burst. */
 export interface ReplyStreamCommit {

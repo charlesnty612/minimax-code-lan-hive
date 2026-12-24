@@ -60,7 +60,6 @@ describe("V30 · publication replaced the ledger, and nothing excuses a private 
     const published = [
       "features/sessions/application/session-catalog.public.ts",
       "features/sessions/projection/action-requests.public.ts",
-      "features/turn/projection/stream-state.public.ts",
       "features/workspace/projection/workspace-name.public.ts",
       "features/goal/bindings/goal-owner.public.ts",
       "features/interactions/bindings/interaction-owner.public.ts",

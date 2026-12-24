@@ -151,5 +151,5 @@ export function markdownBlockKey(block: MarkdownBlock, index: number): string {
 export function clearMarkdownRevealMarker(event: { readonly target?: unknown }): void {
   const target = event.target as { hasAttribute?: (name: string) => boolean; removeAttribute?: (name: string) => void } | null | undefined;
   if (!target || typeof target.hasAttribute !== "function" || typeof target.removeAttribute !== "function") return;
-  if (target.hasAttribute("data-webui-reveal")) target.removeAttribute("data-webui-reveal");
+  if (target.hasAttribute("data-webui-reply-reveal")) target.removeAttribute("data-webui-reply-reveal");
 }
