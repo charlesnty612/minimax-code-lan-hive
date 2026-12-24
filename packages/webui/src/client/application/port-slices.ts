@@ -116,6 +116,8 @@ const SESSIONS_KEYS = [
   "setSidebarSessionOrder",
   "setSidebarPinnedOrder",
   "renameProject",
+  "archiveProjectSessions",
+  "manageHiddenProjects",
   "listArchivedSessions",
   "loadSessions",
   "loadSessionTree",

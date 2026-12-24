@@ -146,6 +146,8 @@ import {
   SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME,
   SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME,
   RENAME_PROJECT_OPERATION_NAME,
+  ARCHIVE_PROJECT_SESSIONS_OPERATION_NAME,
+  MANAGE_HIDDEN_PROJECTS_OPERATION_NAME,
   LIST_WORKSPACE_FILE_TREE_OPERATION_NAME,
   LIST_WORKSPACE_REVIEW_FILE_DIFFS_OPERATION_NAME,
   MUTATE_WORKSPACE_GIT_OPERATION_NAME,
@@ -355,6 +357,8 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     setSidebarPinnedOrder: (body) =>
       request(SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME, body),
     renameProject: (body) => request(RENAME_PROJECT_OPERATION_NAME, body),
+    archiveProjectSessions: (body) => request(ARCHIVE_PROJECT_SESSIONS_OPERATION_NAME, body),
+    manageHiddenProjects: (body) => request(MANAGE_HIDDEN_PROJECTS_OPERATION_NAME, body),
     loadSessions: (cursor) =>
       request(LIST_SESSIONS_OPERATION_NAME, {
         name: "main",

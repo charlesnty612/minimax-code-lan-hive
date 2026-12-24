@@ -72,6 +72,8 @@ export function createSessionsAdapter(
   | "setSidebarSessionOrder"
   | "setSidebarPinnedOrder"
   | "renameProject"
+  | "archiveProjectSessions"
+  | "manageHiddenProjects"
   | "getSessionTree"
   | "archiveSession"
   | "deleteSession"
@@ -154,6 +156,15 @@ export function createSessionsAdapter(
 
     async renameProject(request) {
       return requireCliService(host).renameProject(request);
+    },
+
+    async archiveProjectSessions(request) {
+      const result = await requireCliService(host).archiveProjectSessions(request);
+      for (const id of result.archived) await releaseSessionIfItEnded(options, id, { success: true });
+      return result;
+    },
+    async manageHiddenProjects(request) {
+      return requireCliService(host).manageHiddenProjects(request);
     },
 
     async getSessionTree(request) {

@@ -312,6 +312,8 @@ export interface WebuiHarnessPort {
   renameProject?(
     request: import("../shared/contracts/session.js").WebuiProjectRenameRequest,
   ): Promise<import("../shared/contracts/session.js").WebuiProjectRenameResult>;
+  archiveProjectSessions?(request: { readonly project_id: number }): Promise<{ readonly archived: readonly string[]; readonly skipped: readonly string[]; readonly failed: readonly string[] }>;
+  manageHiddenProjects?(request: import("../shared/operation-names.js").OperationSpec["manageHiddenProjects"]["request"]): Promise<import("../shared/operation-names.js").OperationSpec["manageHiddenProjects"]["response"]>;
   listSessions(request: WebuiSessionListRequest): Promise<WebuiSessionPage>;
   getSessionTree(
     request: WebuiSessionTreeRequest,

@@ -82,7 +82,7 @@ export interface ProjectRepository {
     nowMs: number,
   ): Promise<ProjectRecord | undefined>;
   setPinned(projectId: number, pinned: boolean, nowMs: number): Promise<ProjectRecord | undefined>;
-  setHidden(projectId: number, hidden: boolean, nowMs: number): Promise<ProjectRecord | undefined>;
+  setHidden(projectId: number, hidden: boolean, nowMs: number, restoreSessions?: boolean): Promise<ProjectRecord | undefined>;
   /**
    * Lists one task again although its project was removed from the sidebar
    * before it was created, e.g. after the user unpins it. Other old tasks stay

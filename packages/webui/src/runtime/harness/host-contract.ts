@@ -180,6 +180,8 @@ export interface WebuiRuntimeCliService {
   renameProject(
     request: WebuiHostRequest<"renameProject">,
   ): Promise<HostResult<"renameProject">>;
+  archiveProjectSessions(request: WebuiHostRequest<"archiveProjectSessions">): Promise<HostResult<"archiveProjectSessions">>;
+  manageHiddenProjects(request: WebuiHostRequest<"manageHiddenProjects">): Promise<HostResult<"manageHiddenProjects">>;
   /**
    * The projects together with the sessions under them.
    *

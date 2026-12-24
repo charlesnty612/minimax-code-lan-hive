@@ -740,6 +740,8 @@ export function WebuiClientFoundationApp(
     onRenameProject: handleRenameProject,
     onToggleProjectPin: handleToggleProjectPin,
     onArchiveProject: handleArchiveProject,
+    onRemoveProject: handleRemoveProject,
+    onRestoreProject: handleRestoreProject,
     onRenameSession: handleRenameSession,
     onToggleSessionPin: handleToggleSessionPin,
     onArchiveSession: handleArchiveSession,
@@ -1549,6 +1551,7 @@ export function WebuiClientFoundationApp(
                 else setPageError("当前连接无法打开独立 Design 页面。");
               }}
               selectedSessionId={selectedSessionId}
+              onRestoreProject={handleRestoreProject}
               hasSearchResults={railPage.sessions.length > 0}
               projectList={{
                 teamModeLabel: props.teamModeLabel, page: railPage, treePage: railTreePage,
@@ -1575,6 +1578,7 @@ export function WebuiClientFoundationApp(
                 onToggleAgentPin,
                 onRenameProject: handleRenameProject, onToggleProjectPin: handleToggleProjectPin,
                 onArchiveProject: handleArchiveProject, onRenameSession: handleRenameSession,
+                onRemoveProject: handleRemoveProject,
                 onToggleSessionPin: handleToggleSessionPin,
                 onArchiveSession: handleArchiveSession, onForkSession: handleForkSession,
                 onCopySession: handleCopySession, onExportSession: handleExportSession,

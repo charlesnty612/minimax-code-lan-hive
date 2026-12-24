@@ -488,6 +488,8 @@ export function createOperationRegistry(
   registerOperation(registry, entry("setSidebarSessionOrder"));
   registerOperation(registry, entry("setSidebarPinnedOrder"));
   registerOperation(registry, entry("renameProject"));
+  registerOperation(registry, entry("archiveProjectSessions"));
+  registerOperation(registry, entry("manageHiddenProjects"));
   registerOperation(registry, entry("reportMiniAppSurfaces"));
   registerOperation(registry, entry("listMiniAppLaunchpad"));
   registerOperation(registry, entry("getMiniAppCreation"));

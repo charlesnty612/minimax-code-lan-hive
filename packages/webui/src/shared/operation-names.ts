@@ -22,6 +22,8 @@ export const SET_SIDEBAR_BLOCK_ORDER_OPERATION_NAME = "setSidebarBlockOrder" as 
 export const SET_SIDEBAR_SESSION_ORDER_OPERATION_NAME = "setSidebarSessionOrder" as const;
 export const SET_SIDEBAR_PINNED_ORDER_OPERATION_NAME = "setSidebarPinnedOrder" as const;
 export const RENAME_PROJECT_OPERATION_NAME = "renameProject" as const;
+export const ARCHIVE_PROJECT_SESSIONS_OPERATION_NAME = "archiveProjectSessions" as const;
+export const MANAGE_HIDDEN_PROJECTS_OPERATION_NAME = "manageHiddenProjects" as const;
 export const GET_SESSION_TREE_OPERATION_NAME = "getSessionTree" as const;
 export const CREATE_SESSION_OPERATION_NAME = "createSession" as const;
 export const GET_SESSION_OPERATION_NAME = "getSession" as const;
@@ -666,6 +668,14 @@ export interface OperationSpec {
   renameProject: {
     request: WebuiProjectRenameRequest;
     response: WebuiProjectRenameResult;
+  };
+  archiveProjectSessions: {
+    request: { readonly project_id: number };
+    response: { readonly archived: readonly string[]; readonly skipped: readonly string[]; readonly failed: readonly string[] };
+  };
+  manageHiddenProjects: {
+    request: { readonly action: "list" | "hide" | "restore"; readonly project_id?: number };
+    response: { readonly projects: readonly { readonly project_id: number; readonly name: string; readonly workspace_dir?: string }[] };
   };
   getSessionTree: {
     request: WebuiSessionTreeRequest;

@@ -134,6 +134,7 @@ interface RailMenuHandlers {
   readonly onMoveAgentDown?: () => void;
   readonly onUnpinAgent?: () => void;
   readonly onArchiveProject?: (project: WebuiProjectGroup) => void;
+  readonly onRemoveProject?: (project: WebuiProjectGroup) => void;
 }
 
 function WebuiProjectListView({
@@ -172,6 +173,7 @@ function WebuiProjectListView({
   onOpenAgent,
   onToggleAgentPin,
   onArchiveProject,
+  onRemoveProject,
   onRenameSession,
   onToggleSessionPin,
   onArchiveSession,
@@ -223,6 +225,7 @@ function WebuiProjectListView({
   readonly onOpenAgent?: (agent: WebuiRailPinnedAgent) => void;
   readonly onToggleAgentPin?: (agent: WebuiRailPinnedAgent) => void;
   readonly onArchiveProject?: (project: WebuiProjectGroup) => void;
+  readonly onRemoveProject?: (project: WebuiProjectGroup) => void;
   readonly onRenameSession?: (session: WebuiClientSession) => void;
   readonly onToggleSessionPin?: (session: WebuiClientSession) => void;
   readonly onArchiveSession?: (session: WebuiClientSession) => void;
@@ -515,7 +518,8 @@ function WebuiProjectListView({
     },
     "remove-project": {
       icon: () => <WebuiIconContextTrash />,
-      enabled: () => false,
+      enabled: (h) => Boolean(h.onRemoveProject),
+      select: (h) => () => h.onRemoveProject?.(h.project as WebuiProjectGroup),
     },
     "move-to-section": {
       icon: () => <WebuiIconFolder />,
@@ -667,7 +671,7 @@ function WebuiProjectListView({
     onToggleAgentPin,
     onToggleSessionPin, onRenameSession, onArchiveSession, onForkSession,
     onCopySession, onExportSession, onDeleteSession, onRenameProject,
-    onToggleProjectPin, onArchiveProject,
+    onToggleProjectPin, onArchiveProject, onRemoveProject,
     onCreateSection, onRenameSection, onDeleteSection,
     onMoveSessionToSection, onMoveSessionToNewSection,
     onMoveProjectToSection, onMoveProjectToNewSection,
@@ -679,7 +683,7 @@ function WebuiProjectListView({
     onToggleAgentPin,
     onToggleSessionPin, onRenameSession, onArchiveSession, onForkSession,
     onCopySession, onExportSession, onDeleteSession, onRenameProject,
-    onToggleProjectPin, onArchiveProject,
+    onToggleProjectPin, onArchiveProject, onRemoveProject,
     onCreateSection, onRenameSection, onDeleteSection,
     onMoveSessionToSection, onMoveSessionToNewSection,
     onMoveProjectToSection, onMoveProjectToNewSection,
@@ -842,7 +846,7 @@ function WebuiProjectListView({
         ...(canRename && context.onRenameProject
           ? { onRenameProject: context.onRenameProject }
           : {}),
-        ...(context.onToggleProjectPin
+        ...((hasWorkspace || project.key === WEBUI_DEFAULT_PROJECT_KEY) && context.onToggleProjectPin
           ? { onToggleProjectPin: context.onToggleProjectPin }
           : {}),
         // Archiving conversations is safe for the default bucket too: its
@@ -852,6 +856,9 @@ function WebuiProjectListView({
         // contract that the host does not expose yet.
         ...(context.onArchiveProject
           ? { onArchiveProject: context.onArchiveProject }
+          : {}),
+        ...(canRename && project.projectId !== undefined && context.onRemoveProject
+          ? { onRemoveProject: context.onRemoveProject }
           : {}),
         ...(hasWorkspace && sectionIdForProject(project)
           ? { currentSectionId: sectionIdForProject(project) }
