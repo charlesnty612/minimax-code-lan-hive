@@ -132,7 +132,6 @@ export function SessionRailRegion(props: {
               <div className="webui-rail-navigation-group">
                 <div className="webui-rail-group-label">工作区</div>
                 <RailRow label="导入会话" icon={<WebuiIconSessionImport className="flex-shrink-0" />} active={false} inert={props.importBusy} onSelect={props.openImportPicker} />
-                {props.onRestoreProject ? <RailRow label="恢复项目" icon={<WebuiIconSessionImport className="flex-shrink-0" />} active={false} onSelect={props.onRestoreProject} /> : null}
                 <RailRow label="插件" icon={<WebuiIconPlugins />} active={props.pluginManagementOpen} onSelect={props.openPlugins} />
                 <RailRow label="资料空间" icon={<WebuiIconSpace />} active={props.spaceOpen} onSelect={props.openSpace} />
                 <RailRow label="定时任务" icon={<WebuiIconSchedule />} active={props.schedulingOpen} onSelect={props.openScheduling} />
