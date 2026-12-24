@@ -212,8 +212,11 @@ export class ProjectService {
         'The default project cannot be hidden',
       );
     }
+    const now = this.nowMs();
     return requireProject(
-      await this.options.projects.setHidden(project.projectId, hidden, this.nowMs(), restoreSessions),
+      restoreSessions
+        ? await this.options.projects.setHidden(project.projectId, hidden, now, true)
+        : await this.options.projects.setHidden(project.projectId, hidden, now),
     );
   }
 
