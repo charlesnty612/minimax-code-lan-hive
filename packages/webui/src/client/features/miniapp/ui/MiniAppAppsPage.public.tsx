@@ -49,6 +49,7 @@ import {
   webuiMiniAppCreationStatusLabel,
   webuiMiniAppCreationTime,
   webuiMiniAppFilterRows,
+  webuiMiniAppIdeasErrorText,
   webuiMiniAppStackDepth,
   webuiMiniAppStackOffset,
   WEBUI_MINIAPP_STACK_RADIUS,
@@ -511,12 +512,16 @@ export function MiniAppAppsPage({
     setCreationError(undefined);
     try {
       const result = await launchpad.suggestIdeas({ language });
-      setIdeas(Array.isArray(result?.ideas) ? result.ideas.slice(0, 2) : []);
+      const nextIdeas = Array.isArray(result?.ideas) ? result.ideas.slice(0, 2) : [];
+      setIdeas(nextIdeas);
+      if (nextIdeas.length === 0) {
+        toast.info("近期对话里还没有可生成的新灵感，先聊几句再试。", {
+          testId: "miniapp-launchpad-ideas-empty",
+        });
+      }
     } catch (failure) {
       setIdeas([]);
-      setCreationError(
-        failure instanceof Error ? failure.message : "无法生成建议，请稍后再试",
-      );
+      setCreationError(webuiMiniAppIdeasErrorText(failure));
     } finally {
       setIdeasBusy(false);
     }

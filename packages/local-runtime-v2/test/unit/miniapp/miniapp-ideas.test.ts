@@ -158,13 +158,19 @@ describe('reading Mini App ideas from recent conversations', () => {
     expect(result.map((item) => item.title)).toEqual(['每周备餐', '单词复习']);
   });
 
-  it('caches within a minute, filters completed sessions after inference, and cools down failures', async () => {
+  it('reuses successful ideas within a minute, coalesces concurrent reads, and retries after a failure', async () => {
     let now = 100_000;
     let excluded = new Set<string>();
-    let fail = false;
+    let mode: 'ok' | 'fail' | 'hold' = 'ok';
+    let release: (() => void) | undefined;
     let sessions: MiniAppIdeaSourceSession[] = [session('session-1')];
     const complete = vi.fn(async () => {
-      if (fail) throw new Error('model offline');
+      if (mode === 'fail') throw new Error('model offline');
+      if (mode === 'hold') {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
       return JSON.stringify([idea('session-1', '备餐清单')]);
     });
     const ideas = new MiniAppIdeas({
@@ -183,18 +189,32 @@ describe('reading Mini App ideas from recent conversations', () => {
     expect(await ideas.read('alice', 'en')).toEqual([]);
     excluded = new Set();
 
-    // A changed source fingerprint starts a new inference once the coalescing window passes.
+    // A changed source fingerprint reuses the cached success within the window.
     sessions = [session('session-1', { title: '会话更新' })];
+    expect(await ideas.read('alice', 'en')).toHaveLength(1);
+    expect(complete).toHaveBeenCalledTimes(1);
+
+    // A failure is not cached: an immediate user retry really asks the model again.
     now += 61_000;
-    fail = true;
+    mode = 'fail';
     await expect(ideas.read('alice', 'en')).rejects.toThrow('model offline');
     expect(complete).toHaveBeenCalledTimes(2);
-    now += 10_000;
-    await expect(ideas.read('alice', 'en')).rejects.toThrow('model offline');
-    expect(complete).toHaveBeenCalledTimes(2);
-    now += 60_000;
-    await expect(ideas.read('alice', 'en')).rejects.toThrow('model offline');
+    mode = 'ok';
+    expect(await ideas.read('alice', 'en')).toHaveLength(1);
     expect(complete).toHaveBeenCalledTimes(3);
+
+    // Concurrent reads still share one in-flight model request.
+    now += 61_000;
+    mode = 'hold';
+    const first = ideas.read('alice', 'en');
+    const second = ideas.read('alice', 'en');
+    await vi.waitFor(() => {
+      expect(complete).toHaveBeenCalledTimes(4);
+    });
+    release?.();
+    expect(await first).toHaveLength(1);
+    expect(await second).toHaveLength(1);
+    expect(complete).toHaveBeenCalledTimes(4);
   });
 
   it('returns no ideas without calling the model when no source qualifies', async () => {

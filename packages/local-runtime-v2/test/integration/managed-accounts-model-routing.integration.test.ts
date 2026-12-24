@@ -80,6 +80,8 @@ async function bootHost(
   options: {
     readonly fetchImpl?: typeof fetch;
     readonly modelSourceDefault?: 'managed';
+    readonly authContextGetter?: () => import('../../src/infra/config/auth-context.js').LocalRuntimeAuthContext | undefined;
+    readonly suggestionEnabled?: boolean;
   } = {},
 ) {
   const dataDir = await mkdtemp(join(tmpdir(), 'managed-accounts-routing-'));
@@ -88,6 +90,7 @@ async function bootHost(
   const config: LocalRuntimeConfig = {
     dataDir,
     defaultModel: 'minimax/MiniMax-M3',
+    ...(options.suggestionEnabled === false ? { miniAppSuggestion: { enabled: false } } : {}),
     provider: {
       minimax: {
         name: 'MiniMax',
@@ -130,7 +133,7 @@ async function bootHost(
     capabilities: { cliEmbedded: true },
     configGetter: () => config,
     configSource: 'explicit',
-    authContextGetter: () => undefined,
+    authContextGetter: options.authContextGetter ?? (() => undefined),
     managedAccounts,
     defaultWorkspaceDir: join(dataDir, 'workspace'),
     fetchImpl:
@@ -147,7 +150,11 @@ interface Receiver {
   close(): Promise<void>;
 }
 
-async function startReceiver(options: { readonly rejectTokenA?: boolean } = {}): Promise<Receiver> {
+async function startReceiver(options: {
+  readonly rejectTokenA?: boolean;
+  readonly answerFor?: (body: string) => string;
+  readonly statusFor?: (body: string) => number | undefined;
+} = {}): Promise<Receiver> {
   const requests: Array<{ readonly authorization?: string; readonly body: string }> = [];
   const server = createServer((request, response) => {
     let body = '';
@@ -164,6 +171,15 @@ async function startReceiver(options: { readonly rejectTokenA?: boolean } = {}):
         response.statusCode = 401;
         response.setHeader('content-type', 'application/json');
         response.end(JSON.stringify({ error: { type: 'authentication_error' } }));
+        return;
+      }
+      const forcedStatus = options.statusFor?.(body);
+      if (forcedStatus !== undefined) {
+        response.statusCode = forcedStatus;
+        response.setHeader('content-type', 'application/json');
+        response.end(
+          JSON.stringify({ error: { type: 'server_error', message: 'synthetic upstream failure' } }),
+        );
         return;
       }
       response.statusCode = 200;
@@ -198,9 +214,9 @@ async function startReceiver(options: { readonly rejectTokenA?: boolean } = {}):
           event('content_block_delta', {
             type: 'content_block_delta',
             index: 0,
-            delta: { type: 'text_delta', text: 'stub answer' },
+            delta: { type: 'text_delta', text: (options.answerFor ?? (() => 'stub answer'))(body) },
           }),
-        );
+          );
         response.write(event('content_block_stop', { type: 'content_block_stop', index: 0 }));
         response.write(
           event('message_delta', {
@@ -221,7 +237,15 @@ async function startReceiver(options: { readonly rejectTokenA?: boolean } = {}):
           model: 'MiniMax-M3',
           choices: [{ index: 0, delta, finish_reason: finishReason }],
         })}\n\n`;
-      response.write(frame({ role: 'assistant', content: 'stub answer' }, null));
+      response.write(
+        frame(
+          {
+            role: 'assistant',
+            content: (options.answerFor ?? (() => 'stub answer'))(body),
+          },
+          null,
+        ),
+      );
       response.write(frame({}, 'stop'));
       response.write('data: [DONE]\n\n');
       response.end();
@@ -234,6 +258,43 @@ async function startReceiver(options: { readonly rejectTokenA?: boolean } = {}):
     requests,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
+}
+
+function modelFetchTo(receiverUrl: string, realFetch: typeof fetch): typeof fetch {
+  const forward: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const url = request.url;
+    if (url.includes('/content')) {
+      return Response.json({ pass: true, safe: true, action: 1, errorCode: 0 });
+    }
+    if (url.includes('/chat/completions') || url.includes('/messages') || url.includes('/llm')) {
+      const authorization = request.headers.get('authorization');
+      const body = await request.text();
+      return realFetch(receiverUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          ...(url.endsWith('/messages') ? { 'x-stub-format': 'anthropic' } : {}),
+          ...(authorization ? { authorization } : {}),
+        },
+        body,
+      });
+    }
+    return Response.json({ errorCode: 0, action: 1 });
+  };
+  return forward;
+}
+
+function blockGlobalFetch(realFetch: typeof fetch, calls: string[]): typeof fetch {
+  return (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const url =
+      input instanceof Request ? input.url : input instanceof URL ? input.href : String(input);
+    if (url.startsWith('http://127.0.0.1') || url.startsWith('http://localhost')) {
+      return realFetch(input, init);
+    }
+    calls.push(url);
+    throw new Error(`unexpected global fetch: ${url}`);
+  }) as typeof fetch;
 }
 
 describe('managed accounts model routing through the real runtime host', () => {
@@ -613,6 +674,146 @@ describe('managed accounts model routing through the real runtime host', () => {
           accountRef: 'account-a',
         });
       } finally {
+        await receiver.close();
+      }
+    },
+    120_000,
+  );
+
+  it(
+    'serves manual Mini App ideas through the managed account fetch and retries failures',
+    async () => {
+      const fixture = accountsFixture();
+      let ideaFail = true;
+      let ideaAnswer = '[]';
+      const receiver = await startReceiver({
+        answerFor: (body) => (body.includes('sourceSessionId') ? ideaAnswer : 'stub answer'),
+        statusFor: (body) =>
+          body.includes('sourceSessionId') && ideaFail ? 500 : undefined,
+      });
+      const realFetch = globalThis.fetch.bind(globalThis);
+      const globalFetchCalls: string[] = [];
+      globalThis.fetch = blockGlobalFetch(realFetch, globalFetchCalls);
+      try {
+        const host = await bootHost(fixture.port, {
+          fetchImpl: modelFetchTo(receiver.url, realFetch),
+          modelSourceDefault: 'managed',
+          suggestionEnabled: false,
+          authContextGetter: () => ({
+            realUserID: 'uid-account-a',
+            accessToken: 'token-a-v1',
+            loginEpoch: 'epoch-account-a',
+            authState: 'authenticated',
+          }),
+        });
+        const cli = host.cliService;
+        if (!cli) throw new Error('cliService unavailable');
+        // The automatic-recommendation switch is off, yet the manual entry works.
+        expect(await cli.getMiniAppSuggestionEnabled?.()).toBe(false);
+        const created = await cli.createSession(
+          { name: 'mavis', title: '每周备餐' } as never,
+          {},
+        );
+        const sessionId = created.sessionId;
+        if (!sessionId) throw new Error('no session');
+        ideaAnswer = JSON.stringify([
+          {
+            title: '每周备餐',
+            subtitle: '每周菜单',
+            requirements: '根据最近对话生成每周菜单',
+            sourceSessionId: sessionId,
+          },
+        ]);
+        const sent = await cli.sendMessage({ id: sessionId, content: '每周日帮我列一周菜单' });
+        if (!sent.ok) throw new Error(`send failed: ${JSON.stringify(sent)}`);
+        for await (const frame of sent.source) void frame;
+        await vi.waitFor(
+          async () => {
+            const sessions = (await cli.listSessions({ name: 'mavis', limit: 30 })) as {
+              sessions?: Array<{ sessionId?: string; status?: { statusType?: number } }>;
+            };
+            const row = sessions.sessions?.find((entry) => entry.sessionId === sessionId);
+            expect(row?.status?.statusType).toBe(0);
+          },
+          { timeout: 10_000 },
+        );
+
+        // A failed generation is reported as a refusal, then an immediate user
+        // retry attempts the model again instead of replaying the failure.
+        const failed = await cli.suggestMiniAppCreationIdeas('zh');
+        expect(failed).toEqual({ ok: false, code: 'failed' });
+        const failedRequests = receiver.requests.filter((entry) =>
+          entry.body.includes('sourceSessionId'),
+        );
+        expect(failedRequests).toHaveLength(1);
+        expect(failedRequests[0]?.authorization).toBe('Bearer token-a-v1');
+
+        ideaFail = false;
+        const ok = await cli.suggestMiniAppCreationIdeas('zh');
+        expect(ok).toEqual({
+          ok: true,
+          ideas: [
+            {
+              title: '每周备餐',
+              subtitle: '每周菜单',
+              requirements: '根据最近对话生成每周菜单',
+              sourceSessionId: sessionId,
+              sourceTitle: '每周备餐',
+            },
+          ],
+        });
+        const ideaRequests = receiver.requests.filter((entry) =>
+          entry.body.includes('sourceSessionId'),
+        );
+        expect(ideaRequests).toHaveLength(2);
+        expect(ideaRequests.every((entry) => entry.authorization === 'Bearer token-a-v1')).toBe(
+          true,
+        );
+        // The auxiliary completion uses the resolved fetch (never the global one).
+        expect(globalFetchCalls.filter((url) => url.includes('agent.minimax.io'))).toEqual([]);
+      } finally {
+        globalThis.fetch = realFetch;
+        await receiver.close();
+      }
+    },
+    120_000,
+  );
+
+  it(
+    'returns no ideas without calling the model when no recent conversation qualifies',
+    async () => {
+      const fixture = accountsFixture();
+      const receiver = await startReceiver();
+      const realFetch = globalThis.fetch.bind(globalThis);
+      const globalFetchCalls: string[] = [];
+      globalThis.fetch = blockGlobalFetch(realFetch, globalFetchCalls);
+      try {
+        const host = await bootHost(fixture.port, {
+          fetchImpl: modelFetchTo(receiver.url, realFetch),
+          modelSourceDefault: 'managed',
+          authContextGetter: () => ({
+            realUserID: 'uid-account-a',
+            accessToken: 'token-a-v1',
+            loginEpoch: 'epoch-account-a',
+            authState: 'authenticated',
+          }),
+        });
+        const cli = host.cliService;
+        if (!cli) throw new Error('cliService unavailable');
+        const created = await cli.createSession(
+          { name: 'mavis', title: '空白会话' } as never,
+          {},
+        );
+        expect(created.sessionId).toBeTruthy();
+
+        const result = await cli.suggestMiniAppCreationIdeas('zh');
+        expect(result).toEqual({ ok: true, ideas: [] });
+        expect(
+          receiver.requests.filter((entry) => entry.body.includes('sourceSessionId')),
+        ).toEqual([]);
+        expect(globalFetchCalls.filter((url) => url.includes('agent.minimax.io'))).toEqual([]);
+      } finally {
+        globalThis.fetch = realFetch;
         await receiver.close();
       }
     },

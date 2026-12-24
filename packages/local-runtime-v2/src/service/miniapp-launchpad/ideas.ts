@@ -95,13 +95,16 @@ export function miniAppIdeasSystemPrompt(language: MiniAppSuggestionLanguage): s
   return `根据用户最近的任务对话，提出至多 2 个可复用的 Mini App 点子。只输出 JSON 数组，不要代码围栏或解释。每个元素必须包含 title（<=60字）、subtitle（<=100字）、requirements（<=1200字）、sourceSessionId（必须来自输入）。忽略无法形成可复用应用、仅一次性的对话；不要编造来源会话或数据。${output}`;
 }
 
-/** Small account-scoped cache. Failed requests are cooled down, never replaced with fake ideas. */
+/**
+ * Small account-scoped cache. Concurrent calls share the in-flight request and
+ * a successful answer is reused briefly; a failure evicts the entry so the
+ * next explicit retry really asks the model again instead of replaying it.
+ */
 export class MiniAppIdeas {
   private readonly cache = new Map<
     string,
     {
       readonly fingerprint: string;
-      failed: boolean;
       retryAt: number;
       readonly result: Promise<readonly MiniAppIdea[]>;
     }
@@ -140,15 +143,9 @@ export class MiniAppIdeas {
     const key = `${accountId}:${language}`;
     const cached = this.cache.get(key);
     const now = this.nowMs();
-    if (
-      cached &&
-      cached.fingerprint === fingerprint &&
-      (!cached.failed || cached.retryAt > now)
-    ) {
-      return cached.result;
-    }
-    // Coalesce bursts and limit inference to at most once per minute even as conversations change.
     if (cached && cached.retryAt > now) {
+      if (cached.fingerprint === fingerprint) return cached.result;
+      // Coalesce bursts and limit inference to at most once per minute even as conversations change.
       return (await cached.result).filter((idea) =>
         sources.some((source) => source.sourceSessionId === idea.sourceSessionId),
       );
@@ -157,7 +154,6 @@ export class MiniAppIdeas {
     this.pruneCache();
     this.cache.set(key, {
       fingerprint,
-      failed: false,
       retryAt: now + CACHE_TTL_MS,
       result,
     });
@@ -165,10 +161,7 @@ export class MiniAppIdeas {
       return await result;
     } catch (error) {
       const entry = this.cache.get(key);
-      if (entry?.result === result) {
-        entry.retryAt = this.nowMs() + CACHE_TTL_MS;
-        entry.failed = true;
-      }
+      if (entry?.result === result) this.cache.delete(key);
       throw error;
     }
   }

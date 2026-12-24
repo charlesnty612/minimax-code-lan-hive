@@ -57,12 +57,13 @@ export function createProductionModelTextCompletion<TAgent extends AgentExecutio
           const resolvedStream = textCompletionStream(resolved, {
             sessionId: request.sessionId,
             turnId: request.turnId,
-            scope: 'ppt',
+            scope: 'miniapp-ideas',
           });
           return {
             model: resolved.model,
             apiKey: resolved.apiKey,
             headers: resolved.headers,
+            ...(resolved.fetch ? { fetch: resolved.fetch } : {}),
             thinkingLevel: resolved.thinkingLevel,
             stream: (model, context, options) =>
               resolvedStream(model, mutableTitleContext(context), options),
