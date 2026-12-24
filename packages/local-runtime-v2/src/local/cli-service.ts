@@ -454,9 +454,12 @@ export class CliService {
   }) {
     const sections = this.options.sidebarSections;
     if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const target = input.target && 'projectKey' in input.target
+      ? { projectKey: await this.sidebarProjectKey(input.target.projectKey) }
+      : input.target;
     const result = await sections.create({
       name: input.name,
-      ...(input.target ? { target: input.target } : {}),
+      ...(target ? { target } : {}),
     });
     this.publishSidebar(input.target ? ["sections", "pins"] : ["sections"]);
     return result;
@@ -485,9 +488,10 @@ export class CliService {
   }) {
     const sections = this.options.sidebarSections;
     if (!sections) throw new Error("sidebar sections are unavailable on this host");
+    const id = input.item_type === 'project' ? await this.sidebarProjectKey(input.id) : input.id;
     const result = await sections.move({
       item_type: input.item_type,
-      id: input.id,
+      id,
       section: input.section,
       ...(input.position !== undefined ? { position: input.position } : {}),
     });
@@ -499,6 +503,21 @@ export class CliService {
       section_name: result.section?.name ?? null,
       unpinned: result.unpinned,
     };
+  }
+
+  private async sidebarProjectKey(id: string): Promise<string> {
+    const match = /^project:(\d+)$/u.exec(id);
+    if (!match) {
+      if (id === 'default') throw new Error('The default project cannot be moved to a section.');
+      return id;
+    }
+    const projects = this.options.projectService;
+    if (!projects) throw new Error('project service is unavailable on this host');
+    const project = await projects.resolve({ projectId: Number(match[1]) }, false);
+    if (project.projectKind === 'default' || !project.workspaceDir) {
+      throw new Error('This project cannot be moved to a section.');
+    }
+    return project.workspaceDir;
   }
 
   /** Persist the top-to-bottom order of the rail's blocks (pinned + sections). */

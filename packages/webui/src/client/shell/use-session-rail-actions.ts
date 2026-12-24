@@ -298,7 +298,7 @@ export function useSessionRailActions({
     void sidebarRuntime
       .moveSidebarItem({
         item_type: "project",
-        id: project.key,
+        id: project.projectId !== undefined ? `project:${project.projectId}` : project.key,
         section: sectionId,
       })
       .then(() => refreshSidebarAfterWrite())
@@ -306,7 +306,7 @@ export function useSessionRailActions({
   };
   const handleMoveProjectToNewSection = (project: WebuiProjectGroup) => {
     if (!project.workspaceDir || project.key === WEBUI_DEFAULT_PROJECT_KEY) return;
-    createSection({ projectKey: project.key });
+    createSection({ projectKey: project.projectId !== undefined ? `project:${project.projectId}` : project.key });
   };
   const handleRailDropPlan = (plan: WebuiRailOrderPlan) => {
     if (plan.action === "order-pinned") {
