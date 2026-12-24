@@ -93,8 +93,8 @@ describe("the inventory is the population the carve covers", () => {
 
 describe("each action's business is the one the inventory records", () => {
   it("is invoked by the plugin business", () => {
-    // Every action has a client caller, and the business owns all of them. The owner
-    // module dispatches all but one: `listRuntimeSkills` is the composer's roster read,
+    // The owner dispatches all but the retained wire action and the composer's roster read:
+    // `listRuntimeSkills` is the composer's roster read,
     // and the composer-facing read model dispatches it. The inventory records that
     // split, so an action that loses its caller fails here, and so does a caller that
     // appears where the inventory does not name one.
@@ -110,13 +110,19 @@ describe("each action's business is the one the inventory records", () => {
     // The owner names the actions through its two dispatch helpers — `call` for reads,
     // `mutate` for writes — so both forms count as naming the action.
     expect(sorted(actions.filter((action) => !inOwner.includes(action)))).toEqual([
+      "listApps",
       "listRuntimeSkills",
     ]);
     expect(sorted(inCatalogue)).toEqual(["listInstalledPlugins", "listRuntimeSkills"]);
-    // Between the two, every action has a caller.
-    expect(sorted([...new Set([...inOwner, ...inCatalogue])])).toEqual(sorted(actions));
-    // And the inventory records no action as having no caller at all.
-    expect(sorted(callerless)).toEqual([]);
+    // The exception stays in the wire inventory but must not silently acquire a caller.
+    expect(sorted([...new Set([...inOwner, ...inCatalogue, ...callerless])])).toEqual(sorted(actions));
+    expect(sorted(callerless)).toEqual(["listApps"]);
+    const clientCalls = listFiles(fileURLToPath(CLIENT)).filter((file) =>
+      /["'`]listApps["'`]/u.test(stripComments(readSafe(file))),
+    );
+    expect(clientCalls).toEqual([]);
+    expect(read(new URL("features/miniapp/application/miniapp-workflows.ts", CLIENT))).toContain("port.listMiniApps");
+    expect(read(new URL("packages/local-runtime-v2/src/application/cli-management-application.ts", REPO))).toMatch(/case "listApps":\s*return\s*\(\s*options\.application\.miniApps\?\.list\(\)/u);
   });
 
   it("is reached from no client module outside the plugin business", () => {
