@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-import { configureFixture, openApp, switchSession, test } from "./harness.mjs";
+import { attachJsonEvidence, configureFixture, openApp, startTurn, switchSession, test } from "./harness.mjs";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => console.error("BROWSER_PAGE_ERROR", error.stack ?? error.message));
@@ -806,4 +806,304 @@ test("a narrow conversation renders a long Mini App suggestion card and creation
   const darkOverflow = await darkCard.evaluate((element) => element.scrollWidth <= element.clientWidth + 1);
   expect(darkOverflow).toBe(true);
   await darkCard.screenshot({ path: test.info().outputPath("miniapp-suggestion-narrow-dark.png") });
+});
+
+test("streaming text fades only newly appended content and settles visibly when complete", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Stream a progressively visible answer");
+
+  const result = await page.evaluate(async () => {
+    const frame = (body) =>
+      window.__fixture.emitStream("A", {
+        dataJson: typeof body === "string" ? body : JSON.stringify(body),
+      });
+    const bodyOf = () => document.querySelector('[data-webui-assistant-body="fade-live"]');
+    const waitFor = (check, label) =>
+      new Promise((resolve, reject) => {
+        const started = performance.now();
+        const tick = () => {
+          if (check()) return resolve();
+          if (performance.now() - started > 8000) return reject(new Error(`timed out: ${label}`));
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    const spans = () => [...(bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]') ?? [])];
+    const minOpacity = () => {
+      const active = spans();
+      return active.length === 0
+        ? 1
+        : Math.min(...active.map((span) => Number(getComputedStyle(span).opacity)));
+    };
+
+    frame({
+      type: "agent_message",
+      agent_message: { msg_id: "msg-user-fade", msg_content: "Stream a progressively visible answer" },
+    });
+    frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: { msg_id: "fade-live", msg_content: "旧文字稳定。" },
+    });
+    await waitFor(() => bodyOf()?.textContent?.includes("旧文字稳定。"), "initial text");
+    const initialFrames = [];
+    const initialStart = performance.now();
+    await new Promise((resolve) => {
+      const sample = () => {
+        initialFrames.push({
+          time: performance.now() - initialStart,
+          opacity: minOpacity(),
+          spans: spans().length,
+        });
+        if (performance.now() - initialStart < 260) requestAnimationFrame(sample);
+        else resolve();
+      };
+      requestAnimationFrame(sample);
+    });
+    await waitFor(() => spans().length === 0, "initial fade to clean up");
+    const oldText = bodyOf()?.textContent ?? "";
+    const oldParagraph = bodyOf()?.querySelector(".webui-markdown p");
+
+    const markdownStart = performance.now();
+    frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: {
+        msg_id: "fade-live",
+        msg_content: "\n\n**加粗** 与 `行内代码`。\n\n```js\nconst x = 1;\n```\n\n",
+      },
+    });
+    const markdownFrames = [];
+    await new Promise((resolve) => {
+      const sample = () => {
+        markdownFrames.push({
+          time: performance.now() - markdownStart,
+          opacity: minOpacity(),
+          spans: spans().length,
+          oldTextConnected: Boolean(oldParagraph?.isConnected),
+          oldParagraphStable: oldParagraph === bodyOf()?.querySelector(".webui-markdown p"),
+          oldTextOpacity:
+            oldParagraph === null || oldParagraph === undefined
+              ? null
+              : Number(getComputedStyle(oldParagraph).opacity),
+          oldTextSpans: oldParagraph?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+        });
+        if (performance.now() - markdownStart < 260) requestAnimationFrame(sample);
+        else resolve();
+      };
+      requestAnimationFrame(sample);
+    });
+    await waitFor(() => spans().length === 0, "markdown fade to clean up");
+    const markdown = {
+      strong: bodyOf()?.querySelector("strong")?.textContent ?? "",
+      code: bodyOf()?.querySelector("code")?.textContent ?? "",
+      codeBlock: bodyOf()?.querySelector(".webui-code-block")?.textContent ?? "",
+      spans: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+    };
+
+    // Many small chunks must not leave one span per character behind.
+    let maxActiveSpans = 0;
+    for (let index = 0; index < 30; index += 1) {
+      frame({
+        type: "agent_message_chunk",
+        agent_message_chunk: {
+          msg_id: "fade-live",
+          msg_content: `批量分片 ${index}：保持节点数量有界。\n\n`,
+        },
+      });
+      maxActiveSpans = Math.max(maxActiveSpans, spans().length);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    await waitFor(
+      () => (bodyOf()?.textContent ?? "").includes("批量分片 29：保持节点数量有界。"),
+      "bulk chunks",
+    );
+    await waitFor(() => spans().length === 0, "bulk fade to clean up");
+    const bulk = {
+      spans: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+      paragraphs: bodyOf()?.querySelectorAll(".webui-markdown p").length ?? 0,
+      text: bodyOf()?.textContent ?? "",
+    };
+
+    // Completion inside the fade window must show the last words immediately.
+    frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: { msg_id: "fade-live", msg_content: "最终一段完整显示。" },
+    });
+    frame("[DONE]");
+    await waitFor(
+      () => (bodyOf()?.textContent ?? "").includes("最终一段完整显示。"),
+      "final chunk",
+    );
+    await waitFor(() => spans().length === 0, "completion clears reveal spans");
+    const completed = {
+      spans: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+      opacity: minOpacity(),
+      text: bodyOf()?.textContent ?? "",
+    };
+    return {
+      initialFrames,
+      oldText,
+      markdownFrames,
+      markdown,
+      maxActiveSpans,
+      bulk,
+      completed,
+    };
+  });
+
+  // The first chunk fades in softly, and its text stays visible afterwards.
+  expect(result.completed).toMatchObject({ spans: 0, opacity: 1 });
+  expect(result.initialFrames.length).toBeGreaterThan(0);
+  expect(result.oldText).toContain("旧文字稳定。");
+  expect(result.completed.text).toContain("旧文字稳定。");
+  // Existing text stays in place, fully opaque, and is never wrapped by a new reveal.
+  expect(
+    result.markdownFrames.every(
+      (entry) =>
+        entry.oldTextConnected &&
+        entry.oldParagraphStable &&
+        entry.oldTextOpacity === 1 &&
+        entry.oldTextSpans === 0,
+    ),
+  ).toBe(true);
+  // Markdown and code render normally in the middle of a stream.
+  expect(result.markdown).toMatchObject({ strong: "加粗", code: "行内代码", spans: 0 });
+  expect(result.markdown.codeBlock).toContain("const x = 1;");
+  // Markdown added mid-stream also ramps from translucent to fully opaque.
+  expect(result.markdownFrames.some((entry) => entry.opacity < 0.95)).toBe(true);
+  // Repeated chunks keep a bounded number of reveal nodes and clean up to zero.
+  expect(result.maxActiveSpans).toBeGreaterThan(0);
+  expect(result.maxActiveSpans).toBeLessThan(40);
+  expect(result.bulk).toMatchObject({ spans: 0 });
+  expect(result.bulk.text).toContain("批量分片 29：保持节点数量有界。");
+  // The final chunk lands with DONE and is fully visible; no reveal span lingers.
+  expect(result.completed.text).toContain("最终一段完整显示。");
+  await attachJsonEvidence("stream-fade-frames.json", {
+    markdownFrames: result.markdownFrames,
+    maxActiveSpans: result.maxActiveSpans,
+    markdown: result.markdown,
+    completed: result.completed,
+  });
+});
+
+test("streaming text skips the fade under reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openApp(page);
+  await startTurn(page, "A", "Stream with reduced motion");
+
+  const result = await page.evaluate(async () => {
+    const frame = (body) =>
+      window.__fixture.emitStream("A", {
+        dataJson: typeof body === "string" ? body : JSON.stringify(body),
+      });
+    const bodyOf = () => document.querySelector('[data-webui-assistant-body="reduced-motion-live"]');
+    const waitFor = (check, label) =>
+      new Promise((resolve, reject) => {
+        const started = performance.now();
+        const tick = () => {
+          if (check()) return resolve();
+          if (performance.now() - started > 8000) return reject(new Error(`timed out: ${label}`));
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    frame({
+      type: "agent_message",
+      agent_message: { msg_id: "msg-user-reduced", msg_content: "Stream with reduced motion" },
+    });
+    frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: {
+        msg_id: "reduced-motion-live",
+        msg_content: "减少动效下新文字立即完整显示。",
+      },
+    });
+    await waitFor(
+      () => bodyOf()?.textContent?.includes("减少动效下新文字立即完整显示。"),
+      "reduced motion chunk",
+    );
+    const active = [...(bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]') ?? [])];
+    const durations = active.map((span) => getComputedStyle(span).animationDuration);
+    const opacities = active.map((span) => Number(getComputedStyle(span).opacity));
+    await waitFor(
+      () => (bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0) === 0,
+      "reduced motion cleanup",
+    );
+    return {
+      durationSeconds: durations.map((value) => Number.parseFloat(value)),
+      opacities,
+      text: bodyOf()?.textContent ?? "",
+      spans: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+    };
+  });
+
+  expect(result.durationSeconds.every((value) => value < 0.01)).toBe(true);
+  expect(result.opacities.every((value) => value > 0.99)).toBe(true);
+  expect(result.text).toContain("减少动效下新文字立即完整显示。");
+  expect(result.spans).toBe(0);
+});
+
+test("interrupted streaming reveals all streamed text without a lingering fade", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Stream until interrupted");
+
+  const result = await page.evaluate(async () => {
+    const frame = (body) =>
+      window.__fixture.emitStream("A", {
+        dataJson: typeof body === "string" ? body : JSON.stringify(body),
+      });
+    const bodyOf = () => document.querySelector('[data-webui-assistant-body="fade-interrupted"]');
+    const waitFor = (check, label) =>
+      new Promise((resolve, reject) => {
+        const started = performance.now();
+        const tick = () => {
+          if (check()) return resolve();
+          if (performance.now() - started > 8000) return reject(new Error(`timed out: ${label}`));
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+    frame({
+      type: "agent_message",
+      agent_message: { msg_id: "msg-user-interrupted", msg_content: "Stream until interrupted" },
+    });
+    frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: {
+        msg_id: "fade-interrupted",
+        msg_content: "先输出一段文字。",
+      },
+    });
+    await waitFor(() => bodyOf()?.textContent?.includes("先输出一段文字。"), "chunk");
+    frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: {
+        msg_id: "fade-interrupted",
+        msg_content: "中断前的最后一段文字。",
+      },
+    });
+    await waitFor(
+      () => bodyOf()?.textContent?.includes("中断前的最后一段文字。"),
+      "second chunk",
+    );
+    const activeBefore = bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0;
+    frame({ type: "session.error", error: { message: "synthetic interruption" } });
+    await waitFor(
+      () => (bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 1) === 0,
+      "interruption clears reveal spans",
+    );
+    return {
+      activeBefore,
+      activeAfter: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+      text: bodyOf()?.textContent ?? "",
+      opacity: Number(getComputedStyle(bodyOf()).opacity),
+    };
+  });
+
+  expect(result.activeBefore).toBeGreaterThan(0);
+  expect(result.activeAfter).toBe(0);
+  expect(result.text).toContain("先输出一段文字。");
+  expect(result.text).toContain("中断前的最后一段文字。");
+  expect(result.opacity).toBe(1);
 });
