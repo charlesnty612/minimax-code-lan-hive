@@ -15,7 +15,7 @@
 // The body is the declaration as it stood, unchanged.
 
 import type { WebuiGoal } from "../../../shared/contracts/goal.js";
-import type { WebuiStreamMessage } from "../../features/turn/projection/stream-state.js";
+import type { ReplyObservedRecord } from "../../features/reply-stream/contracts/reply-stream.js";
 import { WEBUI_GOAL_OBJECTIVE_EVENT_TYPES } from "./event-kinds.js";
 
 /**
@@ -27,7 +27,7 @@ import { WEBUI_GOAL_OBJECTIVE_EVENT_TYPES } from "./event-kinds.js";
 export function projectWebuiThreadGoalMessage(
   eventType: string,
   goal: WebuiGoal,
-): WebuiStreamMessage | undefined {
+): ReplyObservedRecord | undefined {
   // The kinds that carry an objective come from the registry; the three literals
   // that used to live here were a second place to teach a verb.
   if (!WEBUI_GOAL_OBJECTIVE_EVENT_TYPES.includes(eventType)) return undefined;

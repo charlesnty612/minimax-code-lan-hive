@@ -2,7 +2,7 @@
 // Built by the pure reply projection; components only read it.
 
 import type { WebuiTurnDiffView } from "../../../../shared/contracts/session.js";
-import type { WebuiMessageAttachment } from "../../transcript/contracts/message-view.js";
+import type { WebuiMessageAttachment, WebuiQueueSend } from "../../transcript/contracts/message-view.js";
 import type {
   ReplyMessageActionCapabilities,
   ReplyQuestionnaireResponseSummary,
@@ -68,6 +68,8 @@ export interface ReplyUserTurn extends ReplyTurnBase {
   readonly userText: string;
   readonly isGoal?: boolean;
   readonly actions?: ReplyMessageActionCapabilities;
+  /** Pending queue-send status for a not-yet-accepted local queued line. */
+  readonly queueSend?: WebuiQueueSend;
 }
 
 export interface ReplyAssistantTurn extends ReplyTurnBase {

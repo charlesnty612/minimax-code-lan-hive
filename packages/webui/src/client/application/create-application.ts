@@ -68,9 +68,9 @@ import {
 } from "../features/turn/application/event-coordinator.js";
 import type { WebuiOpenEventChannel, WebuiProcessEventChannel } from "../features/turn/application/event-channel.js";
 import { createWebuiSessionStore, createWebuiTranscriptHistoryWriter } from "./session-store.js";
-import { createWebuiTranscriptSettlementOwner, type WebuiTranscriptSettlementOwner } from "../features/transcript/application/transcript-settlement.js";
+import { createWebuiReplySettlementOwner, type WebuiReplySettlementOwner } from "../features/reply-stream/application/reply-settlement.public.js";
 import { createWebuiQueueSendWorkflow } from "../features/composer/application/queue-send-workflow.js";
-import { isTurnLive } from "../features/turn/contracts/stream-state.js";
+import { isTurnStreamLive } from "../features/turn/contracts/turn-stream.js";
 import { createWebuiTaskSessionWorkflows } from "./task-session-workflows.js";
 import type { WebuiSessionStore } from "./session-store.js";
 import {
@@ -144,8 +144,10 @@ import type {
   WebuiUiRequestReplyResult,
 } from "../../shared/contracts/stream.js";
 import type { WebuiTranscriptCommands } from "../features/transcript/contracts/session-read-port.js";
-import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
+import type { TurnStreamState } from "../features/turn/contracts/turn-stream.js";
+import type { ReplyStreamState } from "../features/reply-stream/contracts/reply-stream.js";
 import {
+  selectWebuiSessionReply,
   selectWebuiSessionStream,
   selectWebuiSessionTranscriptPage,
 } from "./selectors.js";
@@ -160,7 +162,8 @@ import {
  * that is the home slot the first turn streams into.
  */
 export interface WebuiApplicationReads {
-  readonly stream: (sessionId: string | undefined) => WebuiStreamState;
+  readonly stream: (sessionId: string | undefined) => TurnStreamState;
+  readonly reply: (sessionId: string | undefined) => ReplyStreamState;
   readonly transcriptPage: (
     sessionId: string | undefined,
   ) => WebuiClientMessagePage;
@@ -390,7 +393,7 @@ export interface WebuiApplication {
   /** The one owner of a turn's diff query and revert/reapply. */
   readonly turnReview: WebuiTurnReviewOwner;
   readonly transcriptHistory: WebuiTranscriptHistoryOwner;
-  readonly transcriptSettlement: WebuiTranscriptSettlementOwner;
+  readonly transcriptSettlement: WebuiReplySettlementOwner;
   /** Message actions exposed to transcript UI as application commands. */
   readonly transcriptCommands: WebuiTranscriptCommands;
   /** The one owner of per-session activity writes. */
@@ -776,7 +779,7 @@ export function createWebuiApplication(
     transcript: createWebuiTranscriptHistoryWriter(store),
     loadMessages: deps.loadMessages,
   });
-  const transcriptSettlement = createWebuiTranscriptSettlementOwner({ store, history: transcriptHistory });
+  const transcriptSettlement = createWebuiReplySettlementOwner({ store, history: transcriptHistory });
   const replaceMutatedTranscript = (sessionId: string, generation: number | undefined) => {
     queueSendWorkflow.transcriptRewound(sessionId);
     const stillTarget = store.readSession(sessionId).stream.lastClaimedGeneration === generation;
@@ -796,7 +799,7 @@ export function createWebuiApplication(
   const slices = deps.slices ?? createWebuiPortSlices(deps.turnCapabilities ?? {});
   const requireEndedGeneration = (sessionId: string): void => {
     const session = store.readSession(sessionId);
-    if (session.sending || isTurnLive(session.stream.phase)) throw new Error("生成结束后才能编辑或回退消息");
+    if (session.sending || isTurnStreamLive(session.stream.phase)) throw new Error("生成结束后才能编辑或回退消息");
   };
   const transcriptCommands: WebuiTranscriptCommands = {
     retryQueueSend: (sessionId, itemId) => queueSendWorkflow.send({ sessionId, itemId }),
@@ -992,7 +995,7 @@ export function createWebuiApplication(
     },
     clearHomeTurn: () => {
       const writer = store.createSessionWriter({ kind: "home" });
-      const lifecycle = createWebuiTurnLifecycleCommands({ setStream: writer.setStream, setSending: writer.setSending });
+      const lifecycle = createWebuiTurnLifecycleCommands({ setStream: writer.setStream, setReply: writer.setReply, setSending: writer.setSending });
       lifecycle.clearStream();
       lifecycle.setTurnSending(false);
     },
@@ -1266,6 +1269,11 @@ export function createWebuiApplication(
     reads: {
       stream: (sessionId) =>
         selectWebuiSessionStream(
+          store.getSnapshot(),
+          sessionId ?? WEBUI_HOME_SESSION_KEY,
+        ),
+      reply: (sessionId) =>
+        selectWebuiSessionReply(
           store.getSnapshot(),
           sessionId ?? WEBUI_HOME_SESSION_KEY,
         ),

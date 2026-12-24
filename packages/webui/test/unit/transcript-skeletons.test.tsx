@@ -8,7 +8,7 @@ import {
   ChatSkeleton,
   GreetingSkeleton,
   SKELETON_CONTENT_MAX_WIDTH_PX,
-} from "../../src/client/features/transcript/ui/TranscriptSkeletons.js";
+} from "../../src/client/features/transcript/ui/TranscriptSkeletons.public.js";
 import { WebuiActivityGroup, WebuiThinkingBlock, WebuiTurnProcess } from "../../src/client/features/transcript/ui/TranscriptPrimitives.js";
 import { WebuiAssistantBody } from "../../src/client/features/transcript/ui/AssistantBody.js";
 import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";

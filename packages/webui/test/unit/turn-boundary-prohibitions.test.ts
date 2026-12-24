@@ -39,7 +39,7 @@ const TURN_MODULES = [
   "features/turn/application/turn-commands.ts",
   "features/turn/application/turn-coordinator.ts",
   "features/sessions/application/session-commands.ts",
-  "features/turn/application/stream-state-bundle.ts",
+  "features/turn/application/turn-stream-bundle.ts",
   "features/turn/application/stream-lease-controller.ts",
   "features/turn/application/stream-lease.ts",
   "conversation/stream-loop.ts",
@@ -99,14 +99,14 @@ describe("prohibition 2 — turn's rules are filed inside turn", () => {
       { symbol: "function runWebuiStreamLoop", owner: "conversation/stream-loop.ts" },
       // The sink is `turn`'s, not the mechanism's: it is the one module that
       // turns an attempt's frames into the session's stream record.
-      { symbol: "function buildWebuiStreamLoopSink", owner: "features/turn/application/stream-loop-sink.ts" },
+      { symbol: "function buildTurnStreamSink", owner: "features/turn/application/turn-stream-sink.ts" },
       { symbol: "function nextWebuiLeaseGeneration", owner: "conversation/stream-lease.ts" },
       { symbol: "function isWebuiLeaseGenerationCurrent", owner: "conversation/stream-lease.ts" },
       // The aggregate transforms are Turn's, not the mechanism's: a claim writes
       // the session's subscription and a scoped release compares against it, so
       // the module that knows that record is the one that owns these.
-      { symbol: "function claimWebuiLease", owner: "features/turn/application/stream-lease.ts" },
-      { symbol: "function releaseWebuiSubscription", owner: "features/turn/application/stream-lease.ts" },
+      { symbol: "function claimTurnLease", owner: "features/turn/application/stream-lease.ts" },
+      { symbol: "function releaseTurnSubscription", owner: "features/turn/application/stream-lease.ts" },
     ];
     const modules = clientModules();
     for (const { symbol, owner } of declarations) {
@@ -133,7 +133,7 @@ describe("prohibition 2 — turn's rules are filed inside turn", () => {
 describe("prohibition 3 — the stream-phase value set is enumerated exactly once", () => {
   const PHASES = ["idle", "streaming", "waiting", "reconnecting", "refused", "done"];
 
-  it("keeps the union in features/turn/contracts/stream-state.ts and nowhere else", () => {
+  it("keeps the union in features/turn/contracts/turn-stream.ts and nowhere else", () => {
     const enumerations = clientModules().filter((modulePath) => {
       const source = read(modulePath);
       return PHASES.every((phase) => new RegExp(`"${phase}"`, "u").test(source));
@@ -141,7 +141,7 @@ describe("prohibition 3 — the stream-phase value set is enumerated exactly onc
     // `WebuiConnectionState` also says "reconnecting", which is a *different*
     // closed set — a connection state, not a stream phase. Only the stream
     // phase's six values together identify the one enumeration.
-    expect(enumerations).toEqual(["features/turn/contracts/stream-state.ts"]);
+    expect(enumerations).toEqual(["features/turn/contracts/turn-stream.ts"]);
   });
 
   it("derives the phase type from the union instead of re-listing it", () => {
@@ -149,7 +149,7 @@ describe("prohibition 3 — the stream-phase value set is enumerated exactly onc
     // vocabulary first; the full view re-exports it rather than deriving it a
     // second time.
     expect(read("features/turn/contracts/interaction-phase-intents.ts")).toContain(
-      'WebuiStreamState["phase"]',
+      'TurnStreamState["phase"]',
     );
     expect(read("features/turn/contracts/turn-command-views.ts")).not.toContain("WebuiStreamState");
   });

@@ -19,7 +19,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { createWebuiSessionStore } from "../../src/client/application/session-store.js";
 import { WEBUI_HOME_SESSION_KEY as HOME_KEY } from "../../src/client/application/state.js";
-import { initialWebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
+import { initialTurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 
 const SESSION_KEY = "w0-session";
 
@@ -29,15 +29,15 @@ afterEach(() => {
 });
 
 function initialState(): {
-  readonly stream: typeof initialWebuiStreamState;
+  readonly stream: typeof initialTurnStreamState;
   readonly sending: boolean;
 } {
-  return { stream: initialWebuiStreamState, sending: false };
+  return { stream: initialTurnStreamState, sending: false };
 }
 
 /** The stream/sending slices of a key, for comparison against `initialState`. */
 function slice(key: string): {
-  readonly stream: typeof initialWebuiStreamState;
+  readonly stream: typeof initialTurnStreamState;
   readonly sending: boolean;
 } {
   const { stream, sending } = store.readSession(key);
@@ -57,7 +57,7 @@ describe("W0 · session store transition sequence", () => {
     }));
 
     expect(slice(HOME_KEY)).toEqual({
-      stream: { ...initialWebuiStreamState, phase: "streaming" },
+      stream: { ...initialTurnStreamState, phase: "streaming" },
       sending: true,
     });
     // The other key must not have been touched by the write.
@@ -75,7 +75,7 @@ describe("W0 · session store transition sequence", () => {
 
     expect(slice(HOME_KEY)).toEqual(initialState());
     expect(slice(SESSION_KEY)).toEqual({
-      stream: { ...initialWebuiStreamState, phase: "streaming" },
+      stream: { ...initialTurnStreamState, phase: "streaming" },
       sending: true,
     });
   });
@@ -163,7 +163,7 @@ describe("W0 · session store transition sequence", () => {
 
     expect(slice(HOME_KEY)).toEqual(initialState());
     expect(slice(SESSION_KEY)).toEqual({
-      stream: { ...initialWebuiStreamState, phase: "done" },
+      stream: { ...initialTurnStreamState, phase: "done" },
       sending: false,
     });
     expect(slice("w0-other-session")).toEqual(initialState());

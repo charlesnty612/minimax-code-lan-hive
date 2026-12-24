@@ -27,7 +27,7 @@ export function createWebuiQueueSendWorkflow(deps: {
     for (const [sessionId, session] of deps.store.getSnapshot().sessions) {
       for (const entry of session.transcript.queueSends ?? []) {
         if (entry.phase === "confirmed") continue;
-        const live = session.stream.messages.find((message) => message.role === "user" && message.sourceMessageId === entry.itemId);
+        const live = session.reply.records.find((message) => message.role === "user" && message.sourceMessageId === entry.itemId);
         const durable = session.transcript.page.messages?.find((message) => message.role === "user" && message.sourceMessageId === entry.itemId);
         const messageId = live?.id ?? durable?.msgId;
         if (messageId) replace(sessionId, entry, { ...entry, phase: "confirmed", messageId, error: undefined });

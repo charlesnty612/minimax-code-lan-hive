@@ -1,39 +1,42 @@
-// The **turn-lifecycle** view: opening a turn's stream, clearing it for a new
-// task, recording what it carries and closing it. It was Sessions' until the
-// execution substrate took it over.
-//
-// It is the one view that also writes the `sending` indicator, because `sending`
-// is the submit's lifecycle flag rather than part of the phase. The *lease* is
-// not on this surface: a sink factory here would let a component mint a new lease
-// at will and take one from a newer turn, so opening a turn's stream stays behind
-// the writer that owns the store writer.
+// The turn-lifecycle view: opening a turn's stream, clearing it for a new
+// task, recording what it carries and closing it.
 
-import {
-  initialWebuiStreamState,
-} from "../projection/stream-state.js";
-import { releaseWebuiSubscription } from "./stream-lease.js";
-import type { WebuiStreamWriteTarget } from "./stream-phase-commands.js";
+import { initialTurnStreamState } from "../contracts/turn-stream.js";
+import { releaseTurnSubscription } from "./stream-lease.js";
+import type { TurnStreamState } from "../contracts/turn-stream.js";
+import type { ReplyStreamState } from "../../reply-stream/contracts/reply-stream.js";
 import type { WebuiTurnLifecycleCommands } from "../contracts/turn-command-views.js";
+import type { WebuiStreamWriteTarget } from "./stream-phase-commands.js";
 
 export interface WebuiTurnLifecycleTargets extends WebuiStreamWriteTarget {
+  readonly setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void;
   readonly setSending: (sending: boolean) => void;
 }
 
 export function createWebuiTurnLifecycleCommands(
   targets: WebuiTurnLifecycleTargets,
 ): WebuiTurnLifecycleCommands {
-  const { setStream, setSending } = targets;
+  const { setStream, setReply, setSending } = targets;
   return {
-    resetStreamForTurn: () =>
+    resetStreamForTurn: () => {
+      // Clear the reply slice first: the settlement owner watches stream
+      // identity and retains observed records when it changes, so resetting the
+      // stream before clearing would make it re-retain the previous turn's
+      // records from the not-yet-cleared reply slice.
+      setReply(() => ({ records: [] }));
       setStream(() => ({
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         processingStartedAtMs: Date.now(),
-      })),
-    clearStream: () => setStream(() => initialWebuiStreamState),
+      }));
+    },
+    clearStream: () => {
+      setReply(() => ({ records: [] }));
+      setStream(() => initialTurnStreamState);
+    },
     setStreamRefusal: (refusal) => setStream((current) => ({ ...current, refusal })),
     setTurnSending: (sending) => setSending(sending),
     releaseStreamSubscription: (generation) =>
-      setStream((current) => releaseWebuiSubscription(current, { generation })),
+      setStream((current) => releaseTurnSubscription(current, { generation })),
   };
 }

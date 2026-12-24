@@ -1,6 +1,6 @@
 import type { WebuiUiRequestReply } from "../../../../shared/contracts/stream.js";
-import { isTurnLive } from "../../turn/contracts/stream-state.js";
-import type { WebuiStreamState } from "../../turn/contracts/stream-state.js";
+import { isTurnStreamLive } from "../../turn/contracts/turn-stream.js";
+import type { TurnStreamState } from "../../turn/contracts/turn-stream.js";
 
 const MAX_PROMPT_LENGTH = 100_000;
 const MAX_SUGGESTION_LENGTH = 120;
@@ -9,7 +9,7 @@ const FILL_MODES = new Set(["replace", "append"]);
 export interface WebuiComposerPortState {
   readonly selectedSessionId?: string;
   readonly draft: string;
-  readonly phase: WebuiStreamState["phase"];
+  readonly phase: TurnStreamState["phase"];
   readonly dialogOpen: boolean;
   readonly dismissed: boolean;
   readonly fillDraft: (text: string, mode: "replace" | "append") => void;
@@ -94,7 +94,7 @@ export function answerWebuiComposerRequest(
   if (state.dismissed) {
     return { ok: true, data: { shown: false, reason: "dismissed" } };
   }
-  if (isTurnLive(state.phase)) {
+  if (isTurnStreamLive(state.phase)) {
     return { ok: true, data: { shown: false, reason: "turn-running" } };
   }
   if (state.draft !== "") {

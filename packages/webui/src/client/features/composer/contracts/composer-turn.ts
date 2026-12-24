@@ -2,7 +2,7 @@ import type { WebuiAttachmentInput } from "../../../../shared/contracts/messages
 import type { WebuiTaskSessionSubmitter } from "../../turn/contracts/submission.js";
 import type { WebuiDeliveryDeps, WebuiDeliverySink } from "../../../../shared/contracts/delivery.js";
 import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
-import type { WebuiStreamState } from "../../turn/contracts/stream-state.js";
+import type { TurnStreamState } from "../../turn/contracts/turn-stream.js";
 import type { WebuiClientMessageEnqueuer } from "./command-port.js";
 
 export interface WebuiRecordedTurn {
@@ -57,7 +57,7 @@ export interface WebuiComposerSubmitHandlers {
   readonly prepareCreatedSession?: (sessionId: string) => Promise<void>;
   /** Record (or clear) the refusal the transcript banner renders. */
   readonly setRefusal: (refusal: string | undefined) => void;
-  readonly readStream?: () => WebuiStreamState;
+  readonly readStream?: () => TurnStreamState;
   readonly setSending: (sending: boolean) => void;
   readonly onNeedsSession?: (draft: string) => void;
   readonly onQueued?: () => void;

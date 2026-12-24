@@ -8,7 +8,7 @@
 import { useId, useState, type ReactElement } from "react";
 
 import type { ReplyQuestionnaireResponseSummary } from "../../reply-stream/contracts/reply-view.js";
-import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.js";
+import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.public.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDisclosure } from "../../../ui/page.js";

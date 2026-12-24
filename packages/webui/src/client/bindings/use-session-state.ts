@@ -27,7 +27,8 @@ import type {
 } from "../../shared/contracts/interactions.js";
 import type { WebuiApplicationSessionState, WebuiApplicationState } from "../application/state.js";
 import { initialWebuiApplicationSessionState } from "../application/state.js";
-import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
+import type { TurnStreamState } from "../features/turn/contracts/turn-stream.js";
+import type { ReplyStreamState } from "../features/reply-stream/contracts/reply-stream.js";
 import type { WebuiConversationTurnCommands } from "../features/turn/contracts/turn-commands.js";
 import {
   useWebuiApplicationOptional,
@@ -58,6 +59,7 @@ function useSessionSlice<T>(sessionId: string | undefined, select: (session: Web
 
 const sessionSlice = (session: WebuiApplicationSessionState) => session;
 const streamSlice = (session: WebuiApplicationSessionState) => session.stream;
+const replySlice = (session: WebuiApplicationSessionState) => session.reply;
 const permissionsSlice = (session: WebuiApplicationSessionState) => session.permissions;
 const questionnaireSlice = (session: WebuiApplicationSessionState) => session.questionnaire;
 const goalSlice = (session: WebuiApplicationSessionState) => session.goal;
@@ -67,7 +69,7 @@ const transcriptPageSlice = (session: WebuiApplicationSessionState) => session.t
 const sendingSlice = (session: WebuiApplicationSessionState) => session.sending;
 const refusalSlice = (session: WebuiApplicationSessionState) => session.stream.refusal;
 const incompleteSlice = (session: WebuiApplicationSessionState) => session.stream.transcriptIncomplete;
-const contextUsageSlice = (session: WebuiApplicationSessionState) => session.stream.contextUsage ?? session.stream.messages.at(-1)?.contextUsage;
+const contextUsageSlice = (session: WebuiApplicationSessionState) => session.stream.contextUsage ?? session.reply.records.at(-1)?.contextUsage;
 
 export function useWebuiSessionState(
   sessionId: string | undefined,
@@ -77,8 +79,14 @@ export function useWebuiSessionState(
 
 export function useWebuiSessionStream(
   sessionId: string | undefined,
-): WebuiStreamState {
+): TurnStreamState {
   return useSessionSlice(sessionId, streamSlice);
+}
+
+export function useWebuiSessionReply(
+  sessionId: string | undefined,
+): ReplyStreamState {
+  return useSessionSlice(sessionId, replySlice);
 }
 
 /** The session's pending permissions, read through the selector. */

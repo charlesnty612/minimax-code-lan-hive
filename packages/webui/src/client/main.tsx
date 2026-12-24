@@ -4,7 +4,7 @@ import { WebuiClientFoundationApp } from "./shell/WebuiClientFoundationApp.js";
 // The composition root may read the platform layer; the shell and the rail may
 // not, so the label is resolved here and injected.
 import { teamModeCopy } from "./platform/team-mode.js";
-export { WebuiSessionTranscript } from "./features/transcript/ui/SessionTranscript.js";
+export { WebuiReplyTranscript } from "./features/reply-stream/ui/ReplyTranscript.public.js";
 export {
   WebuiClientFoundationApp,
 } from "./shell/WebuiClientFoundationApp.js";

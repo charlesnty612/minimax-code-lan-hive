@@ -14,7 +14,7 @@
  */
 
 import {
-  projectWebuiMessageToStreamMessage,
+  projectWebuiMessageToObservedReply,
   readUsageNumber,
 } from "../../transcript/contracts/message-stream.js";
 import type { WebuiClientMessagePage } from "../../transcript/contracts/message-view.js";
@@ -62,7 +62,7 @@ export function readContextUsageFromPage(
   const snapshot = readContextUsageSnapshot(page?.contextSnapshot);
   if (snapshot) return snapshot;
   return latestContextUsage(
-    (page?.messages ?? []).map(projectWebuiMessageToStreamMessage),
+    (page?.messages ?? []).map(projectWebuiMessageToObservedReply),
   );
 }
 

@@ -12,7 +12,7 @@ import {
   markdownWindowBlocks,
   updateMarkdownWindow,
   type MarkdownWindowState,
-} from "../../src/client/features/markdown/projection/incremental-window.js";
+} from "../../src/client/features/markdown/projection/incremental-window.public.js";
 import { MarkdownDocument } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 
 function renderBlocks(blocks: readonly MarkdownBlock[]): string {

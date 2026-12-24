@@ -24,21 +24,22 @@ import { describe, expect, it } from "vitest";
 
 import { stopWebuiTurn } from "../../src/client/features/turn/application/turn-coordinator.js";
 import {
-  initialWebuiStreamState,
-  ownsWebuiStreamGeneration,
-  type WebuiStreamState,
-} from "../../src/client/features/turn/projection/stream-state.js";
+  initialTurnStreamState,
+  ownsTurnStreamGeneration,
+  type TurnStreamState,
+} from "../../src/client/features/turn/projection/turn-stream.js";
+import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
+import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
 import { runWebuiStreamLoop as runStreamLoop } from "../../src/client/conversation/stream-loop.js";
 import type {
   WebuiDeliveryArgs,
   WebuiDeliveryDeps,
   WebuiDeliverySink,
 } from "../../src/shared/contracts/delivery.js";
-import { buildWebuiStreamLoopSink } from "../../src/client/features/turn/application/stream-loop-sink.js";
+import { buildTurnStreamSink } from "../../src/client/features/turn/application/turn-stream-sink.js";
 import { classifyStreamFrame } from "../../src/client/features/turn/application/stream-frame-classify.js";
 import type {WebuiClientMessageSender} from "../../src/client/features/turn/contracts/execution-port.js";
 import type { WebuiStreamFrame } from "../../src/shared/contracts/stream.js";
-import { streamStateBundle } from "../../src/client/features/turn/application/stream-state-bundle.js";
 import { createWebuiStreamPhaseCommands } from "../../src/client/features/turn/application/stream-phase-commands.js";
 
 const SESSION_ID = "session-under-test";
@@ -61,16 +62,25 @@ const loopWithProjection = (
  * own sink instance, which is what makes the generation fence meaningful.
  */
 function createShell() {
-  let current: WebuiStreamState = initialWebuiStreamState;
-  const setStream = (update: (current: WebuiStreamState) => WebuiStreamState): void => {
+  let current: TurnStreamState = initialTurnStreamState;
+  let reply: ReplyStreamState = initialReplyStreamState;
+  const setStream = (update: (current: TurnStreamState) => TurnStreamState): void => {
     current = update(current);
   };
+  const setReply = (update: (current: ReplyStreamState) => ReplyStreamState): void => {
+    reply = update(reply);
+  };
   return {
-    get state(): WebuiStreamState {
+    get state(): TurnStreamState {
       return current;
     },
+    get reply(): ReplyStreamState {
+      return reply;
+    },
     setStream,
-    newSink: (): WebuiDeliverySink => buildWebuiStreamLoopSink(setStream, streamStateBundle),
+    setReply,
+    newSink: (): WebuiDeliverySink =>
+      buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
     // The stop command's settle write, taken from the real command surface so
     // this suite covers the command the button actually submits.
     settleStoppedStream: createWebuiStreamPhaseCommands({ setStream }).settleStoppedStream,
@@ -142,7 +152,7 @@ const interrupt = (
 /** Let the loop's synchronous prologue and pending microtasks run. */
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-const answerIds = (state: WebuiStreamState): string[] => state.messages.map((m) => m.id);
+const answerIds = (state: ReplyStreamState): string[] => state.records.map((m) => m.id);
 
 describe("C-3.1 interrupting a turn preserves the order of already-received frames", () => {
   it("drops a frame that arrives after the interrupt instead of splicing it into the transcript", async () => {
@@ -163,8 +173,8 @@ describe("C-3.1 interrupting a turn preserves the order of already-received fram
     // Precondition: the turn is mid-flight and its partial answer is on screen
     // in the order the frames arrived.
     expect(shell.state.phase).toBe("streaming");
-    expect(answerIds(shell.state)).toEqual(["msg-1"]);
-    expect(shell.state.messages[0]?.answer).toBe("第一段第二段");
+    expect(answerIds(shell.reply)).toEqual(["msg-1"]);
+    expect(shell.reply.records[0]?.answer).toBe("第一段第二段");
     expect(shell.state.cursor).toBe("cursor-2");
 
     const sending: boolean[] = [];
@@ -178,8 +188,8 @@ describe("C-3.1 interrupting a turn preserves the order of already-received fram
     // next turn's resume point), not as a phase change.
     sink.accept(wholeMessage("msg-2", "迟到的回复", "cursor-3"));
 
-    expect(answerIds(shell.state)).toEqual(["msg-1"]);
-    expect(shell.state.messages[0]?.answer).toBe("第一段第二段");
+    expect(answerIds(shell.reply)).toEqual(["msg-1"]);
+    expect(shell.reply.records[0]?.answer).toBe("第一段第二段");
     expect(shell.state.cursor).toBe("cursor-2");
     expect(shell.state.phase).toBe("done");
     expect(shell.state.status).toBe("aborted");
@@ -205,8 +215,8 @@ describe("C-3.1 interrupting a turn preserves the order of already-received fram
 
     sink.accept(chunk("msg-1", "被中断后迟到的续写", "cursor-2"));
 
-    expect(shell.state.messages).toHaveLength(1);
-    expect(shell.state.messages[0]?.answer).toBe("已经写好的部分");
+    expect(shell.reply.records).toHaveLength(1);
+    expect(shell.reply.records[0]?.answer).toBe("已经写好的部分");
     expect(shell.state.cursor).toBe("cursor-1");
 
     open();
@@ -234,10 +244,10 @@ describe("C-3.1 interrupting a turn preserves the order of already-received fram
     expect(generation).toBeTypeOf("number");
     expect(shell.state.phase).toBe("done");
     expect(shell.state.status).toBe("aborted");
-    expect(answerIds(shell.state)).toEqual(["msg-1"]);
-    expect(shell.state.messages[0]?.answer).toBe("被中断的回答");
+    expect(answerIds(shell.reply)).toEqual(["msg-1"]);
+    expect(shell.reply.records[0]?.answer).toBe("被中断的回答");
     // Its own post-loop cleanup is no longer its to do.
-    expect(ownsWebuiStreamGeneration(shell.state, generation)).toBe(false);
+    expect(ownsTurnStreamGeneration(shell.state, generation)).toBe(false);
   });
 
   it("ignores the aborted turn's late terminal frame once a new turn is streaming", async () => {
@@ -268,11 +278,11 @@ describe("C-3.1 interrupting a turn preserves the order of already-received fram
     liveSink.claim("local-send");
     liveSink.accept(chunk("msg-2", "补充", "cursor-5"));
     expect(shell.state.phase).toBe("streaming");
-    expect(shell.state.messages[1]?.answer).toBe("新的回答补充");
+    expect(shell.reply.records[1]?.answer).toBe("新的回答补充");
 
     interruptedSink.accept(done());
     expect(shell.state.phase).toBe("streaming");
-    expect(answerIds(shell.state)).toEqual(["msg-1", "msg-2"]);
+    expect(answerIds(shell.reply)).toEqual(["msg-1", "msg-2"]);
 
     open();
     await interrupted;
@@ -336,10 +346,10 @@ describe("C-3.2 a message sent after a stop starts a new turn", () => {
 
     // The aborted turn keeps its own (partial) message, unchanged and in
     // place; the new turn's answer is its own text, not a continuation.
-    expect(answerIds(shell.state)).toEqual(["msg-1", "msg-2"]);
-    expect(shell.state.messages[0]?.answer).toBe("这是被中断时的半截答案");
-    expect(shell.state.messages[1]?.answer).toBe("全新的回答");
-    expect(shell.state.messages[1]?.answer.startsWith("这是被中断时的半截答案")).toBe(false);
+    expect(answerIds(shell.reply)).toEqual(["msg-1", "msg-2"]);
+    expect(shell.reply.records[0]?.answer).toBe("这是被中断时的半截答案");
+    expect(shell.reply.records[1]?.answer).toBe("全新的回答");
+    expect(shell.reply.records[1]?.answer.startsWith("这是被中断时的半截答案")).toBe(false);
     expect(shell.state.cursor).toBe("cursor-2");
 
     first.open();
@@ -377,16 +387,16 @@ describe("C-3.2 a message sent after a stop starts a new turn", () => {
     expect(shell.state.subscription?.generation).toBe(nextGeneration);
 
     // The new turn owns the post-loop cleanup; the interrupted one lost it.
-    expect(ownsWebuiStreamGeneration(shell.state, nextGeneration)).toBe(true);
-    expect(ownsWebuiStreamGeneration(shell.state, firstGeneration)).toBe(false);
+    expect(ownsTurnStreamGeneration(shell.state, nextGeneration)).toBe(true);
+    expect(ownsTurnStreamGeneration(shell.state, firstGeneration)).toBe(false);
 
     // The interrupted loop resolving late must not disturb the new turn, and
     // the new turn still releases its own lease when it completes.
     first.open();
     await interrupted;
     expect(shell.state.subscription?.generation).toBe(nextGeneration);
-    expect(answerIds(shell.state)).toEqual(["msg-1", "msg-2"]);
-    expect(shell.state.messages[1]?.answer).toBe("新的回答");
+    expect(answerIds(shell.reply)).toEqual(["msg-1", "msg-2"]);
+    expect(shell.reply.records[1]?.answer).toBe("新的回答");
 
     second.open();
     expect(await secondLoop).toBe(nextGeneration);

@@ -39,14 +39,16 @@ describe("application-owned content synchronization", () => {
     });
     owner.start();
     const write = (answer: string, phase: "streaming" | "done", id = "reply") => {
-      store.updateSession("S", (current) => ({ ...current, stream: {
-        ...current.stream, phase, messages: [{ id, answer, thinking: "" }],
-      } }));
+      store.updateSession("S", (current) => ({
+        ...current,
+        stream: { ...current.stream, phase },
+        reply: { records: [{ id, answer, thinking: "" }] },
+      }));
     };
     const view = () => {
-      const { stream, transcript } = store.readSession("S");
+      const { stream, transcript, reply } = store.readSession("S");
       return projectWebuiTranscriptView({
-        sessionId: "S", visiblePage: transcript.page, streamMessages: stream.messages,
+        sessionId: "S", visiblePage: transcript.page, streamMessages: reply.records,
         retainedMessages: transcript.retainedMessages, streamPhase: stream.phase,
         messageSource: stream.messageSource,
         processingStartedAtMs: undefined,
@@ -126,9 +128,11 @@ describe("application-owned content synchronization", () => {
   it("a recovery history seed cannot shorten content already observed on a stream", () => {
     const f = fixture();
     f.write("complete observed answer", "streaming");
-    f.store.updateSession("S", (current) => ({ ...current, stream: {
-      ...current.stream, messageSource: "history", messages: [{ id: "reply", answer: "complete", thinking: "" }],
-    } }));
+    f.store.updateSession("S", (current) => ({
+      ...current,
+      stream: { ...current.stream, messageSource: "history" },
+      reply: { records: [{ id: "reply", answer: "complete", thinking: "" }] },
+    }));
     expect(f.view().renderGroups[0]?.view?.answers).toEqual(["complete observed answer"]);
     f.dispose();
   });
@@ -136,9 +140,11 @@ describe("application-owned content synchronization", () => {
   it("an authoritative overflow replaces history and rejects an older synchronization response", async () => {
     const f = fixture();
     f.write("invalidated by overflow", "done");
-    f.store.updateSession("S", (current) => ({ ...current, stream: {
-      ...current.stream, phase: "reconnecting", messageSource: "history", historyReplacement: 1, messages: [],
-    } }));
+    f.store.updateSession("S", (current) => ({
+      ...current,
+      stream: { ...current.stream, phase: "reconnecting", messageSource: "history", historyReplacement: 1 },
+      reply: { records: [] },
+    }));
     f.history.acceptReplacement("S", { messages: [{ msgId: "authoritative-user", role: "user", msgContent: "Replacement history" }] });
     f.reads[0]!({ messages: [{ msgId: "reply", role: "assistant", msgContent: "invalidated by overflow" }] });
     await f.flush();

@@ -247,14 +247,14 @@ describe("the creation origins with nothing mounted", () => {
       source: "other-client",
     });
     await Promise.resolve();
-    expect(app.store.readSession("s1").stream.messages[0]?.answer).toBe("preserve me");
+    expect(app.store.readSession("s1").reply.records[0]?.answer).toBe("preserve me");
     resolveCreate({ sessionId: "s1" });
 
     await expect(creating).resolves.toMatchObject({ kind: "created", transfer: "target-exists" });
     expect(app.store.readSession("s1").sending).toBe(true);
     expect(app.store.readSession("s1").stream.phase).toBe("streaming");
     expect(app.store.readSession("s1").stream.subscription?.turnId).toBe("other-client-turn");
-    expect(app.store.readSession("s1").stream.messages[0]?.answer).toBe("preserve me");
+    expect(app.store.readSession("s1").reply.records[0]?.answer).toBe("preserve me");
     expect(app.store.hasSession(WEBUI_HOME_SESSION_KEY)).toBe(true);
     app.dispose();
   });

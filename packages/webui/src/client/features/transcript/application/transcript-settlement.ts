@@ -1,6 +1,7 @@
 import type { WebuiSessionStore } from "../../../application/session-store.js";
-import type { WebuiStreamMessage, WebuiStreamState } from "../../turn/contracts/stream-state.js";
-import { isTurnLive } from "../../turn/contracts/stream-state.js";
+import type { TurnStreamState } from "../../turn/contracts/turn-stream.js";
+import { isTurnStreamLive } from "../../turn/contracts/turn-stream.js";
+import type { ReplyObservedRecord } from "../../reply-stream/contracts/reply-stream.js";
 import type { WebuiTranscriptHistoryOwner } from "../../../conversation/transcript-history.js";
 import type { WebuiClientMessagePage } from "../contracts/message-view.js";
 import { isWebuiObservedMessagePersisted } from "../projection/settled-turn.js";
@@ -14,7 +15,7 @@ export interface WebuiTranscriptSettlementOwner {
 }
 
 interface SettlementAttempt {
-  stream?: WebuiStreamState;
+  stream?: TurnStreamState;
   page?: WebuiClientMessagePage;
   reads: number;
   inFlight: boolean;
@@ -79,7 +80,7 @@ export function createWebuiTranscriptSettlementOwner(deps: {
           if (streamChanged || pageChanged) {
             if (stream.historyReplacement !== undefined && stream.historyReplacement !== attempt.stream?.historyReplacement) retained = [];
             const messages = new Map(retained.map((message) => [message.id, message]));
-            if (streamChanged && stream.messageSource !== "history") for (const message of stream.messages) {
+            if (streamChanged && stream.messageSource !== "history") for (const message of session.reply.records as readonly ReplyObservedRecord[]) {
               // Goal-event bubbles are transient projections, not durable message identities.
               if (message.isGoal && message.id.startsWith("thread-goal-")) continue;
               messages.set(message.id, message);
@@ -92,9 +93,9 @@ export function createWebuiTranscriptSettlementOwner(deps: {
             if (next.length !== retained.length || next.some((message, index) => message !== retained[index])) retained = next;
             attempt.stream = stream;
             attempt.page = transcript.page;
-            if (streamChanged && !isTurnLive(stream.phase)) attempt.reads = 0;
+            if (streamChanged && !isTurnStreamLive(stream.phase)) attempt.reads = 0;
           }
-          const activeIds = isTurnLive(stream.phase) ? new Set(stream.messages.map((message) => message.id)) : undefined;
+          const activeIds = isTurnStreamLive(stream.phase) ? new Set(session.reply.records.map((message) => message.id)) : undefined;
           const pending = retained.some((message) => !activeIds?.has(message.id));
           const phase = pending ? (attempt.reads >= 4 && !attempt.inFlight ? "failed" : transcript.synchronization?.phase === "failed" ? "failed" : "pending") : undefined;
           if ((retained !== transcript.retainedMessages && (retained.length > 0 || transcript.retainedMessages !== undefined)) || phase !== transcript.synchronization?.phase) {
@@ -151,7 +152,7 @@ export function createWebuiTranscriptSettlementOwner(deps: {
         ...current,
         transcript: {
           ...current.transcript,
-          retainedMessages: options?.preserveCurrentStream ? current.stream.messages : [],
+          retainedMessages: options?.preserveCurrentStream ? current.reply.records : [],
           synchronization: undefined,
         },
       }));

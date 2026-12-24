@@ -1,29 +1,22 @@
-// Binds the single stream-lease implementation to the session store, so the
+// Binds the single turn-lease implementation to the session store, so the
 // coordinators speak in session ids while the fencing rules stay in one pure
 // module (`stream-lease.ts`).
-//
-// Every claim, release and currency check in the application goes through here,
-// and every one of them reads and writes the same store.
 
-import type { WebuiStreamState } from "../projection/stream-state.js";
+import type { TurnStreamState } from "../contracts/turn-stream.js";
 import type { WebuiSessionStore } from "../../../application/session-store.js";
 import { isWebuiLeaseGenerationCurrent } from "../../../conversation/stream-lease.js";
 import {
-  claimWebuiLease,
-  releaseWebuiLease,
-  type WebuiLeaseOwner,
-  type WebuiLeaseReleaseScope,
+  claimTurnLease,
+  releaseTurnSubscription,
+  type TurnLeaseOwner,
 } from "./stream-lease.js";
+import type { TurnStreamReleaseScope } from "../contracts/turn-stream.js";
 
 export interface WebuiStreamLeaseController {
   /** Claim the session's stream; returns the generation the claimant owns. */
-  claim: (
-    sessionId: string,
-    owner: WebuiLeaseOwner,
-    turnId?: string,
-  ) => number;
+  claim: (sessionId: string, owner: TurnLeaseOwner, turnId?: string) => number;
   /** Release the lease, optionally scoped to a generation or turn. */
-  release: (sessionId: string, scope?: WebuiLeaseReleaseScope) => void;
+  release: (sessionId: string, scope?: TurnStreamReleaseScope) => void;
   /** Whether `generation` is still the newest claimant for the session. */
   isCurrent: (sessionId: string, generation: number | undefined) => boolean;
 }
@@ -33,11 +26,7 @@ export function createWebuiStreamLeaseController(
 ): WebuiStreamLeaseController {
   return {
     claim: (sessionId, owner, turnId) => {
-      const result = claimWebuiLease(
-        store.readSession(sessionId).stream,
-        owner,
-        turnId,
-      );
+      const result = claimTurnLease(store.readSession(sessionId).stream, owner, turnId);
       store.updateSession(sessionId, (current) => ({
         ...current,
         stream: result.state,
@@ -47,13 +36,10 @@ export function createWebuiStreamLeaseController(
     release: (sessionId, scope) => {
       store.updateSession(sessionId, (current) => ({
         ...current,
-        stream: releaseWebuiLease(current.stream, scope),
+        stream: releaseTurnSubscription(current.stream, scope),
       }));
     },
     isCurrent: (sessionId, generation) =>
-      isWebuiLeaseGenerationCurrent(
-        store.readSession(sessionId).stream,
-        generation,
-      ),
+      isWebuiLeaseGenerationCurrent(store.readSession(sessionId).stream, generation),
   };
 }

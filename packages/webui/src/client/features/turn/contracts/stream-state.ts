@@ -6,35 +6,16 @@
 // in the projection that reduces them: the loop operates on these types and
 // must not reach into `view` to name them.
 
-export type WebuiWorkspaceTodoStatus =
-  | "pending"
-  | "in_progress"
-  | "completed"
-  | "cancelled";
-export interface WebuiWorkspaceTodo {
-  readonly content: string;
-  readonly status: WebuiWorkspaceTodoStatus;
-  readonly priority?: "high" | "medium" | "low";
-}
-export type WebuiWorkspaceSubagentStatus =
-  | "running"
-  | "completed"
-  | "error";
-export interface WebuiWorkspaceSubagent {
-  readonly sessionId: string;
-  readonly agentName: string;
-  readonly title?: string;
-  readonly status: WebuiWorkspaceSubagentStatus;
-  readonly createdAt?: number;
-  readonly updatedAt?: number;
-  readonly parentSessionId?: string;
-}
-export interface WebuiWorkspaceProgressState {
-  readonly todos: readonly WebuiWorkspaceTodo[];
-  readonly subagents: readonly WebuiWorkspaceSubagent[];
-  readonly hasTodoSnapshot: boolean;
-  readonly hasSubagentSnapshot: boolean;
-}
+// Workspace progress types belong to Workspace; kept re-exported here only
+// until the S4 deletion of this legacy contract removes the last reader.
+import type { WebuiWorkspaceProgressState } from "../../workspace/contracts/progress.js";
+export type {
+  WebuiWorkspaceTodoStatus,
+  WebuiWorkspaceTodo,
+  WebuiWorkspaceSubagentStatus,
+  WebuiWorkspaceSubagent,
+  WebuiWorkspaceProgressState,
+} from "../../workspace/contracts/progress.js";
 export interface WebuiStreamMessage {
   readonly id: string;
   readonly sourceMessageId?: string;
@@ -113,6 +94,8 @@ export interface WebuiStreamSubscription {
    */
   readonly generation: number;
 }
+import type { TurnStreamPhase } from "./turn-stream.js";
+
 export interface WebuiStreamState {
   /**
    * Generation of the most recent claim, kept even after the lease is
@@ -128,14 +111,7 @@ export interface WebuiStreamState {
   readonly subscription?: WebuiStreamSubscription;
   /** Turn start for the live 已执行 N 秒 row and the thinking counter. */
   readonly processingStartedAtMs?: number;
-  readonly phase:
-    | "idle"
-    | "streaming"
-    | "waiting"
-    | "done"
-    | "refused"
-    | "error"
-    | "reconnecting";
+  readonly phase: TurnStreamPhase;
   readonly messages: readonly WebuiStreamMessage[];
   /** Distinguish observed frames from a history seed during attachment/recovery. */
   readonly messageSource?: "stream" | "history";

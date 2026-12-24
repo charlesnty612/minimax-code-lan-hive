@@ -12,8 +12,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { createWebuiApplication } from "../../src/client/application/create-application.js";
 import { createWebuiSessionStore } from "../../src/client/application/session-store.js";
-import { createWebuiStoreSelection, selectWebuiSessionStream } from "../../src/client/application/selectors.js";
-import { reduceWebuiStreamFrame } from "../../src/client/features/turn/projection/stream-state.js";
+import { createWebuiStoreSelection, selectWebuiSessionReply, selectWebuiSessionStream } from "../../src/client/application/selectors.js";
+import { reduceReplyStreamFrame } from "../../src/client/features/reply-stream/projection/streaming-reply.js";
 import type { WebuiProcessEventChannel } from "../../src/client/features/turn/application/event-channel.js";
 import type { WebuiRuntimeEvent } from "../../src/shared/contracts/stream.js";
 import type {WebuiClientSessionResumer} from "../../src/client/features/turn/contracts/execution-port.js";
@@ -22,8 +22,8 @@ import {
   useWebuiSessionStoreSnapshot,
 } from "../../src/client/bindings/application-context.js";
 import {
+  useWebuiSessionReply,
   useWebuiSessionState,
-  useWebuiSessionStream,
 } from "../../src/client/bindings/use-session-state.js";
 
 function makeChannel() {
@@ -52,10 +52,10 @@ function makeApplication() {
 function Consumer({ sessionId }: { readonly sessionId: string }) {
   const snapshot = useWebuiSessionStoreSnapshot();
   const sending = useWebuiSessionState(sessionId).sending;
-  const stream = useWebuiSessionStream(sessionId);
+  const reply = useWebuiSessionReply(sessionId);
   return (
     <span>
-      {`sessions:${snapshot.sessions.size} sending:${String(sending)} messages:${stream.messages.length}`}
+      {`sessions:${snapshot.sessions.size} sending:${String(sending)} messages:${reply.records.length}`}
     </span>
   );
 }
@@ -66,16 +66,16 @@ describe("the React bindings", () => {
     let textUpdates = 0;
     let progressUpdates = 0;
     let contextUpdates = 0;
-    const text = createWebuiStoreSelection(store, (snapshot) => selectWebuiSessionStream(snapshot, "S"));
+    const text = createWebuiStoreSelection(store, (snapshot) => selectWebuiSessionReply(snapshot, "S"));
     const progress = createWebuiStoreSelection(store, (snapshot) => selectWebuiSessionStream(snapshot, "S").workspaceProgress);
     const context = createWebuiStoreSelection(store, (snapshot) => selectWebuiSessionStream(snapshot, "S").contextUsage);
     const off = [text.subscribe(() => { textUpdates += 1; }), progress.subscribe(() => { progressUpdates += 1; }), context.subscribe(() => { contextUpdates += 1; })];
     const writer = store.createSessionWriter({ kind: "session", sessionId: "S" });
-    for (let index = 0; index < 50; index += 1) writer.setStream((stream) => reduceWebuiStreamFrame(stream, {
+    for (let index = 0; index < 50; index += 1) writer.setReply((reply) => reduceReplyStreamFrame(reply, {
       dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "reply", msg_content: "a" } }),
     }));
     expect(textUpdates).toBe(50);
-    expect(text.getSnapshot().messages[0]?.answer).toBe("a".repeat(50));
+    expect(text.getSnapshot().records[0]?.answer).toBe("a".repeat(50));
     expect(progressUpdates).toBe(0);
     expect(contextUpdates).toBe(0);
     for (const unsubscribe of off) unsubscribe();
@@ -105,9 +105,8 @@ describe("the React bindings", () => {
     application.store.updateSession("s1", (current) => ({
       ...current,
       sending: true,
-      stream: {
-        ...current.stream,
-        messages: [{ id: "m1", answer: "hi", thinking: "" }],
+      reply: {
+        records: [{ id: "m1", answer: "hi", thinking: "" }],
       },
     }));
 

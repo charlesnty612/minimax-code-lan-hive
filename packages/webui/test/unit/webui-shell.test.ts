@@ -102,6 +102,10 @@ import type {
   WebuiDeliverySink,
 } from "../../src/shared/contracts/delivery.js";
 import { buildWebuiStreamLoopSink } from "../../src/client/features/turn/application/stream-loop-sink.js";
+import { buildTurnStreamSink } from "../../src/client/features/turn/application/turn-stream-sink.js";
+import { initialTurnStreamState, type TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
+import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
+import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
 import { classifyStreamFrame } from "../../src/client/features/turn/application/stream-frame-classify.js";
 
 /**
@@ -149,11 +153,12 @@ const inertDeliverySink = (
  * binding's, not a component's, to do.
  */
 const composerHandlerWrites = (
-  setStream: (update: (current: WebuiStreamState) => WebuiStreamState) => void,
+  setStream: (update: (current: TurnStreamState) => TurnStreamState) => void,
+  setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void,
 ): Pick<WebuiComposerSubmitHandlers, "createSink" | "resetStreamForTurn" | "setRefusal"> => {
-  const lifecycle = createWebuiTurnLifecycleCommands({ setStream, setSending: () => undefined });
+  const lifecycle = createWebuiTurnLifecycleCommands({ setStream, setReply, setSending: () => undefined });
   return {
-    createSink: () => buildWebuiStreamLoopSink(setStream, streamStateBundle),
+    createSink: () => buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
     resetStreamForTurn: lifecycle.resetStreamForTurn,
     setRefusal: lifecycle.setStreamRefusal,
   };
@@ -2073,21 +2078,28 @@ describe("WebUI composer sink binding", () => {
 // themselves are covered by the tests below; the loop's reaction to
 // the bundled handlers is covered by the default-path test.
 describe("WebUI composer app-to-helper seam", () => {
-  type Reducer = (current: WebuiStreamState) => WebuiStreamState;
+  type Reducer = (current: TurnStreamState) => TurnStreamState;
+  type ReplyReducer = (current: ReplyStreamState) => ReplyStreamState;
   function makeRecording(): {
-    getState: () => WebuiStreamState;
+    getState: () => TurnStreamState;
+    getReply: () => ReplyStreamState;
     handlerWrites: Pick<
       WebuiComposerSubmitHandlers,
       "createSink" | "resetStreamForTurn" | "setRefusal"
     >;
   } {
-    let state = initialWebuiStreamState;
+    let state = initialTurnStreamState;
+    let reply = initialReplyStreamState;
     const setStream = (update: Reducer): void => {
       state = update(state);
     };
+    const setReply = (update: ReplyReducer): void => {
+      reply = update(reply);
+    };
     return {
       getState: () => state,
-      handlerWrites: composerHandlerWrites(setStream),
+      getReply: () => reply,
+      handlerWrites: composerHandlerWrites(setStream, setReply),
     };
   }
 
@@ -2240,7 +2252,7 @@ describe("WebUI composer app-to-helper seam", () => {
     // the returned sink, the live reducer never sees the frames and
     // `messages` stays empty. This is the observable that fails when
     // the seam is bypassed end-to-end.
-    const { handlerWrites, getState } = makeRecording();
+    const { handlerWrites, getState, getReply } = makeRecording();
     const sendMessage: WebuiClientMessageSender = vi.fn(
       async (_req, onFrame) => {
         onFrame({
@@ -2261,8 +2273,8 @@ describe("WebUI composer app-to-helper seam", () => {
     // The live reducer accumulated the message and reached `done`.
     // A regression that bypasses the helper, swaps the state
     // setter for a no-op, or returns a sink that never reaches the
-    // loop leaves `messages` empty.
-    expect(final.messages.map((m) => m.id)).toEqual(["m1"]);
+    // loop leaves `records` empty.
+    expect(getReply().records.map((m) => m.id)).toEqual(["m1"]);
     expect(final.phase).toBe("done");
   });
 
@@ -2504,11 +2516,11 @@ describe("WebUI composer app-to-helper seam", () => {
     expect(store.transferSession(WEBUI_HOME_SESSION_KEY, "session-1").outcome).toBe("transferred");
 
     const home = store.readSession(WEBUI_HOME_SESSION_KEY);
-    expect(home.stream).toEqual(initialWebuiStreamState);
+    expect(home.stream).toEqual(initialTurnStreamState);
     expect(home.sending).toBe(false);
     const session = store.readSession("session-1");
     expect(session.stream).toEqual({
-      ...initialWebuiStreamState,
+      ...initialTurnStreamState,
       phase: "streaming",
     });
     expect(session.sending).toBe(true);
@@ -3033,16 +3045,24 @@ describe("WebUI composer transcriptIncomplete", () => {
   });
 
   it("carries the in-flight user line and turn clock in the live state", async () => {
-    let state: WebuiStreamState = initialWebuiStreamState;
+    let state: TurnStreamState = initialTurnStreamState;
+    let reply: ReplyStreamState = initialReplyStreamState;
     const setStream = (
       value:
-        | WebuiStreamState
-        | ((current: WebuiStreamState) => WebuiStreamState),
+        | TurnStreamState
+        | ((current: TurnStreamState) => TurnStreamState),
     ) => {
       state = typeof value === "function" ? value(state) : value;
     };
+    const setReply = (
+      value:
+        | ReplyStreamState
+        | ((current: ReplyStreamState) => ReplyStreamState),
+    ) => {
+      reply = typeof value === "function" ? value(reply) : value;
+    };
     const getState = () => state;
-    const handlerWrites = composerHandlerWrites(setStream);
+    const handlerWrites = composerHandlerWrites(setStream, setReply);
     const sendMessage: WebuiClientMessageSender = vi.fn(
       async (_req, onFrame) => {
         onFrame({ dataJson: "[DONE]" });

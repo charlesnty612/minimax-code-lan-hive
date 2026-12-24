@@ -21,7 +21,7 @@
 // from turn: the substrate may not import a peer's `projection/`.
 
 import { recordValue } from "../../../contracts/value-readers.js";
-import type { WebuiStreamMessage } from "../../turn/contracts/stream-state.js";
+import type { ReplyObservedRecord } from "../../reply-stream/contracts/reply-stream.js";
 import type { WebuiClientMessage, WebuiMessageAttachment } from "./message-view.js";
 
 /**
@@ -157,9 +157,9 @@ export function readMessageUsage(
 
 /** Rebuild one historical record as one live/resync message without losing
  *  the ordered parts or the live message-level fields. */
-export function projectWebuiMessageToStreamMessage(
+export function projectWebuiMessageToObservedReply(
   message: WebuiClientMessage,
-): WebuiStreamMessage {
+): ReplyObservedRecord {
   const normalized = normalizeWebuiClientMessage(message);
   const id = normalized.msgId;
   const parts = Array.isArray(normalized.parts)

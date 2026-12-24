@@ -32,7 +32,7 @@ import {
 } from "../../../shell/icons.js";
 import type { WebuiGetSessionRewindPreviewResult } from "../../../../shared/contracts/session.js";
 import type { ReplyMessageActionCapabilities } from "../../reply-stream/contracts/reply-view.js";
-import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.js";
+import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.public.js";
 import { toggleWebuiFeedback, copyWebuiMessageText, scheduleWebuiCopiedReset } from "../application/message-feedback.js";
 import type { WebuiCopyDependencies } from "../application/message-feedback.js";
 import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";

@@ -8,12 +8,12 @@
 // The functions are the existing ones, re-used, not re-implemented: no second
 // history-to-message conversion is introduced.
 
-import { projectWebuiMessageToStreamMessage } from "../../transcript/contracts/message-stream.js";
+import { projectWebuiMessageToObservedReply } from "../../transcript/contracts/message-stream.js";
 import { latestContextUsage, readContextUsageSnapshot } from "../../composer/contracts/context-usage.js";
 
 /** The default bundle: the existing pure projection functions, injected. */
 export const streamRecoveryProjection = {
-  projectMessage: projectWebuiMessageToStreamMessage,
+  projectMessage: projectWebuiMessageToObservedReply,
   latestContextUsage,
   readContextUsageSnapshot,
 };

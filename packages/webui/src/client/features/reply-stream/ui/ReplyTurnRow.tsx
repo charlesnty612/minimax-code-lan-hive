@@ -14,6 +14,8 @@ import type { MarkdownFileReference } from "../../markdown/contracts/file-refere
 import { projectWebuiDiffFiles } from "../../../projection/common/diff-workspace-boundary.js";
 import type { WorkspacePanelCommand } from "../../workspace/contracts/panel-command.js";
 import type { ReplyAssistantTurn, ReplyTurn, ReplyUserTurn } from "../contracts/reply-model.js";
+import type { ReplyTurnLive } from "../contracts/reply-stream.js";
+import type { ReplyRevealAllocator } from "./ReplyStreamMarkdown.js";
 import { WebuiIconCommandGoal } from "../../../shell/icons.js";
 import {
   WebuiMessageActions,
@@ -32,6 +34,7 @@ import {
   webuiClientRequestId,
 } from "../../sessions/projection/action-requests.public.js";
 import { WebuiButton } from "../../../ui/button.js";
+import { FeedbackLiveRegion } from "../../../ui/feedback.js";
 import { WebuiDialog, WebuiDialogActions } from "../../../ui/dialog.js";
 import { WebuiField, WebuiTextarea, WebuiTextInput, useWebuiFormValidation } from "../../../ui/field.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
@@ -44,6 +47,8 @@ interface ReplyTurnRowProps {
   readonly onOpenFile?: (input: { readonly sessionId: string; readonly workspaceDir: string; readonly reference: MarkdownFileReference }) => void;
   readonly onOpenTurnReview?: (command: Extract<WorkspacePanelCommand, { type: "open-turn-review" }>) => void;
   readonly transcriptCommands?: WebuiTranscriptCommands;
+  readonly live?: ReplyTurnLive;
+  readonly revealAllocator?: ReplyRevealAllocator;
 }
 
 function areReplyTurnRowPropsEqual(previous: ReplyTurnRowProps, next: ReplyTurnRowProps): boolean {
@@ -51,7 +56,9 @@ function areReplyTurnRowPropsEqual(previous: ReplyTurnRowProps, next: ReplyTurnR
     previous.onOpenFile === next.onOpenFile &&
     previous.onOpenTurnReview === next.onOpenTurnReview &&
     previous.transcriptCommands === next.transcriptCommands &&
-    previous.turn === next.turn;
+    previous.turn === next.turn &&
+    previous.live === next.live &&
+    previous.revealAllocator === next.revealAllocator;
 }
 
 function ReplyTurnRowView({
@@ -60,6 +67,8 @@ function ReplyTurnRowView({
   workspaceDir,
   onOpenFile,
   onOpenTurnReview,
+  live,
+  revealAllocator,
 }: ReplyTurnRowProps): ReactElement | null {
   const { dom, dataDir } = useWebuiBrowserCapabilities();
   const messageId = turn.messageId;
@@ -209,6 +218,8 @@ function ReplyTurnRowView({
           className="webui-message group relative"
           data-webui-message-root={messageId}
           data-webui-message-role="user"
+          data-webui-pending-queue-item={userTurn?.queueSend?.itemId}
+          data-webui-queue-send-phase={userTurn?.queueSend?.phase}
           data-testid="message-item"
           data-role="user"
           data-message-id={messageId}
@@ -242,7 +253,16 @@ function ReplyTurnRowView({
                   </p>
                 </div>
               </div>}
-              {!editing ? <WebuiMessageActions {...actionProps} /> : null}
+              {userTurn?.queueSend ? (
+                <WebuiStack gap="small" align="end">
+                  <FeedbackLiveRegion className="text-text_default_secondary text-size_12">
+                    {userTurn.queueSend.phase === "pending" ? "正在立即发送" : userTurn.queueSend.phase === "accepted" ? "已受理，等待处理" : userTurn.queueSend.phase === "failed" ? "立即发送失败" : "发送结果待确认"}
+                    {userTurn.queueSend.error ? `：${userTurn.queueSend.error}` : ""}
+                  </FeedbackLiveRegion>
+                  {userTurn.queueSend.phase === "failed" && sessionId && transcriptCommands.retryQueueSend ? <WebuiButton variant="secondary" onClick={() => transcriptCommands.retryQueueSend!(sessionId, userTurn.queueSend!.itemId)}>重试发送</WebuiButton> : null}
+                  {userTurn.queueSend.phase === "unknown" && sessionId && transcriptCommands.recheckQueueSend ? <WebuiButton variant="secondary" onClick={() => transcriptCommands.recheckQueueSend!(sessionId)}>重新核对</WebuiButton> : null}
+                </WebuiStack>
+              ) : !editing ? <WebuiMessageActions {...actionProps} /> : null}
               <WebuiRewindDialog open={rewindOpen} messageId={messageId} preview={rewindPreview} loading={rewindLoading} error={mutationError} busy={mutationBusy} mutationBlocked={!actions?.rewind} onClose={() => setRewindOpen(false)} onConfirm={confirmRewind} />
             </WebuiStack>
           </WebuiInline>
@@ -266,6 +286,8 @@ function ReplyTurnRowView({
         workspaceDir={workspaceDir}
         onOpenFile={handleOpenFile}
         onOpenTurnReview={handleOpenTurnReview}
+        live={live}
+        allocator={revealAllocator}
       />
       {miniappSuggestion && sessionId ? (
         <MiniAppSuggestionCard

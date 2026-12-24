@@ -2,7 +2,7 @@
 // delivered asset list, and agent-joined group. Completed-turn only: no live
 // ticking, interruption context, or streaming transition.
 
-import { useId, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
@@ -89,6 +89,9 @@ export function ReplyTurnProcess({
   forceExpanded = false,
   initiallyExpanded = false,
   summaryPrefix,
+  active = false,
+  startedAtMs,
+  interrupted = false,
 }: {
   readonly tokenCount?: number;
   readonly requestDurationMs?: number;
@@ -99,18 +102,40 @@ export function ReplyTurnProcess({
   readonly forceExpanded?: boolean;
   readonly initiallyExpanded?: boolean;
   readonly summaryPrefix?: string;
+  readonly active?: boolean;
+  readonly startedAtMs?: number;
+  readonly interrupted?: boolean;
 }): ReactElement {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [readerChoice, setReaderChoice] = useState<boolean | undefined>(undefined);
   const disclosureId = useId();
+  const wasActive = useRef(active);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (wasActive.current && !active) {
+      const collapse = () => { setExpanded(false); setReaderChoice(undefined); };
+      if (interrupted) collapse();
+      else timer = setTimeout(collapse, 250);
+    }
+    wasActive.current = active;
+    return () => { if (timer !== undefined) clearTimeout(timer); };
+  }, [active, interrupted]);
+  const [, forceTick] = useState(0);
+  useEffect(() => {
+    if (!active) return undefined;
+    const timer = setInterval(() => forceTick((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [active]);
   const canToggle = hasExpandableContent && !forceExpanded;
-  const contentExpanded = forceExpanded || (readerChoice ?? expanded);
+  const contentExpanded = forceExpanded || (readerChoice ?? (active || expanded));
   const seconds =
-    typeof requestDurationMs === "number"
-      ? Math.floor(requestDurationMs / 1000)
-      : typeof wallClockDurationMs === "number"
-        ? Math.floor(wallClockDurationMs / 1000)
-        : undefined;
+    typeof startedAtMs === "number"
+      ? Math.max(0, Math.floor(((active ? Date.now() : typeof requestDurationMs === "number" ? startedAtMs + requestDurationMs : startedAtMs) - startedAtMs) / 1000))
+      : typeof requestDurationMs === "number"
+        ? Math.floor(requestDurationMs / 1000)
+        : typeof wallClockDurationMs === "number"
+          ? Math.floor(wallClockDurationMs / 1000)
+          : undefined;
   const durationLabel =
     typeof seconds === "number"
       ? seconds >= 60
@@ -118,13 +143,14 @@ export function ReplyTurnProcess({
         : `${seconds} 秒`
       : undefined;
   const outputRateLabel =
+    !active &&
     typeof seconds === "number" &&
     seconds > 0 &&
     typeof tokenCount === "number" &&
     tokenCount > 0
       ? `${Math.round(tokenCount / seconds)} token/s`
       : undefined;
-  const durationSummary = durationLabel ? `共执行 ${durationLabel}` : "共执行 0 秒";
+  const durationSummary = durationLabel ? `${active ? "已执行" : "共执行"} ${durationLabel}` : active ? "已执行 0 秒" : "共执行 0 秒";
   const summary = summaryPrefix ? `${summaryPrefix}，${durationSummary}` : durationSummary;
   return (
     <section className="pt-2" data-testid="turn-process-disclosure">

@@ -11,8 +11,8 @@
 // aborted slice through the stream-state transform — that transform is why this
 // factory stays in `application/` while the intents are published.
 
-import { settleAbortedStream } from "../projection/stream-state.js";
-import type { WebuiStreamState } from "../projection/stream-state.js";
+import { settleAbortedTurnStream } from "../projection/turn-stream.js";
+import type { TurnStreamState } from "../contracts/turn-stream.js";
 import { createWebuiInteractionPhaseIntents } from "../contracts/interaction-phase-intents.js";
 import type { WebuiStreamPhaseWriteTarget } from "../contracts/interaction-phase-intents.js";
 import type { WebuiStreamPhaseCommands } from "../contracts/turn-command-views.js";
@@ -20,7 +20,7 @@ import type { WebuiStreamPhaseCommands } from "../contracts/turn-command-views.j
 /** The write target both turn views are bound to. */
 export interface WebuiStreamWriteTarget {
   readonly setStream: (
-    update: (current: WebuiStreamState) => WebuiStreamState,
+    update: (current: TurnStreamState) => TurnStreamState,
   ) => void;
 }
 
@@ -33,6 +33,6 @@ export function createWebuiStreamPhaseCommands(
   const { setStream } = targets;
   return {
     ...createWebuiInteractionPhaseIntents(targets),
-    settleStoppedStream: () => setStream(settleAbortedStream),
+    settleStoppedStream: () => setStream(settleAbortedTurnStream),
   };
 }

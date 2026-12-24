@@ -32,9 +32,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { runWebuiStreamLoop } from "../../src/client/conversation/stream-loop.js";
 import type { WebuiDeliverySink, WebuiDeliveryFailure } from "../../src/shared/contracts/delivery.js";
-import { buildWebuiStreamLoopSink } from "../../src/client/features/turn/application/stream-loop-sink.js";
+import { buildTurnStreamSink } from "../../src/client/features/turn/application/turn-stream-sink.js";
 import { classifyStreamFrame } from "../../src/client/features/turn/application/stream-frame-classify.js";
-import { streamStateBundle } from "../../src/client/features/turn/application/stream-state-bundle.js";
+import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
 import {
   createWebuiSessionStore,
   type WebuiSessionStore,
@@ -56,8 +56,9 @@ function harness(sessionId = SESSION_ID) {
     store,
     writer,
     newSink: (): WebuiDeliverySink =>
-      buildWebuiStreamLoopSink(writer.setStream, streamStateBundle),
+      buildTurnStreamSink(writer.setStream, createReplyStreamFramePort(writer.setReply)),
     stream: () => store.readSession(sessionId).stream,
+    reply: () => store.readSession(sessionId).reply,
   };
 }
 
@@ -131,7 +132,7 @@ describe("fence 1 — the stream lease is claimed before the turn opens", () => 
       shell.newSink(),
     );
 
-    expect(shell.stream().messages).toMatchObject([
+    expect(shell.reply().records).toMatchObject([
       { id: "msg-user-1", answer: "Question", thinking: "" },
       {
         id: "assistant-1",
@@ -162,19 +163,19 @@ describe("fence 2 — the generation guard drops a superseded attempt's writes",
     live.claim("local-send");
 
     stale.accept({ dataJson: '{"type":6,"agent_message_chunk":{"msg_id":"m1","msg_content":"stale"}}' });
-    expect(shell.stream().messages).toHaveLength(0);
+    expect(shell.reply().records).toHaveLength(0);
 
     live.accept({ dataJson: '{"type":6,"agent_message_chunk":{"msg_id":"m2","msg_content":"live"}}' });
-    expect(shell.stream().messages).toHaveLength(1);
+    expect(shell.reply().records).toHaveLength(1);
 
     // Every write the superseded sink still attempts is dropped: a late frame,
     // a wholesale message replacement, a completion and a refusal. The live
     // turn's transcript and phase are untouched.
-    const liveBefore = shell.stream();
+    const replyBefore = shell.reply();
     stale.accept({ dataJson: '{"type":6,"agent_message_chunk":{"msg_id":"m3","msg_content":"late"}}' });
     stale.replace({ messages: [] });
-    expect(shell.stream().messages).toHaveLength(1);
-    expect(shell.stream().messages).toEqual(liveBefore.messages);
+    expect(shell.reply().records).toHaveLength(1);
+    expect(shell.reply().records).toEqual(replyBefore.records);
 
     // A late completion and a late refusal from the superseded attempt must not
     // stamp themselves over the turn that replaced it.
@@ -371,7 +372,7 @@ describe("failure origin decides what the user is told", () => {
 
     expect(shell.stream().phase).toBe("refused");
     expect(shell.stream().transcriptIncomplete).toBe(true);
-    expect(shell.stream().messages[0]?.answer).toBe("first second");
+    expect(shell.reply().records[0]?.answer).toBe("first second");
   });
 
   it("stays an ordinary refusal when the transport drops after frames", async () => {
@@ -395,7 +396,7 @@ describe("failure origin decides what the user is told", () => {
     // Everything the turn produced before the drop did arrive, so nothing is
     // missing from the transcript and the flag must stay down.
     expect(shell.stream().transcriptIncomplete).toBe(false);
-    expect(shell.stream().messages[0]?.answer).toBe("first second");
+    expect(shell.reply().records[0]?.answer).toBe("first second");
   });
 
   it("stays an ordinary refusal when reloading history fails after frames", async () => {
@@ -420,6 +421,6 @@ describe("failure origin decides what the user is told", () => {
     expect(shell.stream().phase).toBe("refused");
     expect(shell.stream().refusal).toBe("history unavailable");
     expect(shell.stream().transcriptIncomplete).toBe(false);
-    expect(shell.stream().messages[0]?.answer).toBe("first");
+    expect(shell.reply().records[0]?.answer).toBe("first");
   });
 });

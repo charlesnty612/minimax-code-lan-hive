@@ -18,7 +18,7 @@
 
 import { describe, it, expect, beforeAll } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { SKELETON_CONTENT_MAX_WIDTH_PX } from "../../src/client/features/transcript/ui/TranscriptSkeletons.js";
+import { SKELETON_CONTENT_MAX_WIDTH_PX } from "../../src/client/features/transcript/ui/TranscriptSkeletons.public.js";
 import { WEBUI_LAYOUT_THRESHOLDS } from "../../src/client/ui/layout-thresholds.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -722,7 +722,7 @@ describe("W0 · structural declarations W5 must preserve", () => {
     // can drift again.
     const skeletons = readFileSync(
       new URL(
-        "../../src/client/features/transcript/ui/TranscriptSkeletons.tsx",
+        "../../src/client/features/transcript/ui/TranscriptSkeletons.public.tsx",
         import.meta.url,
       ),
       "utf8",

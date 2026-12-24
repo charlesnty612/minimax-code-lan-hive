@@ -61,19 +61,20 @@ import {
   initialWebuiWorkspaceProgress,
   reduceWebuiWorkspaceProgressEvent,
 } from "../../workspace/contracts/progress.js";
-import type { WebuiWorkspaceProgressState } from "../contracts/stream-state.js";
-import { claimWebuiSubscriptionTurn, decideWebuiSessionStart, matchesWebuiTerminalTurn, type WebuiStreamState } from "../projection/stream-state.js";
-import {
-  releaseWebuiSubscription,
-} from "./stream-lease.js";
+import type { WebuiWorkspaceProgressState } from "../../workspace/contracts/progress.js";
+import { claimTurnSubscription, decideTurnSessionStart, matchesTurnTerminal, type TurnStreamState } from "../projection/turn-stream.js";
+import type { ReplyObservedRecord, ReplyStreamState } from "../../reply-stream/contracts/reply-stream.js";
+import { initialReplyStreamState } from "../../reply-stream/contracts/reply-stream.js";
+import { releaseTurnSubscription } from "./stream-lease.js";
 import { projectWebuiThreadGoalMessage } from "../../../projection/common/goal-message.js";
 
 /** The slice of component state the reducer mutates. Workspace progress
- *  lives on the stream slice — see the source for `WebuiStreamState`. The
+ *  lives on the stream slice — see the source for `TurnStreamState`. The
  *  full `WebuiClientFoundationApp` state has more (models, account status, …)
  *  but those are owned by sibling effects, not this one. */
 export interface WebuiEffectState {
-  readonly stream: WebuiStreamState;
+  readonly stream: TurnStreamState;
+  readonly reply: ReplyStreamState;
   readonly permissions: readonly WebuiPendingPermission[];
   readonly questionnaire: WebuiQuestionnaireRequest | undefined;
   readonly goal: WebuiGoal | undefined;
@@ -95,11 +96,11 @@ export type WebuiEffectCommand =
        * must not clear the sending flag of the turn we have since attached
        * to, and the reducer's snapshot is too old to decide that.
        */
-      readonly when?: (current: WebuiStreamState) => boolean;
+      readonly when?: (current: TurnStreamState) => boolean;
     }
   | {
       readonly type: "set-stream";
-      readonly patch: (current: WebuiStreamState) => WebuiStreamState;
+      readonly patch: (current: TurnStreamState) => TurnStreamState;
     }
   | {
       readonly type: "set-permissions";
@@ -112,6 +113,10 @@ export type WebuiEffectCommand =
       readonly patch: (
         current: WebuiQuestionnaireRequest | undefined,
       ) => WebuiQuestionnaireRequest | undefined;
+    }
+  | {
+      readonly type: "set-reply";
+      readonly patch: (current: ReplyStreamState) => ReplyStreamState;
     }
   | { readonly type: "set-goal"; readonly goal: WebuiGoal | undefined }
   | {
@@ -128,10 +133,12 @@ export interface WebuiEffectResult {
 
 /** Initial state for tests and the `cancelled = true` effect-cleared path. */
 export function initialWebuiEffectState(
-  stream: WebuiStreamState,
+  stream: TurnStreamState,
+  reply: ReplyStreamState = initialReplyStreamState,
 ): WebuiEffectState {
   return {
     stream,
+    reply,
     permissions: [],
     questionnaire: undefined,
     goal: undefined,
@@ -196,7 +203,7 @@ export function reduceWebuiEffect(
       // decision keeps the two paths apart.
       const rawTurnId = event.payload.turnId;
       const turnId = typeof rawTurnId === "string" ? rawTurnId : undefined;
-      const decision = decideWebuiSessionStart(state.stream, turnId);
+      const decision = decideTurnSessionStart(state.stream, turnId);
       if (decision === "attach")
         commands.push({ type: "attach-stream", turnId, mode: "attach" });
       else if (decision === "recheck")
@@ -204,7 +211,7 @@ export function reduceWebuiEffect(
       else if (decision === "claim")
         commands.push({
           type: "set-stream",
-          patch: (current) => claimWebuiSubscriptionTurn(current, turnId),
+          patch: (current) => claimTurnSubscription(current, turnId),
         });
       // `hold` already tracks this turn; `recheck` means we hold a stream for
       // a different one and cannot tell stale from concurrent from the event
@@ -221,8 +228,8 @@ export function reduceWebuiEffect(
       // older turn's finish — the spinner vanishing early, which is the
       // same defect class as the spinner that never leaves. Both patches and
       // the sending command ask the same question, so they cannot disagree.
-      const isCurrentTurn = (current: WebuiStreamState) =>
-        matchesWebuiTerminalTurn(current, turnId);
+      const isCurrentTurn = (current: TurnStreamState) =>
+        matchesTurnTerminal(current, turnId);
       commands.push({ type: "set-sending", sending: false, when: isCurrentTurn });
       const status =
         event.type === "session.finish"
@@ -234,9 +241,9 @@ export function reduceWebuiEffect(
       // the original closure's `typeof event.payload.error === "string"`
       // conditional. Other shapes (object, number, undefined) leave
       // `refusal` untouched.
-      const refusalPatch = (current: WebuiStreamState): WebuiStreamState => {
+      const refusalPatch = (current: TurnStreamState): TurnStreamState => {
         if (!isCurrentTurn(current)) return current;
-        const nextState: WebuiStreamState = {
+        const nextState: TurnStreamState = {
           ...current,
           phase: "done",
           status,
@@ -244,7 +251,7 @@ export function reduceWebuiEffect(
         // The turn is over, so this client holds no stream for it any more.
         // Keeping the lease would make the next `session.start` collide with
         // a dead owner instead of attaching.
-        const released = releaseWebuiSubscription(
+        const released = releaseTurnSubscription(
           nextState,
           turnId === undefined ? undefined : { turnId },
         );
@@ -345,22 +352,21 @@ export function reduceWebuiEffect(
         const projectedGoal = nextGoal as WebuiGoal;
         commands.push({ type: "set-goal", goal: projectedGoal });
         commands.push({
-          type: "set-stream",
+          type: "set-reply",
           patch: (current) => {
             const message = projectWebuiThreadGoalMessage(
               event.type,
               projectedGoal,
             );
             if (!message) return current;
-            const messageId = message.id;
-            const existing = current.messages.findIndex(
-              (item) => item.id === messageId,
+            const existing = current.records.findIndex(
+              (item) => item.id === message.id,
             );
             if (existing < 0)
-              return { ...current, messages: [...current.messages, message] };
-            const messages = [...current.messages];
-            messages[existing] = message;
-            return { ...current, messages };
+              return { ...current, records: [...current.records, message] };
+            const records = [...current.records];
+            records[existing] = message;
+            return { ...current, records };
           },
         });
       }
@@ -429,17 +435,19 @@ function applyAllCommands(
   commands: readonly WebuiEffectCommand[],
 ): WebuiEffectState {
   let stream = state.stream;
+  let reply = state.reply;
   let permissions = state.permissions;
   let questionnaire = state.questionnaire;
   let goal = state.goal;
   for (const cmd of commands) {
     if (cmd.type === "set-stream") stream = cmd.patch(stream);
+    else if (cmd.type === "set-reply") reply = cmd.patch(reply);
     else if (cmd.type === "set-permissions") permissions = cmd.patch(permissions);
     else if (cmd.type === "set-questionnaire")
       questionnaire = cmd.patch(questionnaire);
     else if (cmd.type === "set-goal") goal = cmd.goal;
   }
-  return { stream, permissions, questionnaire, goal };
+  return { stream, reply, permissions, questionnaire, goal };
 }
 
 /* --------------------------------------------------------------------------

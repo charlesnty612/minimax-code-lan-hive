@@ -11,7 +11,7 @@
 
 import type { WebuiStreamFrame } from "../../../../shared/contracts/stream.js";
 import type { WebuiDeliverySignal } from "../../../../shared/contracts/delivery.js";
-import { streamStateBundle } from "./stream-state-bundle.js";
+import { turnStreamBundle } from "./turn-stream-bundle.js";
 
 /**
  * Does this frame ask the attempt to reload authoritative history?
@@ -21,7 +21,7 @@ import { streamStateBundle } from "./stream-state-bundle.js";
  * the reducer in the first place.
  */
 export function classifyStreamFrame(frame: WebuiStreamFrame): WebuiDeliverySignal {
-  return streamStateBundle.recognisePayload(frame.dataJson).kind === "resume_overflow"
+  return turnStreamBundle.recognisePayload(frame.dataJson).kind === "resume_overflow"
     ? { kind: "reload_history" }
     : { kind: "continue" };
 }

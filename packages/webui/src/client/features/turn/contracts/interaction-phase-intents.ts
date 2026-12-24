@@ -11,10 +11,10 @@
 // `WebuiStreamPhaseCommands` view does need them — its `settleStoppedStream` settles
 // an aborted slice — so that one stays an implementation next door and extends this.
 
-import type { WebuiStreamState } from "./stream-state.js";
+import type { TurnStreamState } from "./turn-stream.js";
 
 /** The phases the stream slice can be moved to by name. */
-export type WebuiStreamPhase = WebuiStreamState["phase"];
+export type WebuiStreamPhase = TurnStreamState["phase"];
 
 /**
  * The four phase transitions an interaction flow drives, and no others. A turn's
@@ -35,7 +35,7 @@ export interface WebuiInteractionPhaseIntents {
 /** The write target these intents are bound to: the session's stream setter. */
 export interface WebuiStreamPhaseWriteTarget {
   readonly setStream: (
-    update: (current: WebuiStreamState) => WebuiStreamState,
+    update: (current: TurnStreamState) => TurnStreamState,
   ) => void;
 }
 

@@ -3,27 +3,27 @@
 //
 // These pin the property the two modules' headers state: there is exactly one
 // counter. Two claim paths stamp the same `lastClaimedGeneration` field — the
-// Turn owner's `claimWebuiLease` and the loop sink's `claim`, which receives its
-// number through the injected `streamState` bundle — and
-// `isWebuiLeaseGenerationCurrent` compares only the number. With two counters both
-// starting at 0 and incrementing independently the numbers overlap, so a
-// superseded claim answers "I am current". These tests fail if a second counter is
-// reintroduced, whichever of the two modules it is reintroduced into.
+// Turn owner's `claimTurnLease` and the Turn bundle's
+// `nextSubscriptionGeneration` — and `isWebuiLeaseGenerationCurrent` compares
+// only the number. With two counters both starting at 0 and incrementing
+// independently the numbers overlap, so a superseded claim answers "I am
+// current". These tests fail if a second counter is reintroduced, whichever of
+// the two modules it is reintroduced into.
 
 import { describe, expect, it } from "vitest";
 
 import { isWebuiLeaseGenerationCurrent, nextWebuiLeaseGeneration } from "../../src/client/conversation/stream-lease.js";
-import { claimWebuiLease } from "../../src/client/features/turn/application/stream-lease.js";
-import { streamStateBundle } from "../../src/client/features/turn/application/stream-state-bundle.js";
-import { initialWebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
-import type { WebuiStreamState } from "../../src/client/features/turn/contracts/stream-state.js";
+import { claimTurnLease } from "../../src/client/features/turn/application/stream-lease.js";
+import { turnStreamBundle } from "../../src/client/features/turn/application/turn-stream-bundle.js";
+import { initialTurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
+import type { TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 
-/** What the loop sink's `claim` does, without a React store. */
-function claimFromLoop(state: WebuiStreamState): {
-  state: WebuiStreamState;
+/** What a loop claim does, without a React store. */
+function claimFromLoop(state: TurnStreamState): {
+  state: TurnStreamState;
   generation: number;
 } {
-  const generation = streamStateBundle.nextSubscriptionGeneration();
+  const generation = turnStreamBundle.nextSubscriptionGeneration();
   return {
     generation,
     state: {
@@ -36,8 +36,8 @@ function claimFromLoop(state: WebuiStreamState): {
 
 describe("stream lease — one generation counter", () => {
   it("hands out strictly increasing numbers across both claim paths", () => {
-    const first = claimFromLoop(initialWebuiStreamState);
-    const second = claimWebuiLease(first.state, "recovered");
+    const first = claimFromLoop(initialTurnStreamState);
+    const second = claimTurnLease(first.state, "recovered");
     const third = claimFromLoop(second.state);
 
     expect(second.generation).toBeGreaterThan(first.generation);
@@ -50,22 +50,22 @@ describe("stream lease — one generation counter", () => {
   it("does not let a lease claim share a number with a loop claim", () => {
     // With two counters this is exactly the collision: the loop takes 1 from its
     // own counter, the lease takes 1 from the other one.
-    const loop = claimFromLoop(initialWebuiStreamState);
-    const lease = claimWebuiLease(initialWebuiStreamState, "recovered");
+    const loop = claimFromLoop(initialTurnStreamState);
+    const lease = claimTurnLease(initialTurnStreamState, "recovered");
     expect(lease.generation).not.toBe(loop.generation);
   });
 
   it("marks a loop claim superseded once the lease claims", () => {
-    const loop = claimFromLoop(initialWebuiStreamState);
+    const loop = claimFromLoop(initialTurnStreamState);
     expect(isWebuiLeaseGenerationCurrent(loop.state, loop.generation)).toBe(true);
 
-    const lease = claimWebuiLease(loop.state, "recovered");
+    const lease = claimTurnLease(loop.state, "recovered");
     expect(isWebuiLeaseGenerationCurrent(lease.state, loop.generation)).toBe(false);
     expect(isWebuiLeaseGenerationCurrent(lease.state, lease.generation)).toBe(true);
   });
 
   it("marks a lease claim superseded once the loop claims", () => {
-    const lease = claimWebuiLease(initialWebuiStreamState, "recovered");
+    const lease = claimTurnLease(initialTurnStreamState, "recovered");
     const loop = claimFromLoop(lease.state);
 
     expect(isWebuiLeaseGenerationCurrent(loop.state, lease.generation)).toBe(false);
@@ -74,8 +74,8 @@ describe("stream lease — one generation counter", () => {
 
   it("keeps the fence honest against the raw counter too", () => {
     const generation = nextWebuiLeaseGeneration();
-    const state: WebuiStreamState = {
-      ...initialWebuiStreamState,
+    const state: TurnStreamState = {
+      ...initialTurnStreamState,
       lastClaimedGeneration: generation,
       subscription: { owner: "local-send", generation },
     };

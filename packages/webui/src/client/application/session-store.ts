@@ -27,7 +27,8 @@ import type {
 import { initialWebuiSessionActivity } from "../features/sessions/projection/session-activity.js";
 import type { WebuiSessionCatalogState } from "../features/sessions/application/session-catalog.public.js";
 import { initialWebuiSessionCatalogState } from "../features/sessions/application/session-catalog.public.js";
-import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
+import type { TurnStreamState } from "../features/turn/contracts/turn-stream.js";
+import type { ReplyStreamState } from "../features/reply-stream/contracts/reply-stream.js";
 import type { WebuiGoal } from "../../shared/contracts/goal.js";
 import type { WebuiTranscriptHistoryWriter } from "../conversation/transcript-history.js";
 import type {
@@ -47,7 +48,10 @@ export interface WebuiSessionWriter {
   readonly kind: "session";
   readonly sessionId: string;
   readonly setStream: (
-    update: (current: WebuiStreamState) => WebuiStreamState,
+    update: (current: TurnStreamState) => TurnStreamState,
+  ) => void;
+  readonly setReply: (
+    update: (current: ReplyStreamState) => ReplyStreamState,
   ) => void;
   readonly setSending: (sending: boolean) => void;
 }
@@ -55,7 +59,10 @@ export interface WebuiSessionWriter {
 export interface WebuiHomeSessionWriter {
   readonly kind: "home";
   readonly setStream: (
-    update: (current: WebuiStreamState) => WebuiStreamState,
+    update: (current: TurnStreamState) => TurnStreamState,
+  ) => void;
+  readonly setReply: (
+    update: (current: ReplyStreamState) => ReplyStreamState,
   ) => void;
   readonly setSending: (sending: boolean) => void;
   readonly migrateToSession: <SessionId extends string>(
@@ -329,6 +336,11 @@ export function createWebuiSessionStore(options?: {
         ...current,
         stream: update(current.stream),
       })),
+    setReply: (update) =>
+      updateSession(sessionId, (current) => ({
+        ...current,
+        reply: update(current.reply),
+      })),
     setSending: (sending) =>
       updateSession(sessionId, (current) => ({ ...current, sending })),
   });
@@ -385,17 +397,25 @@ export function createWebuiSessionStore(options?: {
       let sessionKey = WEBUI_HOME_SESSION_KEY;
       let migrated = false;
       const writeStream = (
-        update: (current: WebuiStreamState) => WebuiStreamState,
+        update: (current: TurnStreamState) => TurnStreamState,
       ): void =>
         updateSession(sessionKey, (current) => ({
           ...current,
           stream: update(current.stream),
+        }));
+      const writeReply = (
+        update: (current: ReplyStreamState) => ReplyStreamState,
+      ): void =>
+        updateSession(sessionKey, (current) => ({
+          ...current,
+          reply: update(current.reply),
         }));
       const writeSending = (sending: boolean): void =>
         updateSession(sessionKey, (current) => ({ ...current, sending }));
       return {
         kind: "home",
         setStream: writeStream,
+        setReply: writeReply,
         setSending: writeSending,
         migrateToSession: (sessionId) => {
           if (migrated)
@@ -412,6 +432,7 @@ export function createWebuiSessionStore(options?: {
             kind: "session",
             sessionId,
             setStream: writeStream,
+            setReply: writeReply,
             setSending: writeSending,
           };
         },

@@ -70,7 +70,7 @@ import {
 } from "../features/extension/application/composer-port.js";
 import { WebuiExternalDeletionNotice } from "../features/sessions/ui/ExternalDeletionDraftNotice.public.js";
 import { McpAuthNotice } from "../features/plugins/ui/McpAuthNotice.public.js";
-import { WebuiSessionTranscript } from "../features/transcript/ui/SessionTranscript.js";
+import { WebuiReplyTranscript } from "../features/reply-stream/ui/ReplyTranscript.public.js";
 import { SessionRailRegion } from "../features/sessions/ui/SessionRailRegion.js";
 import { useSessionRailState } from "../features/sessions/bindings/use-session-rail-state.js";
 import { selectWebuiSessionAgentName, selectWebuiSessionLookups } from "../features/sessions/projection/session-lookups.js";
@@ -135,7 +135,7 @@ import {
 } from "../features/workspace/contracts/progress.js";
 import type { WebuiWorkspaceGitChangedSignal } from "../features/workspace/projection/workspace-panel-state.js";
 import { ConnectionStatus } from "./ConnectionStatus.js";
-import { deriveConversationUsageNotice } from "../features/transcript/projection/message-projection.js";
+import { deriveConversationUsageNotice } from "../features/reply-stream/projection/reply-usage.public.js";
 
 // The hash plumbing moved to `client/bindings/navigation.ts`. Both
 // symbols stay re-exported here: `main.tsx` re-exports `subscribeToSessionHash`
@@ -1433,7 +1433,7 @@ export function WebuiClientFoundationApp(
 
   const progressPanelContent = <WebuiProgressOverviewPanel open={progressPanelOpen} workspaceDir={selectedSession?.workspaceDir} isDefaultWorkspace={selectedSession?.isDefaultWorkspace} environmentLoading={loading} todos={progressTodos} subagents={progressSubagents} showProgress={!homeMode} environmentCollapsed={workspaceEnvironmentCollapsed} progressCollapsed={workspaceProgressCollapsed} subagentsCollapsed={workspaceSubagentsCollapsed} onToggleEnvironment={() => setWorkspaceEnvironmentCollapsed((value) => !value)} onToggleProgress={() => setWorkspaceProgressCollapsed((value) => !value)} onToggleSubagents={() => setWorkspaceSubagentsCollapsed((value) => !value)} onMemberClick={handleWorkspaceSubagentClick} onOpenChanges={() => selectedSession?.workspaceDir && selectedSessionId ? dispatchWorkspacePanel({ type: "open-workspace-review", sessionId: selectedSessionId, workspaceDir: selectedSession.workspaceDir }) : undefined} onOpenTerminal={() => dispatchWorkspacePanel({ type: "open-tab", kind: "terminal", workspaceDir: selectedSession?.workspaceDir })} />;
 
-  const openTranscriptFile = useCallback<NonNullable<ComponentProps<typeof WebuiSessionTranscript>["onOpenFile"]>>(
+  const openTranscriptFile = useCallback<NonNullable<ComponentProps<typeof WebuiReplyTranscript>["onOpenFile"]>>(
     ({ sessionId, workspaceDir, reference }) => dispatchWorkspacePanel({
       type: "open-file",
       sessionId,
@@ -1444,11 +1444,11 @@ export function WebuiClientFoundationApp(
     }),
     [dispatchWorkspacePanel],
   );
-  const openTranscriptTurnReview = useCallback<NonNullable<ComponentProps<typeof WebuiSessionTranscript>["onOpenTurnReview"]>>(
+  const openTranscriptTurnReview = useCallback<NonNullable<ComponentProps<typeof WebuiReplyTranscript>["onOpenTurnReview"]>>(
     (command) => dispatchWorkspacePanel(command),
     [dispatchWorkspacePanel],
   );
-  const openTranscriptPlanFile = useCallback<NonNullable<ComponentProps<typeof WebuiSessionTranscript>["onOpenPlanFile"]>>(
+  const openTranscriptPlanFile = useCallback<NonNullable<ComponentProps<typeof WebuiReplyTranscript>["onOpenPlanFile"]>>(
     ({ sessionId: planSessionId, path, content }) => dispatchWorkspacePanel({
       type: "open-plan-file",
       sessionId: planSessionId,
@@ -1882,7 +1882,7 @@ export function WebuiClientFoundationApp(
                 {selectedSessionId && loadMessages ? <Transcript><WebuiZoneBoundary
                   zone="transcript"
                   onReset={() => application.transcriptHistory.refreshPage(selectedSessionId)}
-                ><WebuiSessionTranscript
+                ><WebuiReplyTranscript
                   sessionId={selectedSessionId}
                   compactionRunning={
                     composerCommandSnapshot.inspectionSessionId === selectedSessionId &&

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import { useWebuiSessionStream } from "../bindings/use-session-state.js";
-import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
+import type { TurnStreamState } from "../features/turn/contracts/turn-stream.js";
 import { FeedbackLiveRegion } from "../ui/feedback.js";
 import { useWebuiToast } from "../ui/toast.js";
 
@@ -36,7 +36,7 @@ export type WebuiConnectionState = "connected" | "reconnecting" | "failed";
  * someone reading a status line.
  */
 export function projectWebuiConnectionState(
-  phase: WebuiStreamState["phase"],
+  phase: TurnStreamState["phase"],
 ): WebuiConnectionState {
   if (phase === "reconnecting") return "reconnecting";
   if (phase === "error" || phase === "refused") return "failed";

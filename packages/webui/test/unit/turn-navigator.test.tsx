@@ -15,7 +15,7 @@ import { describe, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { TurnNavigator } from "../../src/client/features/transcript/ui/TurnNavigator.js";
+import { TurnNavigator } from "../../src/client/features/transcript/ui/TurnNavigator.public.js";
 import {
   projectTurnNavigatorPreview,
   revealTurnNavigatorAnchor,

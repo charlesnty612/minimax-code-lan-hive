@@ -13,7 +13,8 @@ import type {
   WebuiQuestionnaireRequest,
 } from "../../shared/contracts/interactions.js";
 import type { WebuiSessionActivity } from "../features/sessions/projection/session-activity.js";
-import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
+import type { TurnStreamState } from "../features/turn/contracts/turn-stream.js";
+import type { ReplyStreamState } from "../features/reply-stream/contracts/reply-stream.js";
 import { initialWebuiApplicationSessionState } from "./state.js";
 import type {
   WebuiApplicationSessionState,
@@ -51,10 +52,21 @@ export function selectWebuiSession(
 export function selectWebuiSessionStream(
   state: WebuiApplicationState,
   sessionId: string,
-): WebuiStreamState {
+): TurnStreamState {
   return (
     state.sessions.get(sessionId)?.stream ??
     initialWebuiApplicationSessionState.stream
+  );
+}
+
+/** The session's reply slice, or the empty initial slice when unknown. */
+export function selectWebuiSessionReply(
+  state: WebuiApplicationState,
+  sessionId: string,
+): ReplyStreamState {
+  return (
+    state.sessions.get(sessionId)?.reply ??
+    initialWebuiApplicationSessionState.reply
   );
 }
 

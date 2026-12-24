@@ -4,14 +4,15 @@
 
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { IconChevronUp } from "@tabler/icons-react";
-import { ChatSkeleton } from "./TranscriptSkeletons.js";
+import { ChatSkeleton } from "./TranscriptSkeletons.public.js";
 import { ActivityIndicator, MessageAfterQueryStreamingPlaceholder } from "./ActivityIndicator.js";
-import { TurnNavigator, type TurnNavigatorPreview } from "./TurnNavigator.js";
+import { TurnNavigator, type TurnNavigatorPreview } from "./TurnNavigator.public.js";
 import { MessageItem } from "./MessageItem.js";
-import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.js";
-import { useWebuiSessionQuestionnaire, useWebuiSessionTranscript, useWebuiSessionStream, useWebuiTranscriptHistoryOwner, useWebuiTranscriptSettlementOwner } from "../../../bindings/use-session-state.js";
+import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.public.js";
+import { useWebuiSessionQuestionnaire, useWebuiSessionTranscript, useWebuiSessionStream,
+  useWebuiSessionReply, useWebuiTranscriptHistoryOwner, useWebuiTranscriptSettlementOwner } from "../../../bindings/use-session-state.js";
 import { isWebuiPlanReviewRequest } from "../../interactions/contracts/plan-mode.js";
-import { WebuiTranscriptPlanDelivery } from "./PlanDelivery.js";
+import { WebuiTranscriptPlanDelivery } from "./PlanDelivery.public.js";
 import { WebuiQuestionnaireResponse } from "./QuestionnaireResponse.public.js";
 import type { WebuiClientMessagePage } from "../contracts/message-view.js";
 import type { WebuiTranscriptItem } from "../contracts/transcript-view.js";
@@ -34,7 +35,7 @@ import { projectWebuiTranscriptView, type WebuiTranscriptRenderGroup } from "../
 import {
   transcriptViewport,
   useWebuiTranscriptScroll,
-} from "../bindings/use-transcript-scroll.js";
+} from "../bindings/use-transcript-scroll.public.js";
 import { WebuiStreamFinishContext, WebuiStreamInterruptedContext, WebuiStreamResumeTextContext, WebuiWorkspaceFileUrlProvider } from "./markdown.public.js";
 import { WebuiButton } from "../../../ui/button.js";
 
@@ -188,21 +189,23 @@ function WebuiSessionTranscriptView({
   useWebuiToastError(error === undefined ? undefined : `Unable to load messages: ${error}`);
   const transcriptRef = useRef<HTMLElement | null>(null);
   const stream = useWebuiSessionStream(sessionId);
-  const previousStream = useRef({ sessionId, phase: stream.phase, messages: stream.messages });
-  const finish = useRef<{ sessionId: string; expiresAt: number; messages: typeof stream.messages }>();
+  const reply = useWebuiSessionReply(sessionId);
+  const streamMessages = reply.records;
+  const previousStream = useRef({ sessionId, phase: stream.phase, messages: streamMessages });
+  const finish = useRef<{ sessionId: string; expiresAt: number; messages: typeof streamMessages }>();
   if (previousStream.current.sessionId !== sessionId) {
-    previousStream.current = { sessionId, phase: stream.phase, messages: stream.messages };
+    previousStream.current = { sessionId, phase: stream.phase, messages: streamMessages };
     finish.current = undefined;
   } else if (previousStream.current.phase === "streaming" && stream.phase === "done" && stream.status !== "aborted") {
     finish.current = { sessionId, expiresAt: Date.now() + 250, messages: previousStream.current.messages };
   }
   useEffect(() => {
-    previousStream.current = { sessionId, phase: stream.phase, messages: stream.messages };
-  }, [sessionId, stream.phase, stream.messages]);
+    previousStream.current = { sessionId, phase: stream.phase, messages: streamMessages };
+  }, [sessionId, stream.phase, streamMessages]);
   // Existing stream text is already read when the user returns to a session.
   // Preserve it as the initial paint while still revealing subsequent chunks.
-  const entryStream = useRef({ sessionId, messages: stream.messages, groups: new Map<string, readonly string[]>() });
-  if (entryStream.current.sessionId !== sessionId) entryStream.current = { sessionId, messages: stream.messages, groups: new Map() };
+  const entryStream = useRef({ sessionId, messages: streamMessages, groups: new Map<string, readonly string[]>() });
+  if (entryStream.current.sessionId !== sessionId) entryStream.current = { sessionId, messages: streamMessages, groups: new Map() };
   const resumeText = (group: WebuiTranscriptGroup): readonly string[] => {
     const cached = entryStream.current.groups.get(group.messageId);
     if (cached) return cached;
@@ -241,7 +244,7 @@ function WebuiSessionTranscriptView({
       projectWebuiTranscriptView({
         sessionId,
         visiblePage,
-        streamMessages: stream.messages,
+        streamMessages: streamMessages,
         retainedMessages: transcriptState.retainedMessages,
         queueSends: transcriptState.queueSends,
         streamPhase,
@@ -254,7 +257,7 @@ function WebuiSessionTranscriptView({
       error,
       loading,
       sessionId,
-      stream.messages,
+      streamMessages,
       stream.processingStartedAtMs,
       streamPhase,
       stream.messageSource,
@@ -291,8 +294,8 @@ function WebuiSessionTranscriptView({
     [replyTurns],
   );
   const liveStreamIds = useMemo(
-    () => new Set(turnLive ? stream.messages.map((message) => message.id) : []),
-    [stream.messages, turnLive],
+    () => new Set(turnLive ? streamMessages.map((message) => message.id) : []),
+    [streamMessages, turnLive],
   );
   const compactionSummary = compactionOutput?.replace(/\s*\r?\n\s*/gu, " · ").trim();
   // The scroll binding owns the viewport, the auto-follow policy and the pin.

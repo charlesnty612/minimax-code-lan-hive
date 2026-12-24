@@ -7,9 +7,8 @@
 // slice and may not import another business's private projection; they are
 // imported back above.
 //
-// The progress *types* live in `features/turn/contracts/stream-state.ts` (the
-// stream state carries `workspaceProgress`) and are re-exported here so a reader
-// of this module keeps one import for the view's shape.
+// The progress *types* are declared by the local contract and re-exported here
+// so a reader of this module keeps one import for the view's shape.
 
 import type { WebuiClientMessage } from "../../transcript/contracts/message-view.js";
 import type {
@@ -18,14 +17,14 @@ import type {
   WebuiWorkspaceSubagentStatus,
   WebuiWorkspaceSubagent,
   WebuiWorkspaceProgressState,
-} from "../../turn/contracts/stream-state.js";
+} from "../contracts/progress.js";
 export type {
   WebuiWorkspaceTodoStatus,
   WebuiWorkspaceTodo,
   WebuiWorkspaceSubagentStatus,
   WebuiWorkspaceSubagent,
   WebuiWorkspaceProgressState,
-} from "../../turn/contracts/stream-state.js";
+} from "../contracts/progress.js";
 import {
   applyTodoToolCalls,
   historyEvents,

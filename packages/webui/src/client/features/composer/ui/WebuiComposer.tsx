@@ -135,7 +135,7 @@ import {
   WebuiIconSkillGeneric,
 } from "../../../shell/icons.js";
 import { OutputError } from "../../../features/transcript/ui/OutputError.public.js";
-import { isTurnLive } from "../../turn/contracts/stream-state.js";
+import { isTurnStreamLive } from "../../turn/contracts/turn-stream.js";
 import { WebuiDropdown } from "../../../ui/Dropdown.js";
 import { WebuiIconButton } from "../../../ui/button.js";
 import { useWebuiToast, useWebuiToastError } from "../../../ui/toast.js";
@@ -997,7 +997,7 @@ export function WebuiComposer({
   const canQueue = controllerSnapshot.canQueue;
   // Turn phase remains part of session runtime state; the transcript owns all
   // visible messages for both the live and settled phases.
-  // `isTurnLive` is the single source of truth for the three-value phase
+  // `isTurnStreamLive` is the single source of truth for the three-value phase
   // predicate; the application session record (`application/state.ts`) carries
   // `sending` as a separate submit-lifecycle boolean the reducer deliberately
   // does NOT merge with `phase` — `submitWebuiComposerTurn` relies on the two

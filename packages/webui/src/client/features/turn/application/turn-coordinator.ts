@@ -25,12 +25,12 @@ import type {
   WebuiClientMessageLoader,
   WebuiClientMessagePage,
 } from "../../transcript/contracts/message-view.js";
-import type { WebuiStreamState } from "../projection/stream-state.js";
+import type { TurnStreamState } from "../contracts/turn-stream.js";
 import { runWebuiStreamLoop } from "../../../conversation/stream-loop.js";
-import { buildWebuiStreamLoopSink } from "./stream-loop-sink.js";
+import { buildTurnStreamSink } from "./turn-stream-sink.js";
+import { createReplyStreamFramePort } from "../../reply-stream/application/reply-settlement.public.js";
 import { classifyStreamFrame } from "./stream-frame-classify.js";
 import type { WebuiSessionStore } from "../../../application/session-store.js";
-import { streamStateBundle } from "./stream-state-bundle.js";
 import { holdWebuiDelivery, type WebuiDeliveryDisposers } from "./delivery-disposers.js";
 import type { WebuiSessionScopeManager } from "../../../conversation/session-scope.js";
 
@@ -88,7 +88,7 @@ export function createWebuiTurnCoordinator(
         // retry path and the composer's submit path must translate a frame into
         // the record the same way, or a retried turn would seed itself
         // differently from a submitted one.
-        buildWebuiStreamLoopSink(writer.setStream, streamStateBundle, {
+        buildTurnStreamSink(writer.setStream, createReplyStreamFramePort(writer.setReply), undefined, {
           ...(deps.replaceHistory ? { onHistoryReplacement: (page) => deps.replaceHistory!(sessionId, page) } : {}),
         }),
       ).finally(hold.release);

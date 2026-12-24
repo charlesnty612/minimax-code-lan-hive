@@ -27,8 +27,8 @@ import { describe, expect, it, vi } from "vitest";
 import { createWebuiInteractionCommands } from "../../src/client/features/sessions/application/session-commands.js";
 import { createWebuiStreamPhaseCommands } from "../../src/client/features/turn/application/stream-phase-commands.js";
 import { createWebuiTurnLifecycleCommands } from "../../src/client/features/turn/application/turn-lifecycle-commands.js";
-import { initialWebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
-import type { WebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
+import { initialTurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
+import type { TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 
 /** The view a command belongs to, and why. */
 const DISPOSITION: readonly {
@@ -87,18 +87,19 @@ const RETIRED: readonly {
 
 /** One writer over one cell, so a view's writes can be observed directly. */
 function cell() {
-  let current: WebuiStreamState = initialWebuiStreamState;
+  let current: TurnStreamState = initialTurnStreamState;
   const sendings: boolean[] = [];
   return {
-    get state(): WebuiStreamState {
+    get state(): TurnStreamState {
       return current;
     },
     get sendings(): readonly boolean[] {
       return sendings;
     },
-    setStream: (update: (current: WebuiStreamState) => WebuiStreamState) => {
+    setStream: (update: (current: TurnStreamState) => TurnStreamState) => {
       current = update(current);
     },
+    setReply: () => undefined,
     setSending: (sending: boolean) => sendings.push(sending),
   };
 }
@@ -110,6 +111,7 @@ function views() {
     phase: createWebuiStreamPhaseCommands({ setStream: write.setStream }),
     lifecycle: createWebuiTurnLifecycleCommands({
       setStream: write.setStream,
+      setReply: write.setReply,
       setSending: write.setSending,
     }),
     interaction: createWebuiInteractionCommands({
@@ -176,12 +178,12 @@ describe("a consumer of one view cannot reach another view's commands", () => {
 
   it("writes only the phase from the phase view", () => {
     const { phase, write } = views();
-    write.setStream((current) => ({ ...current, messages: [] }));
+    write.setStream((current) => ({ ...current, status: "kept" }));
     phase.markStreamPhase("refused");
     expect(write.state.phase).toBe("refused");
     // Nothing else on the slice moved, and the `sending` flag was never in
     // reach: the phase view's targets carry no `setSending`.
-    expect(write.state.messages).toEqual([]);
+    expect(write.state.status).toBe("kept");
     expect(write.sendings).toEqual([]);
   });
 
@@ -190,7 +192,7 @@ describe("a consumer of one view cannot reach another view's commands", () => {
     lifecycle.setTurnSending(true);
     lifecycle.clearStream();
     expect(write.sendings).toEqual([true]);
-    expect(write.state).toEqual(initialWebuiStreamState);
+    expect(write.state).toEqual(initialTurnStreamState);
   });
 });
 

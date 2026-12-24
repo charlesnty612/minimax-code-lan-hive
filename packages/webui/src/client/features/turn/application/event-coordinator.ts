@@ -33,7 +33,8 @@ import type {
   WebuiQuestionnaireAnswer,
   WebuiQuestionnaireRequest,
 } from "../../../../shared/contracts/interactions.js";
-import type { WebuiStreamState } from "../projection/stream-state.js";
+import type { TurnStreamState } from "../contracts/turn-stream.js";
+import type { ReplyStreamState } from "../../reply-stream/contracts/reply-stream.js";
 // The same resolver the effect reducer's own session guard uses. It carries
 // the nested-goal fallback for `thread_goal.*` events, whose payload declares
 // the id inside `goal` rather than at the top level. Reading the top level
@@ -55,7 +56,7 @@ import { readWebuiSessionFact, type WebuiSessionFact } from "./session-fact.js";
 export type WebuiSessionStatePatch =
   | {
       readonly type: "set-stream";
-      readonly patch: (current: WebuiStreamState) => WebuiStreamState;
+      readonly patch: (current: TurnStreamState) => TurnStreamState;
     }
   | {
       readonly type: "set-sending";
@@ -70,7 +71,11 @@ export type WebuiSessionStatePatch =
        * guard would otherwise read. A batch that consulted itself would answer
        * the question the guard exists to avoid.
        */
-      readonly when?: (current: WebuiStreamState) => boolean;
+      readonly when?: (current: TurnStreamState) => boolean;
+    }
+  | {
+      readonly type: "set-reply";
+      readonly patch: (current: ReplyStreamState) => ReplyStreamState;
     }
   | {
       readonly type: "set-permissions";
@@ -106,7 +111,7 @@ export interface WebuiEffectHandlers {
 export function applyWebuiEffectCommands(
   commands: readonly WebuiEffectCommand[],
   handlers: WebuiEffectHandlers,
-  readStream?: () => WebuiStreamState,
+  readStream?: () => TurnStreamState,
 ): void {
   // The session's own slices, in the order the event produced them.
   const patches: WebuiSessionStatePatch[] = [];
@@ -117,6 +122,7 @@ export function applyWebuiEffectCommands(
   for (const cmd of commands) {
     if (
       cmd.type === "set-stream" ||
+      cmd.type === "set-reply" ||
       cmd.type === "set-sending" ||
       cmd.type === "set-permissions" ||
       cmd.type === "set-questionnaire"
@@ -176,7 +182,7 @@ export function applyWebuiEffectCommands(
  */
 export type WebuiSessionStateWritable = Pick<
   WebuiApplicationSessionState,
-  "stream" | "sending" | "permissions" | "questionnaire"
+  "stream" | "reply" | "sending" | "permissions" | "questionnaire"
 >;
 
 export function reduceWebuiSessionStatePatch<T extends WebuiSessionStateWritable>(
@@ -186,6 +192,8 @@ export function reduceWebuiSessionStatePatch<T extends WebuiSessionStateWritable
   switch (patch.type) {
     case "set-stream":
       return { ...session, stream: patch.patch(session.stream) };
+    case "set-reply":
+      return { ...session, reply: patch.patch(session.reply) };
     case "set-sending":
       // No guard check here: the executor resolves them against the store
       // before folding. A patch that reaches this function has already been
@@ -214,12 +222,13 @@ export function reduceWebuiSessionStatePatch<T extends WebuiSessionStateWritable
 export function applyWebuiEventToSession(
   sessionId: string,
   event: WebuiRuntimeEvent,
-  readStream: () => WebuiStreamState,
-  readState: () => Omit<WebuiEffectState, "stream">,
+  readStream: () => TurnStreamState,
+  readState: () => Omit<WebuiEffectState, "stream" | "reply">,
   handlers: WebuiEffectHandlers,
+  readReply?: () => ReplyStreamState,
 ): void {
   const commands = reduceWebuiEffect(
-    { ...readState(), stream: readStream() },
+    { ...readState(), stream: readStream(), reply: readReply?.() ?? { records: [] } },
     event,
     sessionId,
   ).commands;
@@ -460,6 +469,7 @@ export function createWebuiEventCoordinator(
         };
       },
       handlersFor(sessionId),
+      () => store.readSession(sessionId).reply,
     );
   };
 

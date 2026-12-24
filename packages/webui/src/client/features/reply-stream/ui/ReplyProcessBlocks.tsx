@@ -4,6 +4,8 @@
 // state; collapsed details mount on first open.
 
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { ReplyStreamMarkdown, ReplyRevealText, type ReplyRevealAllocator } from "./ReplyStreamMarkdown.js";
+import { ReplyActivityIndicator } from "./ReplyActivityIndicator.public.js";
 import { IconBrowser, IconBrain, IconCode, IconFile, IconHammer, IconHexagon, IconListCheck, IconMusic, IconPhoto, IconRobot, IconSearch, IconSquares, IconTarget, IconTerminal2, IconVideo, IconWorld } from "@tabler/icons-react";
 import {
   WebuiIconChevronDown,
@@ -38,9 +40,15 @@ import {
 function ReplyToolRow({
   tool,
   index,
+  allocator,
+  active,
+  revealPrefix,
 }: {
   readonly tool: Record<string, unknown>;
   readonly index: number;
+  readonly allocator?: ReplyRevealAllocator;
+  readonly active?: boolean;
+  readonly revealPrefix?: string;
 }): ReactElement {
   const input = toolCallInputText(tool);
   const ptcOuter = isPtcOuterCall(tool);
@@ -55,6 +63,7 @@ function ReplyToolRow({
   const [expanded, setExpanded] = useState(false);
   const pathSegments = resourcePath?.replaceAll("\\", "/").split("/").filter(Boolean) ?? [];
   const resourceLabel = pathSegments[pathSegments.length - 1] ?? resourcePath;
+  const revealKey = (part: string) => `${revealPrefix ?? String(index)}:${part}`;
   return (
     <div
       key={`tool-call-${toolCallName(tool)}-${index}`}
@@ -74,8 +83,7 @@ function ReplyToolRow({
           <ReplyToolIcon category={toolCallIconCategory(tool)} />
         </span>
         <span className="webui-tool-label">
-          {label}
-          {statusLabel ? ` · ${statusLabel}` : ""}
+          <ReplyRevealText allocator={allocator} textKey={revealKey("label")} text={`${label}${statusLabel ? ` · ${statusLabel}` : ""}`} active={active} />
         </span>
         {resourcePath ? <span className="webui-tool-resource-path" title={resourcePath}>{resourceLabel}</span> : null}
         {!resourcePath ? (
@@ -91,9 +99,9 @@ function ReplyToolRow({
           </ReplyToolDetailShell>
         ) : input || result || error ? (
           <ReplyToolDetailShell title={label}>
-            {input !== undefined ? <ReplyToolDetailSection label="输入" value={formatToolInputForDisplay(input)} /> : null}
-            {result !== undefined ? <ReplyToolDetailSection label="结果" value={result} /> : null}
-            {error !== undefined ? <ReplyToolDetailSection label="错误" value={error} error /> : status === "error" ? <ReplyToolDetailSection label="错误" value="执行失败" error /> : null}
+            {input !== undefined ? <ReplyToolDetailSection label="输入" value={formatToolInputForDisplay(input)} allocator={allocator} active={active} textKey={revealKey("input")} /> : null}
+            {result !== undefined ? <ReplyToolDetailSection label="结果" value={result} allocator={allocator} active={active} textKey={revealKey("result")} /> : null}
+            {error !== undefined ? <ReplyToolDetailSection label="错误" value={error} error allocator={allocator} active={active} textKey={revealKey("error")} /> : status === "error" ? <ReplyToolDetailSection label="错误" value="执行失败" error /> : null}
           </ReplyToolDetailShell>
         ) : null}
       </WebuiDisclosure>
@@ -137,15 +145,21 @@ function ReplyToolDetailSection({
   label,
   value,
   error = false,
+  allocator,
+  active,
+  textKey,
 }: {
   readonly label: string;
   readonly value: string;
   readonly error?: boolean;
+  readonly allocator?: ReplyRevealAllocator;
+  readonly active?: boolean;
+  readonly textKey?: string;
 }): ReactElement {
   return (
     <WebuiStack as="section" gap="small" className="webui-tool-detail-section">
       <div className={error ? "webui-tool-detail-label is-error" : "webui-tool-detail-label"}>{label}</div>
-      <pre>{value.length > 2000 ? `${value.slice(0, 2000)}...` : value}</pre>
+      <pre>{allocator && active && textKey ? <ReplyRevealText allocator={allocator} textKey={textKey} text={value.length > 2000 ? `${value.slice(0, 2000)}...` : value} active /> : value.length > 2000 ? `${value.slice(0, 2000)}...` : value}</pre>
     </WebuiStack>
   );
 }
@@ -167,10 +181,16 @@ export function ReplyToolResults({
   tools,
   authoritativeDiffAvailable = false,
   showEditToolRows = false,
+  allocator,
+  active,
+  revealPrefix,
 }: {
   readonly tools: readonly Record<string, unknown>[];
   readonly authoritativeDiffAvailable?: boolean;
   readonly showEditToolRows?: boolean;
+  readonly allocator?: ReplyRevealAllocator;
+  readonly active?: boolean;
+  readonly revealPrefix?: string;
 }): ReactElement | null {
   const [expanded, setExpanded] = useState(false);
   const statsDisclosureId = useId();
@@ -182,6 +202,9 @@ export function ReplyToolResults({
         key={`tool-call-${toolCallName(tool)}-${index}`}
         tool={tool}
         index={index}
+        allocator={allocator}
+        active={active}
+        revealPrefix={`${revealPrefix ?? "tools"}:${index}`}
       />
     ));
   if (edits.length === 0) {
@@ -275,18 +298,28 @@ export function ReplyActivityGroup({
   authoritativeDiffAvailable = false,
   activityItems,
   initiallyExpanded = false,
+  allocator,
+  active,
+  streaming,
+  processingStartedAtMs,
+  revealPrefix,
 }: {
   readonly tools: readonly Record<string, unknown>[];
   readonly authoritativeDiffAvailable?: boolean;
   readonly activityItems?: readonly ReplyActivityGroupItem[];
   readonly initiallyExpanded?: boolean;
+  readonly allocator?: ReplyRevealAllocator;
+  readonly active?: boolean;
+  readonly streaming?: boolean;
+  readonly processingStartedAtMs?: number;
+  readonly revealPrefix?: string;
 }): ReactElement | null {
-  const active = tools.some((tool) => {
+  const toolActive = tools.some((tool) => {
     const status = toolCallStatus(tool);
     return status === "pending" || status === "running";
   });
   const [readerChoice, setReaderChoice] = useState<boolean | undefined>(undefined);
-  const open = readerChoice ?? (active || initiallyExpanded);
+  const open = readerChoice ?? (toolActive || initiallyExpanded);
   const disclosureId = useId();
   if (tools.length === 0) return null;
   const thinkingCount = activityItems?.filter((item) => item.type === "thinking").length ?? 0;
@@ -302,7 +335,7 @@ export function ReplyActivityGroup({
       const item = activityItems[index];
       if (!item) continue;
       if (item.type === "thinking") {
-        detailItems.push(<ReplyThinkingBlock key={`thinking-${index}`} text={item.text} durationMs={item.durationMs} summaryLabel="思考过程" />);
+        detailItems.push(<ReplyThinkingBlock key={`thinking-${index}`} text={item.text} durationMs={item.durationMs} summaryLabel="思考过程" allocator={allocator} active={active} streaming={streaming} processingStartedAtMs={processingStartedAtMs} showStreamingStatus={false} revealKey={`${revealPrefix ?? "group"}:${index}:thinking`} />);
         continue;
       }
       const groupedTools: Record<string, unknown>[] = [item.tool];
@@ -311,14 +344,14 @@ export function ReplyActivityGroup({
         const next = activityItems[index];
         if (next?.type === "tool") groupedTools.push(next.tool);
       }
-      detailItems.push(<ReplyToolResults key={`tools-${index}`} tools={groupedTools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows />);
+      detailItems.push(<ReplyToolResults key={`tools-${index}`} tools={groupedTools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows allocator={allocator} active={active} revealPrefix={`${revealPrefix ?? "group"}:${index}`} />);
     }
   }
   return (
     <section
       className="activity-group"
       data-testid="activity-group"
-      data-active={active ? "true" : undefined}
+      data-active={toolActive ? "true" : undefined}
     >
       <WebuiButton
         variant="plain"
@@ -338,7 +371,7 @@ export function ReplyActivityGroup({
         <div className="activity-group-body">
           <span className="timeline-spine" aria-hidden="true" />
           <div className="activity-group-items">
-            {activityItems ? detailItems : <ReplyToolResults tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows />}
+            {activityItems ? detailItems : <ReplyToolResults tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows allocator={allocator} active={active} revealPrefix={revealPrefix} />}
           </div>
         </div>
       </WebuiDisclosure>
@@ -352,16 +385,34 @@ export function ReplyThinkingBlock({
   summaryLabel,
   showDetailHeading = false,
   initiallyExpanded = false,
+  streaming = false,
+  processingStartedAtMs,
+  showStreamingStatus = true,
+  allocator,
+  active,
+  revealKey,
 }: {
   readonly text: string;
   readonly durationMs?: number;
   readonly summaryLabel?: string;
   readonly showDetailHeading?: boolean;
   readonly initiallyExpanded?: boolean;
+  readonly streaming?: boolean;
+  readonly processingStartedAtMs?: number;
+  readonly showStreamingStatus?: boolean;
+  readonly allocator?: ReplyRevealAllocator;
+  readonly active?: boolean;
+  readonly revealKey?: string;
 }): ReactElement | null {
+  const [, forceTick] = useState(0);
   const [readerChoice, setReaderChoice] = useState<boolean | undefined>(undefined);
-  const open = readerChoice ?? initiallyExpanded;
+  const open = readerChoice ?? (streaming || initiallyExpanded);
   const disclosureId = useId();
+  useEffect(() => {
+    if (!streaming || !showStreamingStatus) return undefined;
+    const timer = setInterval(() => forceTick((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, [streaming, showStreamingStatus]);
   const [contentExpanded, setContentExpanded] = useState(false);
   const [contentOverflows, setContentOverflows] = useState(false);
   const [contentHeight, setContentHeight] = useState(0);
@@ -380,9 +431,13 @@ export function ReplyThinkingBlock({
     return () => observer.disconnect();
   }, [open, text]);
   if (!text.trim()) return null;
-  const elapsed = typeof durationMs === "number" && durationMs > 0
-    ? Math.max(1, Math.floor(durationMs / 1000))
-    : undefined;
+  const elapsed = streaming
+    ? typeof processingStartedAtMs === "number"
+      ? Math.max(0, Math.floor((Date.now() - processingStartedAtMs) / 1000))
+      : undefined
+    : typeof durationMs === "number" && durationMs > 0
+      ? Math.max(1, Math.floor(durationMs / 1000))
+      : undefined;
   return (
     <section className="webui-thinking-block" data-webui-thinking-block="true">
       <WebuiButton
@@ -397,8 +452,8 @@ export function ReplyThinkingBlock({
         {summaryLabel === "思考过程" ? (
           <span className="webui-tool-icon webui-tool-icon--thinking" aria-hidden="true"><ReplyToolIcon category="thinking" /></span>
         ) : null}
-        <span>{summaryLabel ?? "已完成推理"}</span>
-        {typeof elapsed === "number" && elapsed >= 1 ? (
+        <span>{summaryLabel ?? (streaming ? "推理中..." : "已完成推理")}</span>
+        {!streaming && typeof elapsed === "number" && elapsed >= 1 ? (
           <span className="webui-thinking-elapsed">{elapsed}s</span>
         ) : null}
         <WebuiMotionSlot kind="disclosure-transform" rotation={open ? 180 : 0}>
@@ -418,7 +473,7 @@ export function ReplyThinkingBlock({
             ref={contentRef}
             style={contentOverflows ? { maxHeight: `${contentExpanded ? contentHeight : 224}px`, overflow: "hidden" } : undefined}
           >
-            <MarkdownDocument source={text} />
+            {allocator && active && revealKey ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active={active} allocator={allocator} /> : <MarkdownDocument source={text} />}
           </div>
           {contentOverflows ? (
             <WebuiButton variant="quiet-subtle" size="inline" className="webui-thinking-expand" onClick={() => setContentExpanded((expanded) => !expanded)}>
@@ -427,6 +482,13 @@ export function ReplyThinkingBlock({
           ) : null}
         </div>
       </WebuiDisclosure>
+      {streaming && showStreamingStatus ? (
+        <div className="webui-thinking-live-status" data-webui-thinking-live-status="true">
+          <ReplyActivityIndicator />
+          <span>推理中...</span>
+          {typeof elapsed === "number" && elapsed >= 1 ? <span className="webui-thinking-elapsed">{elapsed}s</span> : null}
+        </div>
+      ) : null}
     </section>
   );
 }

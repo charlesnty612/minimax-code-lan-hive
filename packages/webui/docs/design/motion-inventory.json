@@ -15,7 +15,7 @@
   },
   "animationAssets": {
     "assets/lottie/streaming-rose-loader.json": {
-      "owner": "features/transcript/ui/ActivityIndicator.tsx",
+      "owner": "features/reply-stream/ui/ReplyActivityIndicator.public.tsx",
       "renderer": "ui/feedback.tsx:WebuiLottie",
       "reason": "Transcript-specific rose-loader art; playback lifecycle and reduced-motion policy are shared."
     }

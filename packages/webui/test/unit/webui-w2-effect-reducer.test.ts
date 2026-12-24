@@ -32,12 +32,13 @@ import {
   type WebuiEffectHandlers,
 } from "../../src/client/features/turn/application/event-coordinator.js";
 import {
-  initialWebuiStreamState,
-  isWebuiSubscriptionProbeCurrent,
-  reduceWebuiStreamFrame,
-  resolveWebuiSubscriptionRecheck,
-  type WebuiStreamState,
-} from "../../src/client/features/turn/projection/stream-state.js";
+  initialTurnStreamState,
+  isTurnSubscriptionProbeCurrent,
+  reduceTurnStreamFrame,
+  resolveTurnSubscriptionRecheck,
+  type TurnStreamState,
+} from "../../src/client/features/turn/projection/turn-stream.js";
+import { initialReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
 import {
   initialWebuiWorkspaceProgress,
   reduceWebuiWorkspaceProgressEvent,
@@ -55,7 +56,7 @@ function makeState(
   override?: Partial<WebuiEffectState>,
 ): WebuiEffectState {
   return {
-    ...initialWebuiEffectState(initialWebuiStreamState),
+    ...initialWebuiEffectState(initialTurnStreamState),
     ...override,
   };
 }
@@ -121,7 +122,7 @@ const QUESTIONNAIRE: WebuiQuestionnaireRequest = {
 describe("W2.9 · guard contract · session gate runs before any state write", () => {
   it("cross-session event returns same state identity and an empty command list", () => {
     const before = makeState({
-      stream: { ...initialWebuiStreamState, phase: "streaming" },
+      stream: { ...initialTurnStreamState, phase: "streaming" },
       permissions: [PERMISSION],
     });
     const result = reduceWebuiEffect(
@@ -148,7 +149,7 @@ describe("W2 · recheck resolution · the active turn breaks the tie", () => {
 
   it("holds when the active turn is the one we already track", () => {
     expect(
-      resolveWebuiSubscriptionRecheck(owned, {
+      resolveTurnSubscriptionRecheck(owned, {
         turnId: "turn-1",
         busyReason: "turn",
       }),
@@ -157,7 +158,7 @@ describe("W2 · recheck resolution · the active turn breaks the tie", () => {
 
   it("retargets when a different real turn is running", () => {
     expect(
-      resolveWebuiSubscriptionRecheck(owned, {
+      resolveTurnSubscriptionRecheck(owned, {
         turnId: "turn-2",
         busyReason: "turn",
       }),
@@ -165,12 +166,12 @@ describe("W2 · recheck resolution · the active turn breaks the tie", () => {
   });
 
   it("releases when nothing is running — our lease was stale", () => {
-    expect(resolveWebuiSubscriptionRecheck(owned, undefined)).toBe("release");
+    expect(resolveTurnSubscriptionRecheck(owned, undefined)).toBe("release");
   });
 
   it("releases on compaction: it produces no transcript to attach to", () => {
     expect(
-      resolveWebuiSubscriptionRecheck(owned, {
+      resolveTurnSubscriptionRecheck(owned, {
         turnId: "turn-1",
         busyReason: "compaction",
       }),
@@ -183,7 +184,7 @@ describe("W2 · recheck resolution · the active turn breaks the tie", () => {
     // send in flight. Retargeting it would hand their own turn back as
     // somebody else's and cancel the answer they are watching for.
     expect(
-      resolveWebuiSubscriptionRecheck({ owner: "local-send", generation: 1 }, {
+      resolveTurnSubscriptionRecheck({ owner: "local-send", generation: 1 }, {
         turnId: "turn-1",
         busyReason: "turn",
       }),
@@ -192,7 +193,7 @@ describe("W2 · recheck resolution · the active turn breaks the tie", () => {
 
   it("retargets when our lease names a different, real turn", () => {
     expect(
-      resolveWebuiSubscriptionRecheck(
+      resolveTurnSubscriptionRecheck(
         { owner: "recovered", turnId: "turn-stale", generation: 1 },
         { turnId: "turn-live", busyReason: "turn" },
       ),
@@ -204,7 +205,7 @@ describe("W2 · recheck resolution · the active turn breaks the tie", () => {
     // id means we attached without being told which turn, so the active
     // turn is the only thing that can say whose it is.
     expect(
-      resolveWebuiSubscriptionRecheck(
+      resolveTurnSubscriptionRecheck(
         { owner: "recovered", generation: 4 },
         { turnId: "turn-5", busyReason: "turn" },
       ),
@@ -217,17 +218,17 @@ describe("W2 · recheck resolution · the active turn breaks the tie", () => {
     // user's own turn away from them.
     const captured = { owner: "recovered" as const, turnId: "turn-1", generation: 7 };
     const replaced = { owner: "local-send" as const, generation: 8 };
-    expect(isWebuiSubscriptionProbeCurrent(captured, captured)).toBe(true);
-    expect(isWebuiSubscriptionProbeCurrent(captured, replaced)).toBe(false);
-    expect(isWebuiSubscriptionProbeCurrent(captured, undefined)).toBe(false);
-    expect(isWebuiSubscriptionProbeCurrent(undefined, captured)).toBe(false);
+    expect(isTurnSubscriptionProbeCurrent(captured, captured)).toBe(true);
+    expect(isTurnSubscriptionProbeCurrent(captured, replaced)).toBe(false);
+    expect(isTurnSubscriptionProbeCurrent(captured, undefined)).toBe(false);
+    expect(isTurnSubscriptionProbeCurrent(undefined, captured)).toBe(false);
   });
 });
 
 describe("W2 · stream subscription ownership · one stream per turn", () => {
   it("claims our own turn instead of attaching a second stream", () => {    const before = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         // `generation` travels with the lease: `claimWebuiSubscriptionTurn`
         // spreads `...owned`, so the field asserted below is this one.
@@ -254,7 +255,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
   it("holds when a second session.start names the turn we already track", () => {
     const before = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         // A lease this client took earlier, hence `generation: 1` — the same
         // convention the rest of this file already uses.
@@ -280,7 +281,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
   it("delegates a foreign turn to the probe instead of attaching blindly", () => {
     const before = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         // A lease this client took earlier, hence `generation: 1` — the same
         // convention the rest of this file already uses.
@@ -314,7 +315,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
   it("attaches when the lease was released by the previous turn's DONE", () => {
     const live = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         subscription: { owner: "recovered", turnId: "turn-1", generation: 1 },
       },
@@ -348,7 +349,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
     // class of defect as the spinner that never leaves.
     const live = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         subscription: { owner: "recovered", turnId: "turn-2", generation: 2 },
       },
@@ -375,7 +376,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
   it("settles the turn its terminal event names", () => {
     const live = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         subscription: { owner: "recovered", turnId: "turn-2", generation: 2 },
       },
@@ -399,7 +400,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
     // settle it, or the answer the user is watching for stops streaming.
     const live = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         subscription: { owner: "local-send", generation: 3 },
       },
@@ -424,7 +425,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
     // Nothing newer to protect, and a turn we never attached to has no
     // other way out of `streaming`.
     const live = makeState({
-      stream: { ...initialWebuiStreamState, phase: "streaming" },
+      stream: { ...initialTurnStreamState, phase: "streaming" },
     });
     const settled = reduceWebuiEffect(
       live,
@@ -448,7 +449,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
     const setStream = vi.fn();
     const stale = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         subscription: { owner: "recovered", turnId: "turn-1", generation: 1 },
       },
@@ -459,10 +460,10 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
       SESSION,
     );
     // A newer turn claimed while the commands were in flight.
-    // Annotated `WebuiStreamState` so the literal's `owner` keeps its union
+    // Annotated `TurnStreamState` so the literal's `owner` keeps its union
     // member instead of widening to `string` — without a contextual type the
     // reducers that branch on `owner` no longer accept this.
-    const live: WebuiStreamState = {
+    const live: TurnStreamState = {
       ...stale.stream,
       subscription: { owner: "recovered", turnId: "turn-2", generation: 2 },
     };
@@ -473,6 +474,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
     // assertion below pins that the patch was dropped, not applied.
     let folded: WebuiSessionStateWritable = {
       stream: live,
+      reply: initialReplyStreamState,
       sending: true,
       permissions: [],
       questionnaire: undefined,
@@ -507,7 +509,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
     // would sit in "thinking" until the next reconnect.
     const live = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         subscription: { owner: "recovered", turnId: "turn-1", generation: 1 },
       },
@@ -523,15 +525,15 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
   it("releases the lease on a DONE frame so the next turn can attach", () => {
     const live = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         subscription: { owner: "local-send", turnId: "turn-1", generation: 1 },
       },
     });
-    // `reduceWebuiStreamFrame` takes the stream slice, so hand it the slice.
+    // `reduceTurnStreamFrame` takes the stream slice, so hand it the slice.
     // `makeState` only wraps it in an effect state; the frame reducer reads
     // no effect fields, so the two arguments describe the same state.
-    const settled = reduceWebuiStreamFrame(live.stream, {
+    const settled = reduceTurnStreamFrame(live.stream, {
       dataJson: "[DONE]",
     });
     expect(settled.subscription).toBeUndefined();
@@ -541,7 +543,7 @@ describe("W2 · stream subscription ownership · one stream per turn", () => {
   it("releases the lease on session.abort", () => {
     const live = makeState({
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         phase: "streaming",
         subscription: { owner: "recovered", turnId: "turn-1", generation: 1 },
       },
@@ -584,14 +586,14 @@ describe("W2 · trace 1 · session.start emits sending+streaming in order", () =
     const phasePatch = result.commands[2];
     expect(phasePatch?.type).toBe("set-stream");
     if (phasePatch?.type === "set-stream") {
-      const nextStream = phasePatch.patch(initialWebuiStreamState);
+      const nextStream = phasePatch.patch(initialTurnStreamState);
       expect(nextStream.phase).toBe("streaming");
     }
     // The first set-stream patch is the workspace-progress write.
     const progressPatch = result.commands[0];
     expect(progressPatch?.type).toBe("set-stream");
     if (progressPatch?.type === "set-stream") {
-      const nextStream = progressPatch.patch(initialWebuiStreamState);
+      const nextStream = progressPatch.patch(initialTurnStreamState);
       expect(nextStream.workspaceProgress).toBeDefined();
     }
   });
@@ -660,7 +662,7 @@ describe("W2 · trace 2 · session.finish/abort/error map to status + refusal", 
 describe("W2 · trace 3 · session.queue.updated → refresh-queue", () => {
   it("emits progress write + refresh-queue", () => {
     const before = makeState({
-      stream: { ...initialWebuiStreamState, phase: "waiting" },
+      stream: { ...initialTurnStreamState, phase: "waiting" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -696,7 +698,7 @@ describe("W2 · trace 5 · permission.resolved with non-string requestId emits s
   it("non-string requestId leaves permissions untouched and does not resume the turn", () => {
     const before = makeState({
       permissions: [PERMISSION],
-      stream: { ...initialWebuiStreamState, phase: "waiting" },
+      stream: { ...initialTurnStreamState, phase: "waiting" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -721,7 +723,7 @@ describe("W2 · trace 5 · permission.resolved with non-string requestId emits s
   it("still resumes when the id matches a permission this client was showing", () => {
     const before = makeState({
       permissions: [PERMISSION],
-      stream: { ...initialWebuiStreamState, phase: "waiting" },
+      stream: { ...initialTurnStreamState, phase: "waiting" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -738,7 +740,7 @@ describe("W2 · trace 5 · permission.resolved with non-string requestId emits s
   it("does not resume once the row is already gone (local decision made first)", () => {
     const before = makeState({
       permissions: [],
-      stream: { ...initialWebuiStreamState, phase: "done" },
+      stream: { ...initialTurnStreamState, phase: "done" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -797,10 +799,10 @@ describe("W2 · trace 7 · thread_goal.* without payload.goal → only progress;
     expect(commandTypes(result.commands)).toEqual([
       "set-stream",
       "set-goal",
-      "set-stream",
+      "set-reply",
     ]);
     expect(findCommand(result.commands, "set-goal")?.goal).toEqual(goal);
-    expect(result.state.stream.messages.map((m) => m.id)).toEqual([
+    expect(result.state.reply.records.map((m) => m.id)).toEqual([
       "thread-goal-g-1",
     ]);
   });
@@ -830,8 +832,8 @@ describe("W2 · trace 7 · thread_goal.* without payload.goal → only progress;
       }),
       SESSION,
     ).state;
-    expect(state.stream.messages).toHaveLength(1);
-    expect(state.stream.messages[0]?.answer).toBe("second");
+    expect(state.reply.records).toHaveLength(1);
+    expect(state.reply.records[0]?.answer).toBe("second");
   });
 });
 
@@ -839,7 +841,7 @@ describe("W2 · trace 8 · questionnaire.dismiss/superseded only resumes the sho
   it("mismatched id: progress + set-questionnaire(no-op patch) + set-stream that keeps waiting", () => {
     const before = makeState({
       questionnaire: QUESTIONNAIRE,
-      stream: { ...initialWebuiStreamState, phase: "waiting" },
+      stream: { ...initialTurnStreamState, phase: "waiting" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -862,7 +864,7 @@ describe("W2 · trace 8 · questionnaire.dismiss/superseded only resumes the sho
   it("matching id clears the questionnaire AND flips stream to streaming", () => {
     const before = makeState({
       questionnaire: QUESTIONNAIRE,
-      stream: { ...initialWebuiStreamState, phase: "waiting" },
+      stream: { ...initialTurnStreamState, phase: "waiting" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -885,7 +887,7 @@ describe("W2 · trace 8 · questionnaire.dismiss/superseded only resumes the sho
     // handleQuestionnaire already set phase:"idle" and cleared the card.
     const before = makeState({
       questionnaire: undefined,
-      stream: { ...initialWebuiStreamState, phase: "idle" },
+      stream: { ...initialTurnStreamState, phase: "idle" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -907,7 +909,7 @@ describe("W2 · trace 8 · questionnaire.dismiss/superseded only resumes the sho
   it("late dismiss after a local answer does not disturb the streaming phase", () => {
     const before = makeState({
       questionnaire: undefined,
-      stream: { ...initialWebuiStreamState, phase: "streaming" },
+      stream: { ...initialTurnStreamState, phase: "streaming" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -928,7 +930,7 @@ describe("W2 · trace 9 · progress is ALWAYS the first command when the guard p
     // original closure's order (guard first, state never touched on
     // mismatch). The trace asserts that.
     const before = makeState({
-      stream: { ...initialWebuiStreamState, phase: "streaming" },
+      stream: { ...initialTurnStreamState, phase: "streaming" },
     });
     const result = reduceWebuiEffect(
       before,
@@ -969,8 +971,8 @@ describe("W2 · trace 9 · progress is ALWAYS the first command when the guard p
       // value no reducer can produce. One documented cast is the price of that
       // sentinel; the runtime value and the expectation below are unchanged.
       const next = first.patch({
-        ...initialWebuiStreamState,
-        phase: "PREVIOUSLY_STREAMING" as WebuiStreamState["phase"],
+        ...initialTurnStreamState,
+        phase: "PREVIOUSLY_STREAMING" as TurnStreamState["phase"],
       });
       expect(next.workspaceProgress).toEqual(
         result.state.stream.workspaceProgress,
@@ -987,7 +989,7 @@ describe("W2 · trace 9 · progress is ALWAYS the first command when the guard p
     if (lastSetStream?.type === "set-stream") {
       // The phase write is the last set-stream command.
       const next = lastSetStream.patch({
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         workspaceProgress: result.state.stream.workspaceProgress,
       });
       expect(next.phase).toBe("streaming");
@@ -1023,7 +1025,7 @@ describe("W2 · trace 9 · progress is ALWAYS the first command when the guard p
       },
     );
     const before = makeState({
-      stream: { ...initialWebuiStreamState, workspaceProgress: seeded },
+      stream: { ...initialTurnStreamState, workspaceProgress: seeded },
     });
     const result = reduceWebuiEffect(
       before,
@@ -1068,7 +1070,7 @@ describe("W2 · trace 10 · reducer purity + cross-session rejection (no cleanup
     const before = makeState({
       permissions: [PERMISSION],
       stream: {
-        ...initialWebuiStreamState,
+        ...initialTurnStreamState,
         workspaceProgress: reduceWebuiWorkspaceProgressEvent(
           initialWebuiWorkspaceProgress,
           { type: "session.start" },
@@ -1098,7 +1100,8 @@ describe("D3 · watchEvents reduces each event against the latest stream", () =>
     // would otherwise push the test through an incompatible `Array.reduce` call.
     type ReducibleStore = WebuiSessionStateWritable & { goal: WebuiGoal | undefined };
     let store: ReducibleStore = {
-      stream: initialWebuiStreamState,
+      stream: initialTurnStreamState,
+      reply: initialReplyStreamState,
       sending: false,
       permissions: [],
       questionnaire: undefined,

@@ -37,12 +37,12 @@ import { createWebuiTurnCommands } from "../../src/client/features/turn/applicat
 import { createWebuiTurnLifecycleCommands } from "../../src/client/features/turn/application/turn-lifecycle-commands.js";
 import { WEBUI_HOME_SESSION_KEY } from "../../src/client/application/state.js";
 import {
-  initialWebuiStreamState,
-  type WebuiStreamState,
-} from "../../src/client/features/turn/projection/stream-state.js";
-import type { WebuiStreamLoopExtra } from "../../src/client/features/turn/contracts/stream-loop.js";
-import { buildWebuiStreamLoopSink } from "../../src/client/features/turn/application/stream-loop-sink.js";
-import { streamStateBundle } from "../../src/client/features/turn/application/stream-state-bundle.js";
+  initialTurnStreamState,
+  type TurnStreamState,
+} from "../../src/client/features/turn/contracts/turn-stream.js";
+import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
+import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
+import { buildTurnStreamSink } from "../../src/client/features/turn/application/turn-stream-sink.js";
 import type { WebuiSessionActivityMap } from "../../src/client/features/sessions/projection/session-activity.js";
 import type { WebuiClientSession } from "../../src/client/features/sessions/contracts/session-view.js";
 import type { WebuiSessionListItem } from "../../src/shared/contracts/session.js";
@@ -65,13 +65,19 @@ function page(...ids: string[]) {
 
 /** A recording cell behind a store-shaped stream writer. */
 function streamCell() {
-  let state: WebuiStreamState = initialWebuiStreamState;
+  let state: TurnStreamState = initialTurnStreamState;
+  let reply: ReplyStreamState = initialReplyStreamState;
   const setStream = (
-    update: (current: WebuiStreamState) => WebuiStreamState,
+    update: (current: TurnStreamState) => TurnStreamState,
   ): void => {
     state = update(state);
   };
-  return { setStream, get: () => state };
+  const setReply = (
+    update: (current: ReplyStreamState) => ReplyStreamState,
+  ): void => {
+    reply = update(reply);
+  };
+  return { setStream, setReply, get: () => state, records: () => reply.records };
 }
 
 /**
@@ -80,7 +86,7 @@ function streamCell() {
  * — so the lease tests drive the mechanism over the same `setStream`.
  */
 function openSink(cell: ReturnType<typeof streamCell>) {
-  return buildWebuiStreamLoopSink(cell.setStream, streamStateBundle);
+  return buildTurnStreamSink(cell.setStream, createReplyStreamFramePort(cell.setReply));
 }
 
 const frame: WebuiStreamFrame = {
@@ -619,6 +625,7 @@ describe("R7 · the command surface carries no raw writer", () => {
     const cell = streamCell();
     const lifecycle = createWebuiTurnLifecycleCommands({
       setStream: cell.setStream,
+      setReply: cell.setReply,
       setSending: () => undefined,
     });
     const interaction = createWebuiInteractionCommands({
@@ -649,6 +656,7 @@ describe("R7 · the command surface carries no raw writer", () => {
     const cell = streamCell();
     const lifecycle = createWebuiTurnLifecycleCommands({
       setStream: cell.setStream,
+      setReply: cell.setReply,
       setSending: () => undefined,
     });
     const superseded = openSink(cell);
@@ -661,16 +669,17 @@ describe("R7 · the command surface carries no raw writer", () => {
     current.claim("recovered");
 
     superseded.accept(frame);
-    expect(cell.get().messages).toEqual([]);
+    expect(cell.records()).toEqual([]);
 
     current.accept(frame);
-    expect(cell.get().messages.map((message) => message.id)).toEqual(["m1"]);
+    expect(cell.records().map((message) => message.id)).toEqual(["m1"]);
   });
 
   it("releases only the named generation, so a stale probe cannot clear a newer lease", () => {
     const cell = streamCell();
     const lifecycle = createWebuiTurnLifecycleCommands({
       setStream: cell.setStream,
+      setReply: cell.setReply,
       setSending: () => undefined,
     });
     const sink = openSink(cell);
@@ -688,6 +697,7 @@ describe("R7 · the command surface carries no raw writer", () => {
     const cell = streamCell();
     const lifecycle = createWebuiTurnLifecycleCommands({
       setStream: cell.setStream,
+      setReply: cell.setReply,
       setSending: () => undefined,
     });
     // Two turns: `stale` opens first, `current` replaces it. That is the normal
@@ -707,7 +717,7 @@ describe("R7 · the command surface carries no raw writer", () => {
     expect(cell.get().lastClaimedGeneration).toBe(currentGeneration);
     stale.fail({ origin: "transport", reason: "stale failure", acceptedFrames: 0 });
     stale.begin();
-    expect(cell.get().phase).toBe(initialWebuiStreamState.phase);
+    expect(cell.get().phase).toBe(initialTurnStreamState.phase);
     expect(cell.get().refusal).toBeUndefined();
 
     // The live sink still writes normally.
@@ -720,6 +730,7 @@ describe("R7 · the command surface carries no raw writer", () => {
     const cell = streamCell();
     const lifecycle = createWebuiTurnLifecycleCommands({
       setStream: cell.setStream,
+      setReply: cell.setReply,
       setSending: () => undefined,
     });
     const sink = openSink(cell);
@@ -742,7 +753,7 @@ describe("R7 · the command surface carries no raw writer", () => {
       subscription: { owner: "recovered", generation: 0 },
       lastClaimedGeneration: 0,
       phase: "waiting",
-    } as unknown as WebuiStreamLoopExtra);
+    });
     expect(cell.get().lastClaimedGeneration).toBe(generation);
     expect(cell.get().subscription?.generation).toBe(generation);
     expect(cell.get().phase).not.toBe("waiting");
@@ -753,6 +764,7 @@ describe("R7 · the command surface carries no raw writer", () => {
     const writer = createWebuiTurnCommands({
       kind: "session",
       setStream: cell.setStream,
+      setReply: cell.setReply,
       setSending: () => undefined,
     });
 
@@ -764,7 +776,7 @@ describe("R7 · the command surface carries no raw writer", () => {
     const sink = writer.createSink();
     sink.claim("local-send");
     sink.accept(frame);
-    expect(cell.get().messages.map((message) => message.id)).toEqual(["m1"]);
+    expect(cell.records().map((message) => message.id)).toEqual(["m1"]);
   });
 
   it("carries the home writer's migration into the migrated writer's sink", () => {
@@ -773,10 +785,12 @@ describe("R7 · the command surface carries no raw writer", () => {
     const writer = createWebuiTurnCommands({
       kind: "home",
       setStream: home.setStream,
+      setReply: home.setReply,
       setSending: () => undefined,
       migrateToSession: () => ({
         kind: "session" as const,
         setStream: sessionCell.setStream,
+        setReply: sessionCell.setReply,
         setSending: () => undefined,
       }),
     });
@@ -787,8 +801,8 @@ describe("R7 · the command surface carries no raw writer", () => {
     sink?.claim("local-send");
     sink?.accept(frame);
 
-    expect(home.get().messages).toEqual([]);
-    expect(sessionCell.get().messages.map((message) => message.id)).toEqual(["m1"]);
+    expect(home.records()).toEqual([]);
+    expect(sessionCell.records().map((message) => message.id)).toEqual(["m1"]);
   });
 });
 

@@ -21,9 +21,10 @@ import type { WebuiSessionActivityMap } from "../features/sessions/projection/se
 import { initialWebuiSessionActivity } from "../features/sessions/projection/session-activity.js";
 import type { WebuiSessionCatalogState } from "../features/sessions/application/session-catalog.public.js";
 import { initialWebuiSessionCatalogState } from "../features/sessions/application/session-catalog.public.js";
-import { initialWebuiStreamState } from "../features/turn/projection/stream-state.js";
-import type { WebuiStreamState } from "../features/turn/projection/stream-state.js";
-import type { WebuiStreamMessage } from "../features/turn/contracts/stream-state.js";
+import { initialTurnStreamState } from "../features/turn/contracts/turn-stream.js";
+import type { TurnStreamState } from "../features/turn/contracts/turn-stream.js";
+import { initialReplyStreamState } from "../features/reply-stream/contracts/reply-stream.js";
+import type { ReplyObservedRecord, ReplyStreamState } from "../features/reply-stream/contracts/reply-stream.js";
 import type { WebuiClientMessagePage, WebuiQueueSend } from "../features/transcript/contracts/message-view.js";
 
 export interface WebuiApplicationTranscriptState {
@@ -31,7 +32,7 @@ export interface WebuiApplicationTranscriptState {
   readonly page: WebuiClientMessagePage;
   readonly loading: boolean;
   readonly error?: string;
-  readonly retainedMessages?: readonly WebuiStreamMessage[];
+  readonly retainedMessages?: readonly ReplyObservedRecord[];
   readonly queueSends?: readonly WebuiQueueSend[];
   readonly synchronization?: {
     readonly phase: "pending" | "failed";
@@ -46,7 +47,8 @@ export interface WebuiApplicationTranscriptState {
  * one session has exactly one writer of record.
  */
 export interface WebuiApplicationSessionState {
-  readonly stream: WebuiStreamState;
+  readonly stream: TurnStreamState;
+  readonly reply: ReplyStreamState;
   readonly sending: boolean;
   readonly permissions: readonly WebuiPendingPermission[];
   readonly questionnaire: WebuiQuestionnaireRequest | undefined;
@@ -56,7 +58,8 @@ export interface WebuiApplicationSessionState {
 
 export const initialWebuiApplicationSessionState: WebuiApplicationSessionState =
   {
-    stream: initialWebuiStreamState,
+    stream: initialTurnStreamState,
+    reply: initialReplyStreamState,
     sending: false,
     permissions: [],
     questionnaire: undefined,

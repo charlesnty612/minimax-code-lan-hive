@@ -67,12 +67,14 @@ describe("accepted history mutation ownership", () => {
       loadMessages: async ({ id }) => { reads.push(id); return { messages: [{ msgId: "survivor", role: "user", msgContent: "Kept history" }] }; },
     });
     app.start({ initialSessionId: "B" });
-    app.store.updateSession("A", (current) => ({ ...current, stream: {
-      ...current.stream, phase: "done", messages: [{ id: "removed", answer: "Rewound reply", thinking: "" }],
-    } }));
+    app.store.updateSession("A", (current) => ({
+      ...current,
+      stream: { ...current.stream, phase: "done" },
+      reply: { records: [{ id: "removed", answer: "Rewound reply", thinking: "" }] },
+    }));
     ingress({ type: "message.rewind", payload: { sessionId: "A", contextReset: true }, timestamp: 1, source: "synthetic" });
     await expect.poll(() => app.store.readSession("A").transcript.retainedMessages?.length).toBe(0);
-    expect(app.store.readSession("A").stream.messages).toEqual([]);
+    expect(app.store.readSession("A").reply.records).toEqual([]);
     expect(app.store.readSession("A").transcript.page.messages?.map((message) => message.msgId)).toEqual(["survivor"]);
     expect(app.store.getSelectedSessionId()).toBe("B");
     expect(reads).toContain("A");
@@ -99,8 +101,8 @@ describe("accepted history mutation ownership", () => {
       ...current, sending: true, stream: {
         ...current.stream, phase: "streaming", lastClaimedGeneration: generation,
         subscription: { owner: "recovered", generation, turnId: `turn-${generation}` },
-        messages: [{ id: `message-${generation}`, answer, thinking: "" }],
       },
+      reply: { records: [{ id: `message-${generation}`, answer, thinking: "" }] },
     }));
     start(7, "old answer");
     app.store.updateSession("S", (current) => ({ ...current, sending: false, stream: { ...current.stream, phase: "done", subscription: undefined } }));
@@ -116,7 +118,7 @@ describe("accepted history mutation ownership", () => {
     } else {
       expect(current.stream.lastClaimedGeneration).toBe(newer ? 8 : 7);
       expect(current.sending).toBe(newer);
-      expect(current.stream.messages[0]?.answer).toBe(newer ? "new answer" : "old answer");
+      expect(current.reply.records[0]?.answer).toBe(newer ? "new answer" : "old answer");
     }
     app.dispose();
   });

@@ -48,7 +48,7 @@ import {
 } from "../../src/client/features/interactions/projection/questionnaire-state.js";
 import {
   DEFAULT_THINKING_PHRASE_ROTATION_INTERVAL_MS,
-} from "../../src/client/features/transcript/ui/ActivityIndicator.js";
+} from "../../src/client/features/reply-stream/ui/ReplyActivityIndicator.public.js";
 import { computeThinkingPhraseStartDelay, pickWeightedPhrase, bucketPhrases, type ThinkingPhraseSet } from "../../src/client/ui/activity-phrase.js";
 import { initialWebuiStreamState, reduceWebuiStreamFrame } from "../../src/client/features/turn/projection/stream-state.js";
 import {

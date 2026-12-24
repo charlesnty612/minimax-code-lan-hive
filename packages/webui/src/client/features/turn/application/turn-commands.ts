@@ -42,8 +42,7 @@ import type {
   WebuiSubmissionTicket,
   WebuiTaskSessionSubmitter,
 } from "../contracts/submission.js";
-import { isWebuiSubscriptionProbeCurrent, ownsWebuiStreamGeneration, resolveWebuiSubscriptionRecheck, settleStaleWebuiSubscription, type WebuiStreamState } from "../projection/stream-state.js";
-import { streamRecoveryProjection } from "../projection/stream-recovery.js";
+import { isTurnSubscriptionProbeCurrent, ownsTurnStreamGeneration, resolveTurnSubscriptionRecheck, settleStaleTurnSubscription, type TurnStreamState } from "../projection/turn-stream.js";
 import { runWebuiStreamLoop } from "../../../conversation/stream-loop.js";
 import type { WebuiDeliveryDeps, WebuiDeliverySink } from "../../../../shared/contracts/delivery.js";
 import type { WebuiModelSelection } from "../../../../shared/contracts/models.js";
@@ -54,7 +53,6 @@ import {
   type WebuiActiveTurnProbe,
   type WebuiActiveTurnProbeFn,
 } from "../contracts/active-turn-probe.js";
-import { streamStateBundle } from "./stream-state-bundle.js";
 import type { WebuiSessionStore } from "../../../application/session-store.js";
 import { WEBUI_HOME_SESSION_KEY } from "../../../application/state.js";
 import type { WebuiTurnCapabilitySlice } from "./turn-capabilities.js";
@@ -72,7 +70,7 @@ export interface WebuiAttachTurnDeps {
   readonly turnId: string | undefined;
   readonly resumeSession?: WebuiClientSessionResumer;
   readonly loadMessages?: WebuiClientMessageLoader;
-  readonly readStream: () => WebuiStreamState;
+  readonly readStream: () => TurnStreamState;
   readonly setSending: (sending: boolean) => void;
   /**
    * This attachment's stream sink. Built by the binding that owns the store
@@ -135,7 +133,7 @@ export function attachWebuiTurn(deps: WebuiAttachTurnDeps): Promise<void> {
     // Only clear the indicator if this loop still owns the stream. A loop that
     // finished after a newer turn started would otherwise make the new turn
     // look idle while it is still streaming.
-    if (marksLive && ownsWebuiStreamGeneration(readStream(), generation)) setSending(false);
+    if (marksLive && ownsTurnStreamGeneration(readStream(), generation)) setSending(false);
   });
 }
 
@@ -144,7 +142,7 @@ export interface WebuiRecheckSubscriptionDeps {
   readonly getActiveTurn?: WebuiActiveTurnProbeFn;
   /** A shared, deduplicated probe; falls back to one built for `getActiveTurn`. */
   readonly probe?: WebuiActiveTurnProbe;
-  readonly readStream: () => WebuiStreamState;
+  readonly readStream: () => TurnStreamState;
   /**
    * Drop the subscription only if the live lease still carries this generation.
    * Named and scoped, so a probe that started before a newer turn cannot clear
@@ -186,8 +184,8 @@ export function recheckWebuiSubscription(deps: WebuiRecheckSubscriptionDeps): vo
       }
       // The lease this probe was about is gone or has been replaced. The answer
       // describes a turn that is no longer ours to act on.
-      if (!isWebuiSubscriptionProbeCurrent(probed, owned) || !owned) return;
-      const decision = resolveWebuiSubscriptionRecheck(owned, active);
+      if (!isTurnSubscriptionProbeCurrent(probed, owned) || !owned) return;
+      const decision = resolveTurnSubscriptionRecheck(owned, active);
       if (decision === "hold") return;
       // Scoped to the generation we decided is stale: a newer loop may have
       // claimed while the probe was in flight, and that lease is the live one.
@@ -205,7 +203,7 @@ export interface WebuiRecoverMissedTurnDeps {
   readonly sessionId: string | undefined;
   readonly getActiveTurn?: WebuiActiveTurnProbeFn;
   readonly probe?: WebuiActiveTurnProbe;
-  readonly readStream: () => WebuiStreamState;
+  readonly readStream: () => TurnStreamState;
   /** Settle only the same lease when an authoritative read finds it stale. */
   readonly settleStaleSubscription: (generation: number) => void;
   readonly attach: (turnId: string | undefined) => void;
@@ -232,7 +230,7 @@ export function recoverMissedWebuiTurn(deps: WebuiRecoverMissedTurnDeps): void {
       // leases that were established from an earlier authoritative read.
       if (probed?.owner === "recovered") {
         const owned = readStream().subscription;
-        if (!isWebuiSubscriptionProbeCurrent(probed, owned)) return;
+        if (!isTurnSubscriptionProbeCurrent(probed, owned)) return;
         if (!active || active.busyReason !== "turn") {
           settleStaleSubscription(probed.generation);
           return;
@@ -293,7 +291,7 @@ export interface WebuiSendTurnArgs {
    * bound to the key the turn started from answers about a slot the record has
    * already left.
    */
-  readonly readStream?: (sessionKey: string) => WebuiStreamState;
+  readonly readStream?: (sessionKey: string) => TurnStreamState;
   readonly deps: Omit<WebuiDeliveryDeps, "projection" | "streamState">;
   readonly enqueueMessage?: WebuiClientMessageEnqueuer;
   readonly createSessionWorkspaceDir?: string;
@@ -494,14 +492,15 @@ export function createWebuiConversationTurnCommands(
   const phase = createWebuiStreamPhaseCommands({ setStream: viewWriter.setStream });
   const lifecycle = createWebuiTurnLifecycleCommands({
     setStream: viewWriter.setStream,
+    setReply: viewWriter.setReply,
     setSending: viewWriter.setSending,
   });
 
   /** The live slice of a record, read by the key it is filed under. */
-  const readSessionStream = (sessionKey: string): WebuiStreamState =>
+  const readSessionStream = (sessionKey: string): TurnStreamState =>
     store.readSession(sessionKey).stream;
   /** The live slice of this owner's record. */
-  const readStream = (): WebuiStreamState =>
+  const readStream = (): TurnStreamState =>
     readSessionStream(sessionId ?? WEBUI_HOME_SESSION_KEY);
 
   /**
@@ -548,6 +547,7 @@ export function createWebuiConversationTurnCommands(
     const writer = storeWriterFor();
     createWebuiTurnLifecycleCommands({
       setStream: writer.setStream,
+      setReply: writer.setReply,
       setSending: writer.setSending,
     }).releaseStreamSubscription(generation);
   };
@@ -556,7 +556,7 @@ export function createWebuiConversationTurnCommands(
     const writer = storeWriterFor();
     let settled = false;
     writer.setStream((current) => {
-      const next = settleStaleWebuiSubscription(current, generation);
+      const next = settleStaleTurnSubscription(current, generation);
       settled = next !== current;
       return next;
     });

@@ -11,13 +11,23 @@
 // not re-implemented.
 
 import { recogniseWebuiStreamPayload, reduceWebuiStreamFrame } from "../projection/stream-state.js";
+import type { WebuiStreamState } from "../contracts/stream-state.js";
 import { nextWebuiLeaseGeneration } from "../../../conversation/stream-lease.js";
-import { releaseWebuiSubscription } from "./stream-lease.js";
+
 
 /** The default bundle: the existing pure stream-state functions, injected. */
 export const streamStateBundle = {
   nextSubscriptionGeneration: nextWebuiLeaseGeneration,
   recognisePayload: recogniseWebuiStreamPayload,
   reduceFrame: reduceWebuiStreamFrame,
-  releaseSubscription: releaseWebuiSubscription,
+  releaseSubscription: (
+    state: WebuiStreamState,
+    scope?: { readonly generation?: number; readonly turnId?: string },
+  ): WebuiStreamState => {
+    const owned = state.subscription;
+    if (!owned) return state;
+    if (scope?.generation !== undefined && owned.generation !== scope.generation) return state;
+    if (scope?.turnId !== undefined && owned.turnId !== scope.turnId) return state;
+    return { ...state, subscription: undefined };
+  },
 };

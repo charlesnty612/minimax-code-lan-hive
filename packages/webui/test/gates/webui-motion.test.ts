@@ -34,7 +34,7 @@ describe("the motion inventory", () => {
       // a second time inside a unit test.
       for (const entry of [
         "styles/motion.css", "features/account/ui/account.css", "features/transcript/ui/transcript.css",
-        "ui/page.tsx", "ui/feedback.tsx", "features/transcript/ui/ActivityIndicator.tsx",
+        "ui/page.tsx", "ui/feedback.tsx", "features/reply-stream/ui/ReplyActivityIndicator.public.tsx",
       ]) {
         if (pattern.endsWith(".css") ? entry.endsWith(".css") : /\.(?:ts|tsx)$/u.test(entry)) {
           yield entry.replaceAll("/", "\\");

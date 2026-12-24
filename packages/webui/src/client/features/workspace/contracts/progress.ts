@@ -1,17 +1,10 @@
-// The workspace-progress reducer the workspace business publishes.
+// The workspace-progress contract and reducer the workspace business publishes.
 //
-// Moved here from `projection/workspace-progress.ts`. The conversation
-// substrate is the only caller that needs the reducers — it folds the
-// `todo_updated` / `session.spawned` / `session.status_updated` events a stream
-// frame carries into the progress slice of its stream state — and the substrate
-// may not import another business's private projection. The progress *types*
-// already live in `features/turn/contracts/stream-state.ts` (the stream state
-// carries `workspaceProgress`), so this home reads and writes them across two
-// contract modules, which is what a contracts home may import.
-//
-// What stays in `projection/workspace-progress.ts`: the consolidated view
-// selector (`selectWebuiWorkspaceProgress`) and the history rebuild
-// (`projectWebuiWorkspaceHistory`), which import the reducers back from here.
+// The progress *types* are declared here, not in Turn: the stream state carries
+// `workspaceProgress`, so Turn reads this contract and Workspace no longer
+// depends on Turn. The reducers fold `todo_updated` / `session.spawned` /
+// `session.status_updated` events into that slice; the consolidated view
+// selector and history rebuild stay in `projection/workspace-progress.ts`.
 
 import {
   numberAmongKeys,
@@ -19,12 +12,33 @@ import {
   stringAmongKeys,
 } from "../../../contracts/value-readers.js";
 import type { WebuiClientMessage } from "../../transcript/contracts/message-view.js";
-import type {
-  WebuiWorkspaceTodo,
-  WebuiWorkspaceSubagent,
-  WebuiWorkspaceSubagentStatus,
-  WebuiWorkspaceProgressState,
-} from "../../turn/contracts/stream-state.js";
+
+export type WebuiWorkspaceTodoStatus =
+  | "pending"
+  | "in_progress"
+  | "completed"
+  | "cancelled";
+export interface WebuiWorkspaceTodo {
+  readonly content: string;
+  readonly status: WebuiWorkspaceTodoStatus;
+  readonly priority?: "high" | "medium" | "low";
+}
+export type WebuiWorkspaceSubagentStatus = "running" | "completed" | "error";
+export interface WebuiWorkspaceSubagent {
+  readonly sessionId: string;
+  readonly agentName: string;
+  readonly title?: string;
+  readonly status: WebuiWorkspaceSubagentStatus;
+  readonly createdAt?: number;
+  readonly updatedAt?: number;
+  readonly parentSessionId?: string;
+}
+export interface WebuiWorkspaceProgressState {
+  readonly todos: readonly WebuiWorkspaceTodo[];
+  readonly subagents: readonly WebuiWorkspaceSubagent[];
+  readonly hasTodoSnapshot: boolean;
+  readonly hasSubagentSnapshot: boolean;
+}
 
 export const initialWebuiWorkspaceProgress: WebuiWorkspaceProgressState = {
   todos: [],

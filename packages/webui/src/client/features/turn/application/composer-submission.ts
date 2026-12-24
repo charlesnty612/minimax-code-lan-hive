@@ -31,11 +31,9 @@ import type {
   WebuiSubmissionTicket,
 } from "../contracts/submission.js";
 import { queueWebuiTurn } from "./queue-command.js";
-import { ownsWebuiStreamGeneration } from "../projection/stream-state.js";
+import { ownsTurnStreamGeneration } from "../projection/turn-stream.js";
 import { runWebuiStreamLoop } from "../../../conversation/stream-loop.js";
 import { classifyStreamFrame } from "./stream-frame-classify.js";
-import { streamRecoveryProjection } from "../projection/stream-recovery.js";
-import { streamStateBundle } from "./stream-state-bundle.js";
 
 export function buildWebuiComposerHandlers(
   args: WebuiComposerSubmitHandlers,
@@ -270,7 +268,7 @@ export function submitWebuiTurn(
       );
     } finally {
       const current = handlers.readStream?.();
-      if (current === undefined || ownsWebuiStreamGeneration(current, claimed)) {
+      if (current === undefined || ownsTurnStreamGeneration(current, claimed)) {
         handlers.setSending(false);
       }
     }
