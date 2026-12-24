@@ -252,13 +252,18 @@ export function createReplySettlementOwner(deps: {
 export function createReplyStreamFramePort(
   setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void,
   scheduler?: ReplyFrameScheduler,
+  isCurrent?: () => boolean,
 ) {
   if (!scheduler) {
     return {
-      accept: (frame: Parameters<typeof reduceReplyStreamFrame>[1]) =>
-        setReply((current) => reduceReplyStreamFrame(current, frame)),
-      replaceRecords: (records: readonly ReplyObservedRecord[]) =>
-        setReply(() => ({ records })),
+      accept: (frame: Parameters<typeof reduceReplyStreamFrame>[1]) => {
+        if (isCurrent && !isCurrent()) return;
+        setReply((current) => reduceReplyStreamFrame(current, frame));
+      },
+      replaceRecords: (records: readonly ReplyObservedRecord[]) => {
+        if (isCurrent && !isCurrent()) return;
+        setReply(() => ({ records }));
+      },
     };
   }
   let pending: Parameters<typeof reduceReplyStreamFrame>[1][] = [];
@@ -280,6 +285,14 @@ export function createReplyStreamFramePort(
 
   const flush = (): void => {
     scheduled = false;
+    // A queued batch belongs to the stream attempt that accepted it. When the
+    // attempt's lease was cleared or superseded before the frame arrived (a
+    // rewind clearing the transcript, a new turn, a stop), the batch is stale:
+    // committing it would resurrect records the clear just removed.
+    if (isCurrent && !isCurrent()) {
+      pending = [];
+      return;
+    }
     const frames = pending;
     pending = [];
     if (frames.length === 0) return;
@@ -306,12 +319,14 @@ export function createReplyStreamFramePort(
 
   return {
     accept: (frame: Parameters<typeof reduceReplyStreamFrame>[1]) => {
+      if (isCurrent && !isCurrent()) return;
       pending.push(frame);
       scheduleFlush();
     },
     replaceRecords: (records: readonly ReplyObservedRecord[]) => {
       pending = [];
       scheduled = false;
+      if (isCurrent && !isCurrent()) return;
       seq += 1;
       setReply(() => ({ records, commit: { seq, frames: 1 } }));
     },

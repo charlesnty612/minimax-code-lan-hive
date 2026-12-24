@@ -33,8 +33,12 @@ import { describe, expect, it, vi } from "vitest";
 import { runWebuiStreamLoop } from "../../src/client/conversation/stream-loop.js";
 import type { WebuiDeliverySink, WebuiDeliveryFailure } from "../../src/shared/contracts/delivery.js";
 import { buildTurnStreamSink } from "../../src/client/features/turn/application/turn-stream-sink.js";
+import { createWebuiTurnCommands } from "../../src/client/features/turn/application/turn-command-writer.js";
+import { createWebuiTurnLifecycleCommands } from "../../src/client/features/turn/application/turn-lifecycle-commands.js";
 import { classifyStreamFrame } from "../../src/client/features/turn/application/stream-frame-classify.js";
 import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
+import { createWebuiQueueSendWorkflow } from "../../src/client/features/composer/application/queue-send-workflow.js";
+import type { ReplyFrameScheduler } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
 import {
   createWebuiSessionStore,
   type WebuiSessionStore,
@@ -199,6 +203,127 @@ describe("fence 2 — the generation guard drops a superseded attempt's writes",
     // rather than minting a new one and re-stamping the fence.
     expect(first.claim("local-send")).toBe(a);
     expect(shell.stream().lastClaimedGeneration).toBe(b);
+  });
+});
+
+describe("fence 2 — coalesced reply frames are fenced like synchronous writes", () => {
+  function createManualScheduler() {
+    let time = 0;
+    const microtasks: Array<() => void> = [];
+    const frames: Array<() => void> = [];
+    const scheduler: ReplyFrameScheduler = {
+      now: () => time,
+      queueMicrotask: (callback) => { microtasks.push(callback); },
+      requestFrame: (callback) => {
+        frames.push(callback);
+        return () => {};
+      },
+      prefersReducedMotion: () => false,
+    };
+    return {
+      scheduler,
+      advance: (ms: number) => { time += ms; },
+      runMicrotasks: () => {
+        for (const run of microtasks.splice(0)) run();
+      },
+      runFrames: () => {
+        for (const run of frames.splice(0)) run();
+      },
+    };
+  }
+
+  it("drops a frame still queued for the next display frame when a rewind clears the stream", async () => {
+    const store = createWebuiSessionStore();
+    const sessionId = SESSION_ID;
+    const writer = store.createSessionWriter({ kind: "session", sessionId });
+    const manual = createManualScheduler();
+    const commands = createWebuiTurnCommands(writer, undefined, manual.scheduler);
+    const lifecycle = createWebuiTurnLifecycleCommands({
+      setStream: writer.setStream,
+      setReply: writer.setReply,
+      setSending: writer.setSending,
+    });
+    const sink = commands.createSink();
+    sink.claim("local-send");
+    sink.accept({
+      dataJson: JSON.stringify({
+        type: "agent_message_chunk",
+        agent_message_chunk: { msg_id: "assistant-1", msg_content: "answer" },
+      }),
+    });
+    manual.runMicrotasks();
+    expect(store.readSession(sessionId).reply.records.map((record) => record.id))
+      .toEqual(["assistant-1"]);
+
+    let finishSubmit: () => void = () => {};
+    const workflow = createWebuiQueueSendWorkflow({
+      store,
+      readQueued: () => ({ itemId: "q1", sessionId, status: "queued", content: "Immediate media delivery." }),
+      submit: () => new Promise<void>((resolve) => { finishSubmit = resolve; }),
+      refreshHistory: async () => undefined,
+    });
+    workflow.start();
+    const pendingSend = workflow.send({ sessionId, itemId: "q1" });
+    finishSubmit();
+    await pendingSend;
+    expect(store.readSession(sessionId).transcript.queueSends?.[0]?.phase).toBe("accepted");
+
+    // The canonical user row arrives in the same display frame as the first
+    // commit, so it waits in the coalescing buffer instead of writing at once.
+    sink.accept({
+      dataJson: JSON.stringify({
+        type: 2,
+        agent_message: {
+          messages: [{
+            msg_id: "msg-user-1",
+            msg_content: "Immediate media delivery.",
+            source_message_id: "q1",
+          }],
+        },
+      }),
+    });
+    expect(store.readSession(sessionId).reply.records.some((record) => record.id === "msg-user-1")).toBe(false);
+
+    // Rewind: the unconfirmed send becomes unknown and the stream is cleared.
+    // The queued batch belongs to the cleared attempt and must not land after.
+    workflow.transcriptRewound(sessionId);
+    lifecycle.clearStream();
+    manual.runFrames();
+    manual.runMicrotasks();
+
+    expect(store.readSession(sessionId).reply.records).toEqual([]);
+    expect(store.readSession(sessionId).transcript.queueSends?.[0]).toMatchObject({
+      phase: "unknown",
+      error: "会话已回退，尚未确认此输入的处理结果",
+    });
+    workflow.dispose();
+  });
+
+  it("still flushes a queued batch after a normal completion releases the lease", () => {
+    const store = createWebuiSessionStore();
+    const sessionId = SESSION_ID;
+    const writer = store.createSessionWriter({ kind: "session", sessionId });
+    const manual = createManualScheduler();
+    const commands = createWebuiTurnCommands(writer, undefined, manual.scheduler);
+    const sink = commands.createSink();
+    sink.claim("local-send");
+    sink.accept({
+      dataJson: JSON.stringify({
+        type: "agent_message_chunk",
+        agent_message_chunk: { msg_id: "assistant-1", msg_content: "first" },
+      }),
+    });
+    manual.runMicrotasks();
+    sink.accept({
+      dataJson: JSON.stringify({
+        type: "agent_message_chunk",
+        agent_message_chunk: { msg_id: "assistant-1", msg_content: " second" },
+      }),
+    });
+    sink.complete();
+    manual.runFrames();
+    manual.runMicrotasks();
+    expect(store.readSession(sessionId).reply.records[0]?.answer).toBe("first second");
   });
 });
 

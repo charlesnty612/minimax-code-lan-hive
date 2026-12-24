@@ -29,7 +29,6 @@ import type { TurnStreamState } from "../contracts/turn-stream.js";
 import type { ReplyFrameScheduler } from "../../reply-stream/contracts/reply-stream.js";
 import { runWebuiStreamLoop } from "../../../conversation/stream-loop.js";
 import { buildTurnStreamSink } from "./turn-stream-sink.js";
-import { createReplyStreamFramePort } from "../../reply-stream/application/reply-settlement.public.js";
 import { classifyStreamFrame } from "./stream-frame-classify.js";
 import type { WebuiSessionStore } from "../../../application/session-store.js";
 import { holdWebuiDelivery, type WebuiDeliveryDisposers } from "./delivery-disposers.js";
@@ -91,7 +90,12 @@ export function createWebuiTurnCoordinator(
         // retry path and the composer's submit path must translate a frame into
         // the record the same way, or a retried turn would seed itself
         // differently from a submitted one.
-        buildTurnStreamSink(writer.setStream, createReplyStreamFramePort(writer.setReply, deps.frameScheduler), undefined, {
+        buildTurnStreamSink(writer.setStream, undefined, undefined, {
+          frameHost: {
+            setReply: writer.setReply,
+            ...(deps.frameScheduler ? { scheduler: deps.frameScheduler } : {}),
+            readStream: writer.readStream,
+          },
           ...(deps.replaceHistory ? { onHistoryReplacement: (page) => deps.replaceHistory!(sessionId, page) } : {}),
         }),
       ).finally(hold.release);

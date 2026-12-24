@@ -47,6 +47,7 @@ import type {
 export interface WebuiSessionWriter {
   readonly kind: "session";
   readonly sessionId: string;
+  readonly readStream: () => TurnStreamState;
   readonly setStream: (
     update: (current: TurnStreamState) => TurnStreamState,
   ) => void;
@@ -58,6 +59,7 @@ export interface WebuiSessionWriter {
 
 export interface WebuiHomeSessionWriter {
   readonly kind: "home";
+  readonly readStream: () => TurnStreamState;
   readonly setStream: (
     update: (current: TurnStreamState) => TurnStreamState,
   ) => void;
@@ -331,6 +333,7 @@ export function createWebuiSessionStore(options?: {
   const createSessionWriter = <Id extends string>(sessionId: Id): WebuiSessionWriter => ({
     kind: "session",
     sessionId,
+    readStream: () => readSession(sessionId).stream,
     setStream: (update) =>
       updateSession(sessionId, (current) => ({
         ...current,
@@ -414,6 +417,7 @@ export function createWebuiSessionStore(options?: {
         updateSession(sessionKey, (current) => ({ ...current, sending }));
       return {
         kind: "home",
+        readStream: () => readSession(sessionKey).stream,
         setStream: writeStream,
         setReply: writeReply,
         setSending: writeSending,
@@ -431,6 +435,7 @@ export function createWebuiSessionStore(options?: {
           return {
             kind: "session",
             sessionId,
+            readStream: () => readSession(sessionKey).stream,
             setStream: writeStream,
             setReply: writeReply,
             setSending: writeSending,

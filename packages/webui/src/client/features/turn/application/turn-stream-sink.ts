@@ -21,7 +21,12 @@ import type {
   TurnStreamState,
   TurnStreamSubscription,
 } from "../contracts/turn-stream.js";
-import type { ReplyStreamFramePort } from "../../reply-stream/contracts/reply-stream.js";
+import type {
+  ReplyFrameScheduler,
+  ReplyStreamFramePort,
+  ReplyStreamState,
+} from "../../reply-stream/contracts/reply-stream.js";
+import { createReplyStreamFramePort } from "../../reply-stream/application/reply-settlement.public.js";
 import { anchorTurnHistory, replaceTurnHistory } from "../projection/turn-recovery.js";
 import { turnStreamBundle } from "./turn-stream-bundle.js";
 
@@ -42,6 +47,19 @@ export function buildTurnStreamSink(
   options: {
     readonly clearRefusalOnAnchor?: boolean;
     readonly onHistoryReplacement?: (page: WebuiClientMessagePage) => void;
+    /**
+     * The reply write target this sink owns its frame port over. The port is
+     * fenced by the same lease generation as every other write: a coalesced
+     * batch that is still queued when the stream is cleared or superseded is
+     * dropped instead of resurrecting the records that clear removed.
+     */
+    readonly frameHost?: {
+      readonly setReply: (
+        update: (current: ReplyStreamState) => ReplyStreamState,
+      ) => void;
+      readonly scheduler?: ReplyFrameScheduler;
+      readonly readStream?: () => TurnStreamState;
+    };
   } = {},
 ): WebuiDeliverySink {
   const clearRefusalOnAnchor = options.clearRefusalOnAnchor ?? true;
@@ -50,6 +68,16 @@ export function buildTurnStreamSink(
   // so ownership visibility is not the fence — the last claimed generation is.
   const mine = (current: TurnStreamState): boolean =>
     isWebuiLeaseGenerationCurrent(current, generation);
+  const frameHost = options.frameHost;
+  const port: ReplyStreamFramePort | undefined = replyPort ?? (frameHost
+    ? createReplyStreamFramePort(
+        frameHost.setReply,
+        frameHost.scheduler,
+        frameHost.readStream
+          ? () => mine(frameHost.readStream!())
+          : undefined,
+      )
+    : undefined);
 
   const refuse = (reason: string, transcriptIncomplete: boolean): void =>
     setStream((current) =>
@@ -83,7 +111,7 @@ export function buildTurnStreamSink(
         accepted = true;
         return bundle.reduceFrame(current, frame);
       });
-      if (accepted) replyPort?.accept(frame);
+      if (accepted) port?.accept(frame);
     },
 
     begin: () =>
@@ -114,7 +142,7 @@ export function buildTurnStreamSink(
           ...(clearRefusalOnAnchor ? { refusal: undefined } : {}),
         };
       });
-      if (accepted) replyPort?.replaceRecords(seed.records);
+      if (accepted) port?.replaceRecords(seed.records);
     },
 
     // A mid-turn resync after the server said the view fell too far behind: no
@@ -132,7 +160,7 @@ export function buildTurnStreamSink(
         };
       });
       if (!accepted) return;
-      replyPort?.replaceRecords(records);
+      port?.replaceRecords(records);
       options.onHistoryReplacement?.(page as WebuiClientMessagePage);
     },
 
