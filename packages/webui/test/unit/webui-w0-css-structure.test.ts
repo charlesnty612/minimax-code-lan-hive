@@ -997,6 +997,9 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // The shared feedback family's spinner: the busy state turns while it
       // waits, so it is a declared animation of its own.
       "webui-feedback-spin",
+      // Streaming assistant text fades only newly appended characters in;
+      // recorded as a distinct effect in the motion inventory.
+      "webui-markdown-stream-reveal",
       // The shared motion foundations' own four: the panel enters, expands and
       // collapses, and the surface enters and leaves.
       "webui-motion-panel-collapse",
