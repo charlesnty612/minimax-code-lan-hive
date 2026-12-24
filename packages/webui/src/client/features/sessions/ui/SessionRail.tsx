@@ -277,15 +277,18 @@ function WebuiProjectListView({
           return projectRecords
             .filter((project) => !project.hidden)
             .map((project) => {
-              const key = webuiRailProjectKey({
+              const key = project.projectKind !== "default" && !project.workspaceDir
+                ? `project:${project.projectId}`
+                : webuiRailProjectKey({
                 ...(project.projectKind === "default"
                   ? { isDefaultWorkspace: true }
                   : {}),
                 ...(project.workspaceDir ? { workspaceDir: project.workspaceDir } : {}),
-              });
+                });
               const sessions = sessionsByWorkspace.get(key) ?? [];
               return {
                 key,
+                projectId: project.projectId,
                 name:
                   projectNames?.[key]?.trim() ||
                   project.displayName?.trim() ||
@@ -716,7 +719,7 @@ function WebuiProjectListView({
   const sectionIdForProject = (
     project: WebuiProjectGroup,
   ): string | undefined => {
-    const target = project.workspaceDir?.trim().replace(/\/+$/u, "");
+    const target = project.key.trim().replace(/\/+$/u, "");
     if (!target || !sidebarSections) return undefined;
     for (const [key, sectionId] of Object.entries(
       sidebarSections.projectAssignments,
@@ -818,7 +821,8 @@ function WebuiProjectListView({
   ) => {
     const context = railMenuContext.current;
     const hasWorkspace = Boolean(project.workspaceDir);
-    if (!hasWorkspace && project.key !== WEBUI_DEFAULT_PROJECT_KEY) return;
+    const canRename = project.key !== WEBUI_DEFAULT_PROJECT_KEY &&
+      (project.projectId !== undefined || hasWorkspace);
     const pinned = Boolean(context.pinnedProjects?.[project.key] ?? project.pinned);
     const pinnedStep = pinned
       ? webuiPinnedMoveAvailability(
@@ -835,7 +839,7 @@ function WebuiProjectListView({
         pinned,
         archived: false,
         hasWorkspaceDir: hasWorkspace,
-        ...(hasWorkspace && context.onRenameProject
+        ...(canRename && context.onRenameProject
           ? { onRenameProject: context.onRenameProject }
           : {}),
         ...(context.onToggleProjectPin

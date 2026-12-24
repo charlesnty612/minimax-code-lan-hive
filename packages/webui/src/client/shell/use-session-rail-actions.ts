@@ -224,9 +224,15 @@ export function useSessionRailActions({
     if (typeof window === "undefined") return;
     const next = window.prompt("重命名项目", projectNames[project.key] ?? project.name)?.trim();
     if (!next || next === (projectNames[project.key] ?? project.name)) return;
-    if (sidebarRuntimeAvailable && sidebarRuntime?.renameProject && project.workspaceDir) {
+    if (sidebarRuntimeAvailable && sidebarRuntime?.renameProject &&
+        (project.projectId !== undefined || project.workspaceDir)) {
       void sidebarRuntime
-        .renameProject({ workspace_dir: project.workspaceDir, name: next })
+        .renameProject({
+          ...(project.projectId !== undefined
+            ? { project_id: project.projectId }
+            : { workspace_dir: project.workspaceDir }),
+          name: next,
+        })
         .then(() => refreshSidebarAfterWrite())
         .catch(fail);
       return;
@@ -292,7 +298,7 @@ export function useSessionRailActions({
     void sidebarRuntime
       .moveSidebarItem({
         item_type: "project",
-        id: project.workspaceDir,
+        id: project.key,
         section: sectionId,
       })
       .then(() => refreshSidebarAfterWrite())
@@ -300,7 +306,7 @@ export function useSessionRailActions({
   };
   const handleMoveProjectToNewSection = (project: WebuiProjectGroup) => {
     if (!project.workspaceDir || project.key === WEBUI_DEFAULT_PROJECT_KEY) return;
-    createSection({ projectKey: project.workspaceDir });
+    createSection({ projectKey: project.key });
   };
   const handleRailDropPlan = (plan: WebuiRailOrderPlan) => {
     if (plan.action === "order-pinned") {

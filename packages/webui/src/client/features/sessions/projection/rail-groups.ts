@@ -42,6 +42,7 @@ export function webuiRailProjectKey(input: {
 
 export interface WebuiProjectGroup {
   readonly key: string;
+  readonly projectId?: number;
   readonly name: string;
   readonly workspaceDir?: string;
   readonly latestSessionId: string;
