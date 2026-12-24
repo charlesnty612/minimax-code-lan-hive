@@ -10,7 +10,7 @@
 // HTML and media branches keep their own components beside it.
 
 import type { ReactElement } from "react";
-import { WebuiMarkdown } from "../../transcript/ui/markdown.public.js";
+import { MarkdownDocument } from "../../markdown/ui/MarkdownDocument.public.js";
 import type { WebuiWorkspaceFileContent } from "../../../../shared/contracts/workspace.js";
 import type { WebuiWorkspaceTabContent } from "../projection/workspace-panel-state.js";
 import { isWorkspaceArchivePath, isWorkspaceHtmlPath } from "../projection/panel-projection.js";
@@ -56,7 +56,7 @@ export function WebuiFilePreview({ tabId, content, result, codeMode, workspaceFi
           : result?.error || result?.content?.error ? null
           : result?.content && isMediaContent(result.content, filePath) ? <WorkspaceMediaPreview path={filePath} content={result.content} fileUrl={workspaceFileUrl?.({ workspaceDir: content.workspaceDir, path: filePath })} />
             : result?.content?.type === "binary" ? <p>无法在文本预览中显示二进制文件。</p>
-              : result?.content ? previewMarkdown ? <WebuiMarkdown source={text} /> : <pre className="webui-file-code"><code className={language ? `hljs language-${language}` : ""}>{text.split("\n").map((line, index) => {
+              : result?.content ? previewMarkdown ? <MarkdownDocument source={text} /> : <pre className="webui-file-code"><code className={language ? `hljs language-${language}` : ""}>{text.split("\n").map((line, index) => {
                 const lineNumber = index + 1;
                 const highlighted = highlightFileLine(line, language);
                 return <span key={lineNumber} id={lineNumber === content.lineStart ? webuiFileLineTargetId(tabId, lineNumber) : undefined} tabIndex={lineNumber === content.lineStart ? -1 : undefined} data-line={lineNumber} data-scroll-target-line={lineNumber === content.lineStart ? "true" : undefined} className={`webui-file-code-line ${lineNumber >= (content.lineStart ?? 0) && lineNumber <= (content.lineEnd ?? content.lineStart ?? 0) ? "webui-file-preview-line-active" : ""}`} data-line-number={lineNumber} {...(highlighted !== undefined ? { dangerouslySetInnerHTML: { __html: highlighted || " " } } : {})}>{highlighted === undefined ? line || " " : undefined}</span>;

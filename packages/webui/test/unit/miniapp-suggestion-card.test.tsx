@@ -17,7 +17,7 @@ import {
   webuiMiniAppSuggestionCreationRequest,
   webuiMiniAppSuggestionRequestId,
 } from "../../src/client/features/transcript/projection/miniapp-suggestion.js";
-import { MiniAppSuggestionCardContent } from "../../src/client/features/transcript/ui/MiniAppSuggestionCard.js";
+import { MiniAppSuggestionCardContent } from "../../src/client/features/transcript/ui/MiniAppSuggestionCard.public.js";
 
 const BRIEF = {
   title: "错题记录器",
@@ -219,7 +219,7 @@ describe("the Mini App suggestion card contract", () => {
     // card: the shared component carries the announcement and the marker.
     const cardSource = readFileSync(
       new URL(
-        "../../src/client/features/transcript/ui/MiniAppSuggestionCard.tsx",
+        "../../src/client/features/transcript/ui/MiniAppSuggestionCard.public.tsx",
         import.meta.url,
       ),
       "utf8",

@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   MessageAttachments,
   type MessageAttachment,
-} from "../../src/client/features/transcript/ui/MessageAttachments.js";
+} from "../../src/client/features/transcript/ui/MessageAttachments.public.js";
 
 const baseAttachments: MessageAttachment[] = [
   {

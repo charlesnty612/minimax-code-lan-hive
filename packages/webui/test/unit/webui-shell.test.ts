@@ -3187,12 +3187,17 @@ describe("WebUI composer transcriptIncomplete", () => {
     expect(html).toContain('data-testid="user-message-edit-button"');
     expect(html).toContain('data-message-timestamp="1700000000000"');
     expect(html.match(/class="webui-turn-process-segment"/g)).toHaveLength(2);
-    expect(html).toContain("First reasoning segment");
-    expect(html).toContain("Second reasoning segment");
+    // Settled history mounts disclosure details only when opened; the summary
+    // keeps the segment durations while the reasoning bodies stay unmounted.
+    expect(html).not.toContain("First reasoning segment");
+    expect(html).not.toContain("Second reasoning segment");
     expect(html).toContain(">1s<");
     expect(html).toContain(">2s<");
     expect(html).toContain('data-webui-tool-call="read"');
-    expect(html).toContain('data-webui-tool-call="search"');
+    // The second tool group is folded in settled history; its row mounts only
+    // after the reader opens the group.
+    expect(html).not.toContain('data-webui-tool-call="search"');
+    expect(html).toContain("执行 1 个操作");
     expect(html).toContain("First answer");
     expect(html).toContain("Second answer");
     expect(html).toContain("group-output.txt");

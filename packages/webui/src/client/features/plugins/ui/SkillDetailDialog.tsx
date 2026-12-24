@@ -20,7 +20,7 @@ import { WebuiButton } from "../../../ui/button.js";
 import { WebuiDialog } from "../../../ui/dialog.js";
 import { FeedbackEmpty, FeedbackError, FeedbackSkeleton } from "../../../ui/feedback.js";
 import { WebuiSegmentedControl } from "../../../ui/segmented-control.js";
-import { WebuiMarkdown } from "../../transcript/ui/markdown.public.js";
+import { MarkdownDocument } from "../../markdown/ui/MarkdownDocument.public.js";
 
 /** What the header can say about a skill without reading its body. */
 export interface WebuiSkillDetailHeader {
@@ -198,7 +198,7 @@ export function SkillDetailDialog({
           {content ? (
             tab === "preview" ? (
               <div className="webui-plugin-skill-preview" data-testid="plugin-skill-detail-preview">
-                <WebuiMarkdown source={content} />
+                <MarkdownDocument source={content} />
               </div>
             ) : (
               <pre className="webui-plugin-skill-code" data-testid="plugin-skill-detail-code">

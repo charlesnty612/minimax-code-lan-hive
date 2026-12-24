@@ -10,7 +10,7 @@ import {
   reduceWebuiDiffState,
   resolveWebuiDiffMutation,
 } from "../../src/client/features/review/projection/review-state.js";
-import { WebuiDiffCard } from "../../src/client/features/transcript/ui/DiffCard.js";
+import { WebuiDiffCard } from "../../src/client/features/transcript/ui/DiffCard.public.js";
 import type { WebuiTurnDiffView } from "../../src/shared/contracts/session.js";
 
 /* Why these tests are about the shape of a FAILED mutation, not about markup:
@@ -110,7 +110,7 @@ describe("a failed revert/reapply is reported, not relabelled as a missing capab
    * toast still carries the reason and the control that answers it. */
   it("raises the failure through the toast, with the reason and a dismiss action", () => {
     const source = readFileSync(
-      new URL("../../src/client/features/transcript/ui/DiffCard.tsx", import.meta.url),
+      new URL("../../src/client/features/transcript/ui/DiffCard.public.tsx", import.meta.url),
       "utf8",
     );
     expect(source).toContain("useWebuiToastError(");

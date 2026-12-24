@@ -21,6 +21,20 @@
     {"path":"client/features/markdown/ui/MarkdownTable.tsx","layers":["bindings"],"role":"feature-ui","business":"markdown","home":"target"},
     {"path":"client/features/markdown/ui/MarkdownMedia.tsx","layers":["bindings"],"role":"feature-ui","business":"markdown","home":"target"},
     {"path":"client/features/markdown/ui/MermaidDiagram.public.tsx","layers":["bindings"],"role":"feature-ui","business":"markdown","home":"target"},
+    {"path":"client/features/reply-stream/contracts/reply-view.ts","layers":["contracts"],"role":"feature-contracts","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/contracts/reply-model.ts","layers":["contracts"],"role":"feature-contracts","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/projection/tool-blocks.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/projection/ptc-blocks.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/projection/reply-items.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/projection/message-blocks.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/projection/miniapp-blocks.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/projection/reply-blocks.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/projection/reply-turns.public.ts","layers":["view"],"role":"feature-projection","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/ui/ReplyProcessBlocks.tsx","layers":["bindings"],"role":"feature-ui","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/ui/ReplyProcessSummary.tsx","layers":["bindings"],"role":"feature-ui","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/ui/ReplyAssistantBody.tsx","layers":["bindings"],"role":"feature-ui","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/ui/ReplyTurnRow.tsx","layers":["bindings"],"role":"feature-ui","business":"reply-stream","home":"target"},
+    {"path":"client/features/reply-stream/ui/ReplyTranscript.public.tsx","layers":["bindings"],"role":"feature-ui","business":"reply-stream","home":"target"},
     {"path":"client/features/account/contracts/account-directory.ts","layers":["contracts"],"role":"feature-contracts","business":"account","home":"target"},
     {"path":"client/features/miniapp/projection/miniapp-apps-view.ts","layers":["view"],"role":"feature-projection","business":"miniapp","home":"target"},
     {"path":"client/features/miniapp/ui/MiniAppAppsPage.public.tsx","layers":["bindings"],"role":"feature-ui","business":"miniapp","home":"target"},
@@ -3625,7 +3639,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/transcript/ui/DiffCard.tsx",
+      "path": "client/features/transcript/ui/DiffCard.public.tsx",
       "layers": [
         "bindings"
       ],
@@ -3643,7 +3657,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/transcript/ui/MessageActions.tsx",
+      "path": "client/features/transcript/ui/MessageActions.public.tsx",
       "layers": [
         "bindings"
       ],
@@ -3652,7 +3666,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/transcript/ui/MessageAttachments.tsx",
+      "path": "client/features/transcript/ui/MessageAttachments.public.tsx",
       "layers": [
         "bindings"
       ],
@@ -3670,7 +3684,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/transcript/ui/MiniAppSuggestionCard.tsx",
+      "path": "client/features/transcript/ui/MiniAppSuggestionCard.public.tsx",
       "layers": [
         "bindings"
       ],
@@ -3697,7 +3711,7 @@
       "home": "target"
     },
     {
-      "path": "client/features/transcript/ui/QuestionnaireResponse.tsx",
+      "path": "client/features/transcript/ui/QuestionnaireResponse.public.tsx",
       "layers": [
         "bindings"
       ],

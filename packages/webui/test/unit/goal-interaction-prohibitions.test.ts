@@ -137,22 +137,26 @@ describe("prohibition 3 — the set of valid values is enumerated in exactly one
 
   /**
    * The scan is scoped to **runtime event kinds**, which is the closed set the
-   * registry owns. `features/transcript/projection/message-parts.ts` names message-block kinds
-   * (`agent_joined`, `communication.message`, `delegation.message`,
-   * `questionnaire.response`) — a different set, enumerated at that one site, whose
-   * dotted and underscored spellings are a payload tolerance in the same class as
-   * the snake_case alternatives on the lines beside them (`stringValue(data,
-   * "requestId", "request_id")`). Excluding it is a scoping statement, not an
-   * exemption: the two cases below still fail if a *third* module names a runtime
-   * event kind.
+   * registry owns. `features/transcript/projection/message-parts.ts` (the old
+   * renderer) and `features/reply-stream/projection/message-blocks.ts` (the new
+   * reply projector) name message-block kinds (`agent_joined`,
+   * `communication.message`, `delegation.message`, `questionnaire.response`) — a
+   * different set, enumerated at those two sites, whose dotted and underscored
+   * spellings are a payload tolerance in the same class as the snake_case
+   * alternatives on the lines beside them (`stringValue(data, "requestId",
+   * "request_id")`). Excluding them is a scoping statement, not an exemption: the
+   * two cases below still fail if a *third* module names a runtime event kind.
    */
-  const MESSAGE_BLOCK_KINDS = "features/transcript/projection/message-parts.ts";
+  const MESSAGE_BLOCK_KINDS = new Set([
+    "features/transcript/projection/message-parts.ts",
+    "features/reply-stream/projection/message-blocks.ts",
+  ]);
 
   it("goal: no module but the registry and the reducer names a goal kind", () => {
     const naming = clientModules().filter((file) => {
       if (file === "projection/common/event-kinds.ts") return false;
       if (file === "features/turn/application/effect-reducer.ts") return false; // the reducer keeps its own switch
-      if (file === MESSAGE_BLOCK_KINDS) return false; // message-block kinds, not event kinds
+      if (MESSAGE_BLOCK_KINDS.has(file)) return false; // message-block kinds, not event kinds
       return literal.test(flat(read(file)));
     });
     expect(naming).toEqual([]);
@@ -166,7 +170,7 @@ describe("prohibition 3 — the set of valid values is enumerated in exactly one
       (file) =>
         file !== "projection/common/event-kinds.ts" &&
         file !== "features/turn/application/effect-reducer.ts" &&
-        file !== MESSAGE_BLOCK_KINDS &&
+        !MESSAGE_BLOCK_KINDS.has(file) &&
         /"(?:permission|questionnaire)\.[a-z_.]+"/u.test(flat(read(file))),
     );
     expect(naming).toEqual([]);

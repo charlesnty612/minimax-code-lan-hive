@@ -31,7 +31,7 @@ import {
   WebuiIconMessageRewind,
 } from "../../../shell/icons.js";
 import type { WebuiGetSessionRewindPreviewResult } from "../../../../shared/contracts/session.js";
-import type { WebuiMessageActionCapabilities } from "../contracts/transcript-view.js";
+import type { ReplyMessageActionCapabilities } from "../../reply-stream/contracts/reply-view.js";
 import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.js";
 import { toggleWebuiFeedback, copyWebuiMessageText, scheduleWebuiCopiedReset } from "../application/message-feedback.js";
 import type { WebuiCopyDependencies } from "../application/message-feedback.js";
@@ -117,7 +117,7 @@ export function WebuiMessageActions({
   readonly role: "user" | "assistant";
   readonly messageId: string;
   readonly copyText: string;
-  readonly actions?: WebuiMessageActionCapabilities;
+  readonly actions?: ReplyMessageActionCapabilities;
   readonly onRewind?: () => void;
   readonly onEdit?: () => void;
   readonly onFork?: () => void;

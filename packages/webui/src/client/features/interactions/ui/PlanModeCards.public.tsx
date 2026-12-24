@@ -21,7 +21,7 @@ import {
   webuiPlanSummary,
   webuiPlanTitle,
 } from "../projection/plan-mode.js";
-import { WebuiMarkdown } from "../../transcript/ui/markdown.public.js";
+import { MarkdownDocument } from "../../markdown/ui/MarkdownDocument.public.js";
 import {
   WebuiIconCommandPlan,
 } from "../../../shell/icons.js";
@@ -157,7 +157,7 @@ export function WebuiPlanDeliveryCard({
           ref={summaryRef}
         >
           <div className="webui-plan-delivery-summary-content" data-testid="plan-delivery-summary-content" ref={contentRef}>
-            <WebuiMarkdown source={summary} />
+            <MarkdownDocument source={summary} />
           </div>
         </div>
       ) : null}

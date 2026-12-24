@@ -2,7 +2,7 @@
 // flattening, history paging, streaming loader, and the embedded
 // WebuiQuestionnaireResponse renderer for historical questionnaire answers.
 
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { IconChevronUp } from "@tabler/icons-react";
 import { ChatSkeleton } from "./TranscriptSkeletons.js";
 import { ActivityIndicator, MessageAfterQueryStreamingPlaceholder } from "./ActivityIndicator.js";
@@ -12,7 +12,7 @@ import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.js"
 import { useWebuiSessionQuestionnaire, useWebuiSessionTranscript, useWebuiSessionStream, useWebuiTranscriptHistoryOwner, useWebuiTranscriptSettlementOwner } from "../../../bindings/use-session-state.js";
 import { isWebuiPlanReviewRequest } from "../../interactions/contracts/plan-mode.js";
 import { WebuiTranscriptPlanDelivery } from "./PlanDelivery.js";
-import { WebuiQuestionnaireResponse } from "./QuestionnaireResponse.js";
+import { WebuiQuestionnaireResponse } from "./QuestionnaireResponse.public.js";
 import type { WebuiClientMessagePage } from "../contracts/message-view.js";
 import type { WebuiTranscriptItem } from "../contracts/transcript-view.js";
 import type { WebuiTranscriptCommands } from "../contracts/session-read-port.js";
@@ -23,10 +23,14 @@ import { useWebuiToastError } from "../../../ui/toast.js";
 
 import type { MarkdownFileReference } from "../../markdown/contracts/file-reference.js";
 import type { WorkspacePanelCommand } from "../../workspace/contracts/panel-command.js";
+import { ReplyTranscript } from "../../reply-stream/ui/ReplyTranscript.public.js";
+import { buildReplyTurns } from "../../reply-stream/projection/reply-turns.public.js";
+import type { ReplyTurn } from "../../reply-stream/contracts/reply-model.js";
+import { MarkdownWorkspaceFileUrlProvider } from "../../markdown/ui/MarkdownDocument.public.js";
 import {
   type WebuiTranscriptGroup,
 } from "../projection/transcript-projection.js";
-import { projectWebuiTranscriptView } from "../projection/transcript-view-model.js";
+import { projectWebuiTranscriptView, type WebuiTranscriptRenderGroup } from "../projection/transcript-view-model.js";
 import {
   transcriptViewport,
   useWebuiTranscriptScroll,
@@ -268,6 +272,28 @@ function WebuiSessionTranscriptView({
     turns,
     showEmptyState,
   } = view;
+  // Settled turns are projected once into the immutable static reply model. The
+  // old transcript projection still owns live/queue groups and container facts
+  // (turns, plan anchor, thinking status) until S3 switches the live path and S4
+  // deletes the old renderer.
+  const replyTurns = useMemo(
+    () =>
+      buildReplyTurns({
+        messages: view.messages,
+        queryCollapseViews: visiblePage.queryCollapseViews,
+        sessionId,
+        mutationsBlocked: turnLive,
+      }),
+    [sessionId, turnLive, view.messages, visiblePage.queryCollapseViews],
+  );
+  const replyTurnByMessageId = useMemo(
+    () => new Map(replyTurns.map((turn) => [turn.id, turn])),
+    [replyTurns],
+  );
+  const liveStreamIds = useMemo(
+    () => new Set(turnLive ? stream.messages.map((message) => message.id) : []),
+    [stream.messages, turnLive],
+  );
   const compactionSummary = compactionOutput?.replace(/\s*\r?\n\s*/gu, " · ").trim();
   // The scroll binding owns the viewport, the auto-follow policy and the pin.
   const { releaseAutoFollow } = useWebuiTranscriptScroll({
@@ -330,6 +356,112 @@ function WebuiSessionTranscriptView({
   // or turn identity — so the notice cannot be tied to a specific turn. It
   // hangs under the last rendered turn instead, inside the transcript flow
   // rather than floating above the turn list.
+  // Historical settled groups render through the new static reply model; live
+  // and pending-queue groups keep the old renderer during S2. Groups are matched
+  // by the owning message id because both projections group the same messages.
+  const staticReplyTurnFor = (entry: WebuiTranscriptRenderGroup): ReplyTurn | undefined => {
+    const { group, view: messageView, questionnaire } = entry;
+    if (!messageView && !questionnaire) return undefined;
+    if (messageView) {
+      if (messageView.source === "live") return undefined;
+      if (messageView.queueSend !== undefined) return undefined;
+      if (messageView.role === "user" && turnLive && group.items.some((item) => liveStreamIds.has(item.messageId))) return undefined;
+    }
+    return replyTurnByMessageId.get(group.messageId);
+  };
+  const renderPlanAnchorAfterTurn = (turn: ReplyTurn): ReactNode => {
+    if (turn.role !== "assistant" || planAnchorMessageId === undefined || !turn.messageIds.includes(planAnchorMessageId)) return null;
+    return (
+      <div
+        key={`${turn.id}-plan`}
+        className="webui-plan-inline"
+        data-testid="plan-inline-anchor"
+      >
+        {planReview ? (
+          <WebuiTranscriptPlanDelivery
+            sessionId={sessionId}
+            request={planReview}
+            answerPlanBuild={answerPlanBuild}
+            onOpenPlanFile={onOpenPlanFile}
+          />
+        ) : null}
+      </div>
+    );
+  };
+  const transcriptEntries: ReactNode[] = [];
+  let staticRun: { readonly key: string; readonly turns: ReplyTurn[] } | undefined;
+  const flushStaticRun = () => {
+    if (!staticRun) return;
+    transcriptEntries.push(
+      <ReplyTranscript
+        key={`reply-run:${staticRun.key}`}
+        turns={staticRun.turns}
+        workspaceDir={workspaceDir}
+        onOpenFile={onOpenFile}
+        onOpenTurnReview={onOpenTurnReview}
+        transcriptCommands={transcriptCommands}
+        renderTurnAfter={renderPlanAnchorAfterTurn}
+      />,
+    );
+    staticRun = undefined;
+  };
+  for (const entry of renderGroups) {
+    const { group, view: messageView, questionnaire } = entry;
+    const staticTurn = staticReplyTurnFor(entry);
+    if (staticTurn) {
+      if (!staticRun) staticRun = { key: staticTurn.id, turns: [] };
+      staticRun.turns.push(staticTurn);
+      continue;
+    }
+    flushStaticRun();
+    transcriptEntries.push(
+      <Fragment key={messageView?.renderKey ?? group.messageId}>
+        {questionnaire ? (
+          <WebuiQuestionnaireResponse
+            key={`${group.messageId}-questionnaire`}
+            messageId={group.messageId}
+            summary={questionnaire.summary}
+            timestamp={questionnaire.timestamp}
+          />
+        ) : null}
+        {messageView ? (
+          <WebuiStreamResumeTextContext.Provider value={resumeText(group)}>
+            <WebuiStreamFinishContext.Provider value={finish.current && finish.current.sessionId === sessionId && finish.current.expiresAt > Date.now() && finish.current.messages.some((message) => group.items.some((item) => item.messageId === message.id)) ? {
+              expiresAt: finish.current.expiresAt,
+              previous: finish.current.messages.filter((message) => group.items.some((item) => item.messageId === message.id)).flatMap((message) => [message.answer, message.thinking, ...(message.parts ?? []).map((part) => typeof part.content === "string" ? part.content : "")]),
+            } : undefined}>
+              <MessageItem
+                view={messageView}
+                wallClockDurationMs={group.wallClockDurationMs}
+                transcriptCommands={transcriptCommands}
+                workspaceDir={workspaceDir}
+                onOpenFile={onOpenFile}
+                onOpenTurnReview={onOpenTurnReview}
+              />
+            </WebuiStreamFinishContext.Provider>
+          </WebuiStreamResumeTextContext.Provider>
+        ) : null}
+        {messageView?.role === "assistant" && planAnchorMessageId !== undefined &&
+        group.items.some((item) => item.messageId === planAnchorMessageId) ? (
+          <div
+            key={`${group.messageId}-plan`}
+            className="webui-plan-inline"
+            data-testid="plan-inline-anchor"
+          >
+            {planReview ? (
+              <WebuiTranscriptPlanDelivery
+                sessionId={sessionId}
+                request={planReview}
+                answerPlanBuild={answerPlanBuild}
+                onOpenPlanFile={onOpenPlanFile}
+              />
+            ) : null}
+          </div>
+        ) : null}
+      </Fragment>,
+    );
+  }
+  flushStaticRun();
   const synchronizationFailure = transcriptState.synchronization?.phase === "failed" ? (
     <WebuiInline
       gap="small"
@@ -355,6 +487,7 @@ function WebuiSessionTranscriptView({
   return (
     <WebuiStreamInterruptedContext.Provider value={(stream.phase === "done" && stream.status === "aborted") || stream.phase === "error" || stream.phase === "refused"}>
     <WebuiWorkspaceFileUrlProvider build={buildFileUrl}>
+    <MarkdownWorkspaceFileUrlProvider build={buildFileUrl}>
     <section
       ref={transcriptRef}
       aria-label="Transcript"
@@ -388,53 +521,7 @@ function WebuiSessionTranscriptView({
             </WebuiButton>
           </WebuiInline>
         ) : null}
-        {renderGroups.map(({ group, view: messageView, questionnaire }, index) => (
-          <Fragment key={messageView?.renderKey ?? group.messageId}>
-            {questionnaire ? (
-              <WebuiQuestionnaireResponse
-                key={`${group.messageId}-questionnaire`}
-                messageId={group.messageId}
-                summary={questionnaire.summary}
-                timestamp={questionnaire.timestamp}
-              />
-            ) : null}
-            {messageView ? (
-              <WebuiStreamResumeTextContext.Provider value={resumeText(group)}>
-              <WebuiStreamFinishContext.Provider value={finish.current && finish.current.sessionId === sessionId && finish.current.expiresAt > Date.now() && finish.current.messages.some((message) => group.items.some((item) => item.messageId === message.id)) ? {
-                expiresAt: finish.current.expiresAt,
-                previous: finish.current.messages.filter((message) => group.items.some((item) => item.messageId === message.id)).flatMap((message) => [message.answer, message.thinking, ...(message.parts ?? []).map((part) => typeof part.content === "string" ? part.content : "")]),
-              } : undefined}>
-              <MessageItem
-                view={messageView}
-                wallClockDurationMs={group.wallClockDurationMs}
-                transcriptCommands={transcriptCommands}
-                workspaceDir={workspaceDir}
-                onOpenFile={onOpenFile}
-                onOpenTurnReview={onOpenTurnReview}
-              />
-              </WebuiStreamFinishContext.Provider>
-              </WebuiStreamResumeTextContext.Provider>
-            ) : null}
-              {messageView?.role === "assistant" && planAnchorMessageId !== undefined &&
-              group.items.some((item) => item.messageId === planAnchorMessageId) ? (
-                <div
-                  key={`${group.messageId}-plan`}
-                  className="webui-plan-inline"
-                  data-testid="plan-inline-anchor"
-                >
-                  {planReview ? (
-                    <WebuiTranscriptPlanDelivery
-                      sessionId={sessionId}
-                      request={planReview}
-                      answerPlanBuild={answerPlanBuild}
-                      onOpenPlanFile={onOpenPlanFile}
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-            {index === renderGroups.length - 1 ? synchronizationFailure : null}
-          </Fragment>
-        ))}
+        {transcriptEntries}
         {renderGroups.length === 0 ? synchronizationFailure : null}
         {showAfterQuery ? <MessageAfterQueryStreamingPlaceholder /> : null}
         {showThinking ? (
@@ -478,6 +565,7 @@ function WebuiSessionTranscriptView({
         onTickActivate={(turnId) => activateNavigatorTick(turnId)}
       />
     </section>
+    </MarkdownWorkspaceFileUrlProvider>
     </WebuiWorkspaceFileUrlProvider>
     </WebuiStreamInterruptedContext.Provider>
   );

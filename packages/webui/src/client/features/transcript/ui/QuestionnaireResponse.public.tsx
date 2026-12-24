@@ -7,7 +7,7 @@
 
 import { useId, useState, type ReactElement } from "react";
 
-import type { WebuiQuestionnaireResponseSummary } from "../contracts/transcript-view.js";
+import type { ReplyQuestionnaireResponseSummary } from "../../reply-stream/contracts/reply-view.js";
 import { formatWebuiMessageTimestamp } from "../projection/message-timestamp.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiButton } from "../../../ui/button.js";
@@ -24,7 +24,7 @@ export function WebuiQuestionnaireResponse({
   timestamp,
 }: {
   readonly messageId: string;
-  readonly summary: WebuiQuestionnaireResponseSummary;
+  readonly summary: ReplyQuestionnaireResponseSummary;
   readonly timestamp?: number;
 }): ReactElement {
   const { requestId, answers } = summary;

@@ -9,7 +9,7 @@ import {
   initialWebuiDiffState,
   reduceWebuiDiffState,
 } from "../../src/client/features/review/projection/review-state.js";
-import { WebuiDiffCard } from "../../src/client/features/transcript/ui/DiffCard.js";
+import { WebuiDiffCard } from "../../src/client/features/transcript/ui/DiffCard.public.js";
 import { WebuiGoalBanner } from "../../src/client/features/goal/ui/GoalBanner.public.js";
 import { WebuiInteractionPanel } from "../../src/client/features/interactions/ui/InteractionPanel.public.js";
 import { chunkWebuiWorkspaceReviewFileIds } from "../../src/client/features/workspace/ui/WorkspacePanels.js";
@@ -21,7 +21,7 @@ import {
   WebuiFeedbackActions,
   WebuiMessageActions,
   WebuiRewindDialog,
-} from "../../src/client/features/transcript/ui/MessageActions.js";
+} from "../../src/client/features/transcript/ui/MessageActions.public.js";
 import { copyWebuiMessageText, scheduleWebuiCopiedReset, toggleWebuiFeedback } from "../../src/client/features/transcript/application/message-feedback.js";
 import { MessageItem } from "../../src/client/features/transcript/ui/MessageItem.js";
 import { PluginCatalogue } from "../../src/client/features/plugins/ui/PluginCatalogue.js";
@@ -361,7 +361,7 @@ describe("round-3 message actions", () => {
     // branch. Both branches are pinned at the source here, and the runtime
     // branch is driven by the browser suite (`transcript.spec.mjs`).
     const source = readFileSync(
-      new URL("../../src/client/features/transcript/ui/MessageActions.tsx", import.meta.url),
+      new URL("../../src/client/features/transcript/ui/MessageActions.public.tsx", import.meta.url),
       "utf8",
     );
     expect(source).toContain("没有受影响的文件改动");

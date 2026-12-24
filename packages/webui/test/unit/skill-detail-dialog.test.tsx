@@ -22,7 +22,7 @@ const catalogue = squashWhitespace(
 
 describe("the skill detail dialog", () => {
   it("renders the preview and the code from one string", () => {
-    expect(dialog).toContain("<WebuiMarkdown source={content} />");
+    expect(dialog).toContain("<MarkdownDocument source={content} />");
     expect(dialog).toContain("<code>{content}</code>");
     expect(dialog).not.toContain("contentSource");
   });

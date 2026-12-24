@@ -28,7 +28,7 @@ import type {
 } from "../projection/transcript-shape.js";
 
 import { WebuiAssistantBody } from "./AssistantBody.js";
-import { MiniAppSuggestionCard } from "./MiniAppSuggestionCard.js";
+import { MiniAppSuggestionCard } from "./MiniAppSuggestionCard.public.js";
 import {
   readWebuiTranscriptMiniAppSuggestion,
   stripWebuiMiniAppSuggestionText,
@@ -37,7 +37,7 @@ import { WebuiIconCommandGoal } from "../../../shell/icons.js";
 import {
   WebuiMessageActions,
   WebuiRewindDialog,
-} from "./MessageActions.js";
+} from "./MessageActions.public.js";
 import {
   buildWebuiEditRequest,
   buildWebuiMessageForkRequest,

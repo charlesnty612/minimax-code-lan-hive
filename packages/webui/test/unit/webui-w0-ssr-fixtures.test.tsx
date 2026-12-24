@@ -18,9 +18,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   WebuiFeedbackActions,
   WebuiMessageActionButton,
-} from "../../src/client/features/transcript/ui/MessageActions.js";
+} from "../../src/client/features/transcript/ui/MessageActions.public.js";
 import { LeftRail } from "../../src/client/features/sessions/ui/LeftRail.js";
-import { WebuiQuestionnaireResponse } from "../../src/client/features/transcript/ui/QuestionnaireResponse.js";
+import { WebuiQuestionnaireResponse } from "../../src/client/features/transcript/ui/QuestionnaireResponse.public.js";
 import {
   mergeOlderTranscriptPage,
   type WebuiOwnedTranscriptState,

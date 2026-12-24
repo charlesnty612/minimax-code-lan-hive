@@ -34,7 +34,7 @@ import {
   WEBUI_DIFF_OUTSIDE_WORKSPACE_NOTICE,
 } from "../../src/client/projection/common/diff-workspace-boundary.js";
 import { isWebuiPathWithinSessionArtifacts } from "../../src/client/projection/common/session-artifacts-boundary.js";
-import { WebuiDiffCard } from "../../src/client/features/transcript/ui/DiffCard.js";
+import { WebuiDiffCard } from "../../src/client/features/transcript/ui/DiffCard.public.js";
 import { WebuiBrowserCapabilitiesProvider } from "../../src/client/bindings/browser-capabilities.js";
 import { EMPTY_WEBUI_BROWSER_DOM } from "../../src/client/platform/browser-dom.js";
 import { createWebuiBrowserStorage } from "../../src/client/platform/storage.js";

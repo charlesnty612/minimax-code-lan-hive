@@ -191,13 +191,17 @@
       "disposition": "managed",
       "note": "the remote terminal window renders through the shared dialog, which registers with the coordinator and owns dismissal"
     },
-    "features/transcript/ui/MessageActions.tsx": {
+    "features/transcript/ui/MessageActions.public.tsx": {
       "disposition": "managed",
       "note": "rewind preview uses WebuiDialog and its fixed shared actions slot"
     },
     "features/transcript/ui/MessageItem.tsx": {
       "disposition": "managed",
       "note": "fork dialog uses WebuiDialog and mounts only while active"
+    },
+    "features/reply-stream/ui/ReplyTurnRow.tsx": {
+      "disposition": "managed",
+      "note": "fork dialog uses WebuiDialog and mounts only while active; copy-as-session uses the shared dialog"
     },
     "features/workspace/ui/WebuiWorkspaceTabStrip.public.tsx": {
       "disposition": "managed",

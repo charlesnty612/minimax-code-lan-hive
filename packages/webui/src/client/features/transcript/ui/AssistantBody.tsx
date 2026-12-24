@@ -11,11 +11,11 @@ import { WebuiFileMedia, WebuiMarkdown } from "./markdown.public.js";
 import { basenamePath } from "../../../projection/common/paths.js";
 import { parseMarkdownFileReference, type MarkdownFileReference } from "../../markdown/contracts/file-reference.js";
 import { webuiActivitySummary } from "../projection/tool-projection.js";
-import { MessageAttachments, type MessageAttachment } from "./MessageAttachments.js";
+import { MessageAttachments, type MessageAttachment } from "./MessageAttachments.public.js";
 import type { WebuiTurnDiffView } from "../../../../shared/contracts/session.js";
 import type { WebuiTranscriptProcessSegment, WebuiTranscriptActivityPart } from "../contracts/transcript-view.js";
 
-import { WebuiDiffCard } from "./DiffCard.js";
+import { WebuiDiffCard } from "./DiffCard.public.js";
 import { useWebuiTurnReviewAvailable } from "../../review/bindings/use-turn-review.public.js";
 import {
   WebuiActivityGroup,

@@ -53,7 +53,7 @@ describe("the diff machine has one owner", () => {
   });
 
   it("leaves the transcript's card with no machine of its own", () => {
-    const card = flat(read("features/transcript/ui/DiffCard.tsx"));
+    const card = flat(read("features/transcript/ui/DiffCard.public.tsx"));
     // It CALLS the machine (every state update goes through it) and does not
     // declare one: no reducer, no initial-state literal, no switch, no copy table.
     expect(card).not.toContain("export function reduceWebuiDiffState(");
