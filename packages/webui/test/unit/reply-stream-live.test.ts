@@ -249,7 +249,6 @@ describe("reply layout projection", () => {
       visiblePage: page,
       records,
       phase: "done",
-      status: "aborted",
     });
     expect([...interrupted.liveByTurnId.values()].every((live) => live.streaming === false)).toBe(true);
   });

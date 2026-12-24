@@ -2094,7 +2094,7 @@ describe("WebUI composer app-to-helper seam", () => {
     getReply: () => ReplyStreamState;
     handlerWrites: Pick<
       WebuiComposerSubmitHandlers,
-      "createSink" | "resetStreamForTurn" | "setRefusal"
+      "createSink" | "resetStreamForTurn" | "setRefusal" | "readStream"
     >;
   } {
     let state = initialTurnStreamState;

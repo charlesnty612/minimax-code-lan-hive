@@ -189,14 +189,13 @@ function WebuiReplyTranscriptView({
       ...(transcriptState.retainedMessages ? { retainedMessages: transcriptState.retainedMessages } : {}),
       ...(transcriptState.queueSends ? { queueSends: transcriptState.queueSends } : {}),
       phase: stream.phase,
-      ...(stream.status ? { status: stream.status } : {}),
       ...(stream.messageSource ? { messageSource: stream.messageSource } : {}),
       ...(stream.processingStartedAtMs !== undefined ? { processingStartedAtMs: stream.processingStartedAtMs } : {}),
       loading,
       ...(error ? { error } : {}),
       ...(revealSettled ? { revealSettled: true } : {}),
     }),
-    [error, loading, reply.records, revealSettled, sessionId, stream.messageSource, stream.phase, stream.processingStartedAtMs, stream.status, transcriptState.queueSends, transcriptState.retainedMessages, visiblePage],
+    [error, loading, reply.records, revealSettled, sessionId, stream.messageSource, stream.phase, stream.processingStartedAtMs, transcriptState.queueSends, transcriptState.retainedMessages, visiblePage],
   );
   // Children report their reveal ranges in their own layout effects; this
   // parent passive effect runs after them and closes the frame for the next render.

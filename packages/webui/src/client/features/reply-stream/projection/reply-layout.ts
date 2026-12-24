@@ -23,7 +23,6 @@ export interface ReplyLayoutInput {
   readonly retainedMessages?: readonly ReplyObservedRecord[];
   readonly queueSends?: readonly WebuiQueueSend[];
   readonly phase: TurnStreamPhase;
-  readonly status?: string;
   readonly messageSource?: "stream" | "history";
   readonly processingStartedAtMs?: number;
   readonly loading: boolean;
