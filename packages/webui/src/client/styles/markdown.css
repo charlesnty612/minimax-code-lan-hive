@@ -314,4 +314,16 @@
     min-width: 60px;
     font-weight: var(--weight_medium);
   }
+
+  /* Newly appended streaming text enters softly; overlapping chunks are at
+   * different points of this short ramp, so the tail fades out as output
+   * advances. The renderer removes the spans after the animation window, and
+   * the central reduced-motion rules collapse the duration token. */
+  .webui-markdown-stream-new {
+    animation: webui-markdown-stream-reveal var(--webui-motion-duration-surface) var(--webui-motion-ease-enter) both;
+  }
+  @keyframes webui-markdown-stream-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
 }
