@@ -23,20 +23,16 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { WebuiAssistantBody } from "../../src/client/features/transcript/ui/AssistantBody.js";
+import { ReplyAssistantBody } from "../../src/client/features/reply-stream/ui/ReplyAssistantBody.js";
 import {
-  describeRuntimeWarning,
-  parseRuntimeWarningEventMessage,
-} from "../../src/client/features/transcript/projection/message-parts.js";
-import { projectWebuiMessage } from "../../src/client/features/transcript/projection/message-projection.js";
-import { projectWebuiProcessSegments } from "../../src/client/features/transcript/projection/transcript-projection.js";
-import type {
-  WebuiClientMessage,
-} from "../../src/client/features/transcript/contracts/message-view.js";
-import type {
-  WebuiRuntimeWarningView,
-  WebuiTranscriptItem,
-} from "../../src/client/features/transcript/contracts/transcript-view.js";
+  describeReplyRuntimeWarning,
+  parseReplyRuntimeWarningEventMessage,
+  projectReplyMessage,
+} from "../../src/client/features/reply-stream/projection/message-blocks.js";
+import { projectReplyProcessSegments } from "../../src/client/features/reply-stream/projection/reply-blocks.js";
+import type { WebuiClientMessage } from "../../src/client/features/transcript/contracts/message-view.js";
+import type { ReplyRuntimeWarningView } from "../../src/client/features/reply-stream/contracts/reply-view.js";
+import type { ReplyTranscriptItem } from "../../src/client/features/reply-stream/projection/reply-items.js";
 
 /** The lark SessionStart failure exactly as `buildRuntimeWarningEvent`
  *  serializes it: `JSON.stringify` over `{ eventType, message, source,
@@ -69,12 +65,12 @@ interface RuntimeWarningItem {
   readonly messageId: string;
   readonly turnId?: string;
   readonly text?: string;
-  readonly warning?: WebuiRuntimeWarningView;
+  readonly warning?: ReplyRuntimeWarningView;
   readonly timestamp?: number;
 }
 
 function warningItems(
-  items: readonly WebuiTranscriptItem[],
+  items: readonly ReplyTranscriptItem[],
 ): readonly RuntimeWarningItem[] {
   return items.filter(
     (item): item is RuntimeWarningItem =>
@@ -85,7 +81,7 @@ function warningItems(
 describe("runtime.warning envelope projection", () => {
   it("projects the envelope into a warning row whose text is the reason, not the JSON", () => {
     const envelope = larkHookWarningEnvelope();
-    const items = projectWebuiMessage({
+    const items = projectReplyMessage({
       msgId: "evt-1",
       turnId: "turn-1",
       timestamp: 1_700_000_000_000,
@@ -131,7 +127,7 @@ describe("runtime.warning envelope projection", () => {
       null,
       2,
     );
-    const parsed = parseRuntimeWarningEventMessage({ msgId: "evt-6", msgContent: envelope });
+    const parsed = parseReplyRuntimeWarningEventMessage({ msgId: "evt-6", msgContent: envelope });
     expect(parsed?.message).toBe(LARK_WARNING_MESSAGE);
     expect(parsed?.category).toBe("system-message");
     expect(parsed?.source).toBe("plugin-hook");
@@ -142,7 +138,7 @@ describe("runtime.warning envelope projection", () => {
     // returned: a message with structured parts keeps its parts even when
     // its msgContent also looks like an envelope (the original PR claimed
     // before the parts branch and would have swallowed them).
-    const items = projectWebuiMessage({
+    const items = projectReplyMessage({
       msgId: "evt-7",
       msgContent: larkHookWarningEnvelope(),
       parts: [{ type: "text", id: "p1", content: "结构化正文" }],
@@ -163,7 +159,7 @@ describe("runtime.warning envelope projection", () => {
       // never carry them, render them, or act on them.
       terminalSequence: "\u001b[2J\u001b[H",
     });
-    const parsed = parseRuntimeWarningEventMessage({ msgId: "evt-2", msgContent: envelope });
+    const parsed = parseReplyRuntimeWarningEventMessage({ msgId: "evt-2", msgContent: envelope });
     expect(parsed?.message).toBe('Plugin "lark" asked the terminal to repaint.');
     expect(parsed).not.toHaveProperty("terminalSequence");
   });
@@ -173,19 +169,19 @@ describe("runtime.warning envelope projection", () => {
     // empty warning row would be decoration, so the envelope is not claimed
     // and the existing text path keeps its current behaviour.
     expect(
-      parseRuntimeWarningEventMessage({
+      parseReplyRuntimeWarningEventMessage({
         msgId: "evt-3",
         msgContent: JSON.stringify({ eventType: "runtime.warning", message: "   ", source: "plugin-hook" }),
       }),
     ).toBeUndefined();
     // Malformed JSON is likewise left alone rather than half-parsed.
     expect(
-      parseRuntimeWarningEventMessage({ msgId: "evt-4", msgContent: '{"eventType":"runtime.warning","mess' }),
+      parseReplyRuntimeWarningEventMessage({ msgId: "evt-4", msgContent: '{"eventType":"runtime.warning","mess' }),
     ).toBeUndefined();
   });
 
   it("composes the row labels from the category and the provenance", () => {
-    const labels = describeRuntimeWarning({
+    const labels = describeReplyRuntimeWarning({
       message: LARK_WARNING_MESSAGE,
       category: "system-message",
       pluginName: "lark",
@@ -197,21 +193,21 @@ describe("runtime.warning envelope projection", () => {
     expect(labels.body).toBe(LARK_WARNING_MESSAGE);
 
     // A category-less warning still gets a readable title and no meta line.
-    const bare = describeRuntimeWarning({ message: "Something needs attention." });
+    const bare = describeReplyRuntimeWarning({ message: "Something needs attention." });
     expect(bare.title).toBe("运行时告警");
     expect(bare.meta).toBeUndefined();
   });
 
   it("feeds the render pipeline as a process segment, not as assistant prose", () => {
-    const items = projectWebuiMessage({
+    const items = projectReplyMessage({
       msgId: "evt-5",
       turnId: "turn-1",
       timestamp: 1_700_000_000_000,
       msgContent: larkHookWarningEnvelope(),
     } satisfies WebuiClientMessage);
-    const segments = projectWebuiProcessSegments(items);
+    const segments = projectReplyProcessSegments(items);
     expect(segments).toHaveLength(1);
-    expect(segments[0]!.activityParts).toEqual([
+    expect(segments[0]!.parts).toEqual([
       {
         type: "runtime_warning",
         title: "运行时告警 · system-message",
@@ -226,7 +222,7 @@ describe("runtime.warning envelope projection", () => {
     // assistant message still projects as assistant prose, and the
     // todo_updated envelope is still omitted entirely (workspace progress
     // owns it) rather than becoming a warning.
-    const plain = projectWebuiMessage({
+    const plain = projectReplyMessage({
       msgId: "msg-1",
       role: "assistant",
       msgContent: "A runtime.warning would look like JSON, and this is not one.",
@@ -236,7 +232,7 @@ describe("runtime.warning envelope projection", () => {
       expect.objectContaining({ kind: "assistant", text: "A runtime.warning would look like JSON, and this is not one." }),
     ]);
 
-    const todo = projectWebuiMessage({
+    const todo = projectReplyMessage({
       msgId: "msg-2",
       msgContent: JSON.stringify({ eventType: "todo_updated", todos: [] }),
     } satisfies WebuiClientMessage);
@@ -247,22 +243,28 @@ describe("runtime.warning envelope projection", () => {
 describe("runtime.warning rendering", () => {
   it("renders the warning row with its reason and without any JSON", () => {
     const html = renderToStaticMarkup(
-      createElement(WebuiAssistantBody, {
-        messageId: "evt-1",
-        answers: [],
-        processSegments: [
-          {
-            messageId: "evt-1",
-            activityParts: [
-              {
-                type: "runtime_warning",
-                title: "运行时告警 · system-message",
-                meta: "lark · SessionStart",
-                text: LARK_WARNING_MESSAGE,
-              },
-            ],
-          },
-        ],
+      createElement(ReplyAssistantBody, {
+        turn: {
+          id: "evt-1",
+          messageId: "evt-1",
+          role: "assistant",
+          messageIds: ["evt-1"],
+          answers: [],
+          processSegments: [
+            {
+              messageId: "evt-1",
+              parts: [
+                {
+                  type: "runtime_warning",
+                  title: "运行时告警 · system-message",
+                  meta: "lark · SessionStart",
+                  text: LARK_WARNING_MESSAGE,
+                },
+              ],
+            },
+          ],
+        },
+        displayAnswers: [],
       }),
     );
 

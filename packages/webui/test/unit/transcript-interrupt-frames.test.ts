@@ -1,7 +1,7 @@
 // These tests drive the real
 // product path with no DOM, exactly as `packages/webui/AGENTS.md` prescribes
 // for `client/stream.ts` / `client/stream-loop.ts`: a shared `setStream`,
-// one `buildWebuiStreamLoopSink(setStream, streamStateBundle)` per submit (what the composer
+// one `buildTurnStreamSink(setStream, …)` per submit (what the composer
 // does), `runWebuiStreamLoop` for the turn, and `stopWebuiTurn` for the
 // interrupt.
 //
@@ -14,8 +14,8 @@
 //      aborted one, and does not inherit the aborted turn's partial text.
 //
 // The mechanism the code relies on is the generation fence in
-// `buildWebuiStreamLoopSink` (`mine()` compares `lastClaimedGeneration`),
-// which `settleAbortedStream` clears. So every assertion below is made
+// `buildTurnStreamSink` (`mine()` compares `lastClaimedGeneration`),
+// which `settleAbortedTurnStream` clears. So every assertion below is made
 // against the *shared* state the shell would render, not against a mock:
 // a dropped frame is proven by the transcript, the cursor, and the phase
 // all staying where the interrupt left them.
@@ -58,7 +58,7 @@ const loopWithProjection = (
 /**
  * The React shell's binding, minus React: one shared state cell, one updater,
  * and a fresh sink per submit. `newSink()` mirrors the composer calling
- * `buildWebuiStreamLoopSink(setStream, streamStateBundle)` once per submit — each turn owns its
+ * `buildTurnStreamSink(setStream, …)` once per submit — each turn owns its
  * own sink instance, which is what makes the generation fence meaningful.
  */
 function createShell() {

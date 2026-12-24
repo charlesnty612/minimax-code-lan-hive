@@ -19,7 +19,7 @@ import {
   reduceWebuiWorkspaceProgressEvent,
   webuiWorkspaceSubagentStatus,
 } from "../../src/client/features/workspace/contracts/progress.js";
-import type { WebuiWorkspaceProgressState } from "../../src/client/features/turn/contracts/stream-state.js";
+import type { WebuiWorkspaceProgressState } from "../../src/client/features/workspace/contracts/progress.js";
 import type { WebuiClientMessage } from "../../src/client/features/transcript/contracts/message-view.js";
 
 function message(value: Record<string, unknown>): WebuiClientMessage {

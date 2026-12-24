@@ -17,13 +17,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { OutputError } from "../../src/client/features/transcript/ui/OutputError.public.js";
-import { WebuiAssistantBody } from "../../src/client/features/transcript/ui/AssistantBody.js";
+import { ReplyAssistantBody } from "../../src/client/features/reply-stream/ui/ReplyAssistantBody.js";
 import { WebuiClientFoundationApp } from "../../src/client/shell/WebuiClientFoundationApp.js";
 import { createWebuiSessionStore } from "../../src/client/application/session-store.js";
 import { WebuiApplicationProvider } from "../../src/client/bindings/application-context.js";
 import { createWebuiPortSlices } from "../../src/client/application/port-slices.js";
 import { createWebuiApplicationFixture } from "./support/application-fixture.js";
-import { projectMessageParts } from "../../src/client/features/transcript/projection/message-parts.js";
+import { projectReplyMessageParts } from "../../src/client/features/reply-stream/projection/message-blocks.js";
 import type { WebuiClientMessage } from "../../src/client/features/transcript/contracts/message-view.js";
 
 /** Captures the retry control's click handler out of a static render. */
@@ -198,7 +198,7 @@ describe("C-4.2 a rate-limit response is distinguishable from a generic failure"
 
 describe("C-4.3 image and text in one assistant message render together, in order", () => {
   it("projects a delivered image after the text that introduces it, and strips the wire XML", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "msg-assistant-1",
       msgContent:
         '这是生成的示意图。\n<deliver-assets><media src="https://example.test/chart.png" name="chart.png" /></deliver-assets>\n后续说明。',
@@ -228,17 +228,24 @@ describe("C-4.3 image and text in one assistant message render together, in orde
 
   it("keeps the text of an assistant message and its image attachment in one body, text first", () => {
     const html = renderToStaticMarkup(
-      createElement(WebuiAssistantBody, {
-        messageId: "msg-assistant-2",
-        answers: ["这是生成的示意图。"],
-        attachments: [
-          {
-            id: "img-1",
-            type: "image",
-            file_name: "chart.png",
-            src: "https://example.test/chart.png",
-          },
-        ],
+      createElement(ReplyAssistantBody, {
+        turn: {
+          id: "msg-assistant-2",
+          messageId: "msg-assistant-2",
+          role: "assistant",
+          messageIds: ["msg-assistant-2"],
+          answers: [{ kind: "answer", id: "answer-1", text: "这是生成的示意图。" }],
+          processSegments: [],
+          attachments: [
+            {
+              id: "img-1",
+              type: "image",
+              file_name: "chart.png",
+              src: "https://example.test/chart.png",
+            },
+          ],
+        },
+        displayAnswers: ["这是生成的示意图。"],
       }),
     );
 
@@ -253,23 +260,30 @@ describe("C-4.3 image and text in one assistant message render together, in orde
 
   it("keeps several images in one assistant message in source order", () => {
     const html = renderToStaticMarkup(
-      createElement(WebuiAssistantBody, {
-        messageId: "msg-assistant-3",
-        answers: ["两张图。"],
-        attachments: [
-          {
-            id: "img-1",
-            type: "image",
-            file_name: "first.png",
-            src: "https://example.test/first.png",
-          },
-          {
-            id: "img-2",
-            type: "image",
-            file_name: "second.png",
-            src: "https://example.test/second.png",
-          },
-        ],
+      createElement(ReplyAssistantBody, {
+        turn: {
+          id: "msg-assistant-3",
+          messageId: "msg-assistant-3",
+          role: "assistant",
+          messageIds: ["msg-assistant-3"],
+          answers: [{ kind: "answer", id: "answer-1", text: "两张图。" }],
+          processSegments: [],
+          attachments: [
+            {
+              id: "img-1",
+              type: "image",
+              file_name: "first.png",
+              src: "https://example.test/first.png",
+            },
+            {
+              id: "img-2",
+              type: "image",
+              file_name: "second.png",
+              src: "https://example.test/second.png",
+            },
+          ],
+        },
+        displayAnswers: ["两张图。"],
       }),
     );
 
@@ -283,7 +297,7 @@ describe("C-4.3 image and text in one assistant message render together, in orde
 
   it("delivers an assistant message's image attachment alongside its text, in order, through the shell", () => {
     // The component-level tests above prove the body orders its own halves.
-    // This one closes the last hop: `MessageItem` has to hand the historical
+    // This one closes the last hop: the reply row has to hand the historical
     // message's `attachments` to that body at all, or the image never renders.
     const SESSION_ID = "session-mixed-media";
     const messages: WebuiClientMessage[] = [

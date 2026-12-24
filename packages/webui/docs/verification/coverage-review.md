@@ -12,12 +12,12 @@ It is not complete because:
 
 | Question | Count |
 | --- | --- |
-| Client UI modules classified | 186 |
+| Client UI modules classified | 192 |
 | Modules with a pending contract decision | 0 |
 | Floating layers inventoried | 54 |
 | Floating layers managed by the coordinator | 52 |
 | Business-authored alerts left (all exempt) | 2 |
-| Motion distinct effects with a recorded reason | 5 |
+| Motion distinct effects with a recorded reason | 4 |
 | Accessibility findings recorded as debt | 0 |
 | Accessibility exceptions | 0 |
 | Accessibility manual reviews open | 0 |
@@ -67,7 +67,7 @@ Passing runs, skipped platforms and native-runtime acceptance require the corres
 
 ### The motion inventory
 
-- 5 durations and one keyframe are recorded as distinct effects, each with the reason it is not one of the four families (`docs/design/motion-inventory.json`).
+- 4 durations and one keyframe are recorded as distinct effects, each with the reason it is not one of the four families (`docs/design/motion-inventory.json`).
 
 ## Families whose contract is still partly a business's own
 

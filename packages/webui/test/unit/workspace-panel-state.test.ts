@@ -4,7 +4,7 @@ import {
   createWebuiWorkspacePanelOwner,
 } from "../../src/client/features/workspace/application/workspace-panel-owner.js";
 import { parseMarkdownFileReference } from "../../src/client/features/markdown/contracts/file-reference.js";
-import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";
+import { MarkdownDocument } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 import { mergeWorkspaceFileChildren } from "../../src/client/features/workspace/ui/WorkspacePanels.js";
 import { WebuiFilePreview } from "../../src/client/features/workspace/ui/WorkspaceFilePreview.js";
 import { webuiFileLanguage } from "../../src/client/features/workspace/projection/file-highlight.js";
@@ -360,14 +360,14 @@ describe("right workspace panel navigation", () => {
   });
 
   it("renders assistant file references as navigable links while preserving ordinary URLs", () => {
-    const markup = renderToStaticMarkup(createElement(WebuiMarkdown, { source: "Open `src/index.ts:42` and `index.html`, or visit https://example.com.", onOpenFile: () => undefined }));
+    const markup = renderToStaticMarkup(createElement(MarkdownDocument, { source: "Open `src/index.ts:42` and `index.html`, or visit https://example.com.", onOpenFile: () => undefined }));
     expect(markup).toContain('data-webui-file-reference="src/index.ts"');
     expect(markup).toContain('data-webui-file-reference="index.html"');
     expect(markup).toContain('href="https://example.com"');
   });
 
   it("does not wrap a Markdown file link in a second generated file link", () => {
-    const markup = renderToStaticMarkup(createElement(WebuiMarkdown, { source: "[src/index.ts](src/index.ts)", onOpenFile: () => undefined }));
+    const markup = renderToStaticMarkup(createElement(MarkdownDocument, { source: "[src/index.ts](src/index.ts)", onOpenFile: () => undefined }));
     expect(markup.match(/<a\b/gu)).toHaveLength(1);
     // The link names the file twice: the type glyph in the leading span (a TS
     // mark for index.ts) and the basename as text.

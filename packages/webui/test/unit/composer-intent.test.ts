@@ -13,7 +13,7 @@ import {
   type ShortcutBindings,
   type ShortcutKeyEvent,
 } from "../../src/client/projection/common/shortcuts.js";
-import { isTurnLive } from "../../src/client/features/turn/contracts/stream-state.js";
+import { isTurnStreamLive } from "../../src/client/features/turn/contracts/turn-stream.js";
 import type { SlashCommandEntry } from "../../src/client/features/composer/ui/slash-palette.js";
 import {
   findWebuiMentionRange,
@@ -42,7 +42,7 @@ const permissionControlSource = readFileSync(
  * Pure-function tests for the composer submission intent resolver.
  *
  *   resolveWebuiSubmissionIntent(draft, commandMatch, goalMode) → intent
- *   isTurnLive(phase)                                         → boolean
+ *   isTurnStreamLive(phase)                                         → boolean
  *
  * The resolver carries no side effects (no React, no setters, no draft
  * clearing). All the test fixtures here are therefore plain value shapes.
@@ -113,19 +113,19 @@ const runCommandArgs = (overrides: {
     ...overrides,
   }) as const;
 
-describe("isTurnLive", () => {
+describe("isTurnStreamLive", () => {
   it("is true only for streaming / waiting / reconnecting", () => {
-    expect(isTurnLive("streaming")).toBe(true);
-    expect(isTurnLive("waiting")).toBe(true);
-    expect(isTurnLive("reconnecting")).toBe(true);
+    expect(isTurnStreamLive("streaming")).toBe(true);
+    expect(isTurnStreamLive("waiting")).toBe(true);
+    expect(isTurnStreamLive("reconnecting")).toBe(true);
   });
 
   it("is false for idle / done / refused / error / undefined", () => {
-    expect(isTurnLive("idle")).toBe(false);
-    expect(isTurnLive("done")).toBe(false);
-    expect(isTurnLive("refused")).toBe(false);
-    expect(isTurnLive("error")).toBe(false);
-    expect(isTurnLive(undefined)).toBe(false);
+    expect(isTurnStreamLive("idle")).toBe(false);
+    expect(isTurnStreamLive("done")).toBe(false);
+    expect(isTurnStreamLive("refused")).toBe(false);
+    expect(isTurnStreamLive("error")).toBe(false);
+    expect(isTurnStreamLive(undefined)).toBe(false);
   });
 });
 

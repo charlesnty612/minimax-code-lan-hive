@@ -1,4 +1,4 @@
-// Unit tests for the Phase-3 ActivityIndicator transcription.
+// Unit tests for the Phase-3 ReplyActivityIndicator transcription.
 //
 // We render through `renderToStaticMarkup` (the project's SSR test convention,
 // see `minimax-code-webui` SKILL.md) and assert against the exact
@@ -25,15 +25,13 @@ vi.mock("lottie-web", () => ({
 }));
 
 import {
-  ActivityIndicator,
-  MessageAfterQueryStreamingPlaceholder,
-  MessagePassiveLoadingPlaceholder,
-  MessageViewportStreamingLoader,
-} from "../../src/client/features/transcript/ui/ActivityIndicator.js";
+  ReplyActivityIndicator,
+  ReplyAfterQueryStreamingPlaceholder,
+} from "../../src/client/features/reply-stream/ui/ReplyActivityIndicator.public.js";
 import { pickWeightedPhrase, bucketPhrases } from "../../src/client/ui/activity-phrase.js";
 import { shouldPlayWebuiAnimation } from "../../src/client/ui/feedback.js";
 
-describe("ActivityIndicator markup", () => {
+describe("ReplyActivityIndicator markup", () => {
   beforeEach(() => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: false,
@@ -49,7 +47,7 @@ describe("ActivityIndicator markup", () => {
 
   it("renders the testid and the inner lottie container", () => {
     const html = renderToStaticMarkup(
-      createElement(ActivityIndicator, { showLabel: true, label: "思考中…" }),
+      createElement(ReplyActivityIndicator, { showLabel: true, label: "思考中…" }),
     );
     expect(html).toContain('data-testid="streaming-rose-loader"');
     expect(html).toContain('data-testid="streaming-rose-loader-label"');
@@ -57,14 +55,14 @@ describe("ActivityIndicator markup", () => {
   });
 
   it("hides the label when showLabel is false", () => {
-    const html = renderToStaticMarkup(createElement(ActivityIndicator, {}));
+    const html = renderToStaticMarkup(createElement(ReplyActivityIndicator, {}));
     expect(html).toContain('data-testid="streaming-rose-loader"');
     expect(html).not.toContain('data-testid="streaming-rose-loader-label"');
   });
 
   it("computes the pulse container size", () => {
     const html = renderToStaticMarkup(
-      createElement(ActivityIndicator, {
+      createElement(ReplyActivityIndicator, {
         iconSizePx: 24,
         pulseMinSizePx: 32,
         pulseMaxSizePx: 40,
@@ -79,7 +77,7 @@ describe("ActivityIndicator markup", () => {
   });
 
   it("defaults the container to 27px when no pulse sizes are supplied", () => {
-    const html = renderToStaticMarkup(createElement(ActivityIndicator, {}));
+    const html = renderToStaticMarkup(createElement(ReplyActivityIndicator, {}));
     expect(html).toContain(
       'style="width:27px;height:27px;min-width:27px;min-height:27px"',
     );
@@ -87,7 +85,7 @@ describe("ActivityIndicator markup", () => {
 
   it("concatenates the className prop onto the container", () => {
     const html = renderToStaticMarkup(
-      createElement(ActivityIndicator, { className: "extra-class" }),
+      createElement(ReplyActivityIndicator, { className: "extra-class" }),
     );
     expect(html).toMatch(/class="[^"]*extra-class/);
   });
@@ -101,35 +99,11 @@ describe("shared Lottie motion policy", () => {
   });
 });
 
-describe("ActivityIndicator placeholders", () => {
-  it("MessageViewportStreamingLoader mounts a flex container with the slot testid", () => {
-    const html = renderToStaticMarkup(
-      createElement(MessageViewportStreamingLoader, {
-        testId: "message-viewport-streaming-loader",
-        slot: createElement("span", { "data-testid": "slot" }, "x"),
-      }),
-    );
-    expect(html).toContain('data-testid="message-viewport-streaming-loader"');
-    expect(html).toContain('data-testid="slot"');
-    expect(html).toContain("mb-4 min-h-9 w-full flow-root pointer-events-none");
-  });
-
-  it("renders MessageAfterQueryStreamingPlaceholder", () => {
-    const html = renderToStaticMarkup(createElement(MessageAfterQueryStreamingPlaceholder));
+describe("ReplyActivityIndicator placeholders", () => {
+  it("renders ReplyAfterQueryStreamingPlaceholder", () => {
+    const html = renderToStaticMarkup(createElement(ReplyAfterQueryStreamingPlaceholder));
     expect(html).toContain('data-testid="message-after-query-streaming-placeholder"');
     expect(html).toContain('aria-hidden="true"');
-  });
-
-  it("MessagePassiveLoadingPlaceholder picks the right testid based on label presence", () => {
-    const plain = renderToStaticMarkup(createElement(MessagePassiveLoadingPlaceholder));
-    expect(plain).toContain('data-testid="message-passive-loading-placeholder"');
-    expect(plain).not.toContain('data-testid="message-passive-loading-status"');
-
-    const labeled = renderToStaticMarkup(
-      createElement(MessagePassiveLoadingPlaceholder, { label: "排队中" }),
-    );
-    expect(labeled).toContain('data-testid="message-passive-loading-status"');
-    expect(labeled).toContain("排队中");
   });
 });
 

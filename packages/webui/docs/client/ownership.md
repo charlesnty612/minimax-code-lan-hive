@@ -202,9 +202,9 @@ The application reconciles turn delivery and transcript content separately:
 | Submission admission and execution activity | Turn commands and runtime lifecycle events | Composer send/queue/stop controls |
 | Immediate queue-send intent and outcome | `features/composer/application/queue-send-workflow.ts` | Transcript pending input and composer queue controls |
 | Delivery attachment and stale-frame rejection | Turn's stream sink and generation lease | The session stream projection |
-| Observed content awaiting persistence | `features/transcript/application/transcript-settlement.ts` | The transcript's retained-message slice |
+| Observed content awaiting persistence | `features/reply-stream/application/reply-settlement.ts` | The transcript's retained-message slice |
 | History pages, request freshness and pagination | `conversation/transcript-history.ts` | Transcript, context inspection and settlement |
-| Final message groups and activity placement | `features/transcript/projection/transcript-view-model.ts` | `SessionTranscript` and `MessageItem` |
+| Final message groups and activity placement | `features/reply-stream/projection/reply-layout.ts` | `WebuiReplyTranscript` and `ReplyTurnRow` |
 
 The settlement owner starts with the application, survives view navigation and ends before
 delivery teardown. It preserves observed content across completed turns while keyed history reads

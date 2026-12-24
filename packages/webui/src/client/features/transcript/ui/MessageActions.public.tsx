@@ -7,7 +7,7 @@
 //   * `WebuiMessageActions`      — full action row (copy / rewind / edit / fork / timestamp)
 //   * `WebuiRewindDialog`        — rewind preview modal
 //   * helpers:
-//       `WebuiMessageActionCapabilities` (type) lives in `features/transcript/contracts/transcript-view.ts`;
+//       `ReplyMessageActionCapabilities` (type) lives in `features/reply-stream/contracts/reply-view.ts`;
 //         this cluster imports it rather than declaring it,
 //       `WebuiCopyDependencies` (interface),
 //       `toggleWebuiFeedback`,

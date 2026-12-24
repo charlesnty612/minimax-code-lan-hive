@@ -15,7 +15,8 @@ import {
   recheckWebuiSubscription,
   sendWebuiTurn,
 } from "../../src/client/features/turn/application/turn-commands.js";
-import { initialWebuiStreamState, settleStaleWebuiSubscription, type WebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
+import { initialTurnStreamState, type TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
+import { settleStaleTurnSubscription } from "../../src/client/features/turn/projection/turn-stream.js";
 import {
   createWebuiSessionStore,
   createWebuiTranscriptHistoryWriter,
@@ -728,7 +729,7 @@ describe("attach, recheck and gap recovery", () => {
     recoverMissedWebuiTurn({
       sessionId: "s1",
       getActiveTurn: async () => busy,
-      readStream: () => initialWebuiStreamState,
+      readStream: () => initialTurnStreamState,
       settleStaleSubscription: vi.fn(),
       attach,
     });
@@ -741,7 +742,7 @@ describe("attach, recheck and gap recovery", () => {
     recoverMissedWebuiTurn({
       sessionId: "s1",
       getActiveTurn: async () => ({ turnId: "t-c", busyReason: "compaction", locallyOwned: false }),
-      readStream: () => initialWebuiStreamState,
+      readStream: () => initialTurnStreamState,
       settleStaleSubscription: vi.fn(),
       attach,
     });
@@ -752,7 +753,7 @@ describe("attach, recheck and gap recovery", () => {
   it("settles the captured lease when recovery confirms that no turn is active", async () => {
     const settleStaleSubscription = vi.fn();
     const stream = {
-      ...initialWebuiStreamState,
+      ...initialTurnStreamState,
       phase: "streaming" as const,
       lastClaimedGeneration: 7,
       subscription: { owner: "recovered" as const, generation: 7, turnId: "t-old" },
@@ -772,7 +773,7 @@ describe("attach, recheck and gap recovery", () => {
   it("keeps a locally issued send lease when the active-turn read is still empty", async () => {
     const settleStaleSubscription = vi.fn();
     const stream = {
-      ...initialWebuiStreamState,
+      ...initialTurnStreamState,
       phase: "streaming" as const,
       lastClaimedGeneration: 7,
       subscription: { owner: "local-send" as const, generation: 7 },
@@ -791,8 +792,8 @@ describe("attach, recheck and gap recovery", () => {
   it("does not settle a newer lease when an idle probe resolves late", async () => {
     let resolveProbe!: (active: undefined) => void;
     const probe = { probe: () => new Promise<undefined>((resolve) => { resolveProbe = resolve; }) };
-    let stream: WebuiStreamState = {
-      ...initialWebuiStreamState,
+    let stream: TurnStreamState = {
+      ...initialTurnStreamState,
       lastClaimedGeneration: 7,
       subscription: { owner: "recovered" as const, generation: 7, turnId: "t-old" },
     };
@@ -814,27 +815,27 @@ describe("attach, recheck and gap recovery", () => {
     expect(settleStaleSubscription).not.toHaveBeenCalled();
   });
 
-  it("settles only the stale generation and preserves its transcript", () => {
+  it("settles only the stale generation and preserves the rest of the stream slice", () => {
     const stream = {
-      ...initialWebuiStreamState,
+      ...initialTurnStreamState,
       phase: "streaming" as const,
       lastClaimedGeneration: 7,
       subscription: { owner: "recovered" as const, generation: 7, turnId: "t-old" },
-      messages: [{ id: "m1", answer: "answer", thinking: "" }],
+      cursor: "c1",
     };
-    const settled = settleStaleWebuiSubscription(stream, 7);
+    const settled = settleStaleTurnSubscription(stream, 7);
     expect(settled.phase).toBe("idle");
     expect(settled.subscription).toBeUndefined();
     expect(settled.lastClaimedGeneration).toBeUndefined();
-    expect(settled.messages).toBe(stream.messages);
+    expect(settled.cursor).toBe(stream.cursor);
 
     const newer = { ...stream, lastClaimedGeneration: 8 };
-    expect(settleStaleWebuiSubscription(newer, 7)).toBe(newer);
+    expect(settleStaleTurnSubscription(newer, 7)).toBe(newer);
   });
 
   it("recheck retargets a stale lease onto the running turn", async () => {
     const stream = {
-      ...initialWebuiStreamState,
+      ...initialTurnStreamState,
       subscription: { owner: "recovered" as const, generation: 7, turnId: "t-old" },
     };
     const releaseSubscription = vi.fn();
@@ -856,7 +857,7 @@ describe("attach, recheck and gap recovery", () => {
 
   it("recheck holds when the active turn is the lease we already hold", async () => {
     const stream = {
-      ...initialWebuiStreamState,
+      ...initialTurnStreamState,
       subscription: { owner: "recovered" as const, generation: 7, turnId: "t-new" },
     };
     const releaseSubscription = vi.fn();
@@ -878,7 +879,7 @@ describe("attach, recheck and gap recovery", () => {
     recheckWebuiSubscription({
       sessionId: "s1",
       getActiveTurn: async () => busy,
-      readStream: () => initialWebuiStreamState,
+      readStream: () => initialTurnStreamState,
       releaseSubscription: vi.fn(),
       attach,
     });
@@ -892,7 +893,7 @@ describe("attach, recheck and gap recovery", () => {
     recheckWebuiSubscription({
       sessionId: "s1",
       getActiveTurn: async () => undefined,
-      readStream: () => initialWebuiStreamState,
+      readStream: () => initialTurnStreamState,
       releaseSubscription: vi.fn(),
       attach,
     });
@@ -904,7 +905,7 @@ describe("attach, recheck and gap recovery", () => {
   it("does not attach from a no-lease recheck if a newer lease claims during the probe", async () => {
     let resolveProbe!: (active: typeof busy) => void;
     const probe = { probe: () => new Promise<typeof busy>((resolve) => { resolveProbe = resolve; }) };
-    let stream: WebuiStreamState = initialWebuiStreamState;
+    let stream: TurnStreamState = initialTurnStreamState;
     const attach = vi.fn();
     recheckWebuiSubscription({
       sessionId: "s1",
@@ -914,7 +915,7 @@ describe("attach, recheck and gap recovery", () => {
       attach,
     });
     stream = {
-      ...initialWebuiStreamState,
+      ...initialTurnStreamState,
       subscription: { owner: "local-send", generation: 8 },
     };
     resolveProbe(busy);

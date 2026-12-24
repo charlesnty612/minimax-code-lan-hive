@@ -194,7 +194,7 @@ describe("the duplicate-owner rule", () => {
       // A business still waiting to migrate keeps its current home while another
       // business has already moved: the rule compares business and role, so two
       // different businesses never collide across homes.
-      "client/features/transcript/ui/SessionTranscript.tsx": leaf,
+      "client/features/reply-stream/ui/ReplyTranscript.public.tsx": leaf,
       "client/application/models/models-workflows.ts": leaf,
     });
     expect(roleRule(graph).violations).toEqual([]);
@@ -303,9 +303,9 @@ describe("presentation reaching for IO or an owner", () => {
 
   it("keeps the shell composing a feature's public UI", () => {
     const graph = buildFixture({
-      "client/features/transcript/ui/SessionTranscript.tsx": leaf,
+      "client/features/reply-stream/ui/ReplyTranscript.public.tsx": leaf,
       "client/shell/FoundationApp.tsx":
-        'export { leaf } from "../features/transcript/ui/SessionTranscript.js";\n',
+        'export { leaf } from "../features/reply-stream/ui/ReplyTranscript.public.js";\n',
     });
     expect(roleRule(graph).violations).toEqual([]);
   });

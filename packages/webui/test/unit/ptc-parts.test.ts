@@ -6,12 +6,12 @@ import {
   ptcParentToolCallId,
   ptcRunCodeTitle,
   type WebuiPtcToolPart,
-} from "../../src/client/features/transcript/projection/ptc-parts.js";
-import { projectMessageParts } from "../../src/client/features/transcript/projection/message-parts.js";
+} from "../../src/client/features/reply-stream/projection/ptc-blocks.js";
+import { projectReplyMessageParts } from "../../src/client/features/reply-stream/projection/message-blocks.js";
 import {
   toolCallLabel,
   toolCallName,
-} from "../../src/client/features/transcript/projection/tool-projection.js";
+} from "../../src/client/features/reply-stream/projection/tool-blocks.js";
 
 function toolPart(id: string, tool: Record<string, unknown>): WebuiPtcToolPart {
   return { id, type: "tool_call", toolCall: { id, ...tool } };
@@ -133,7 +133,7 @@ describe("PTC parts projection", () => {
   });
 
   it("flattens PTC calls through the real message projection", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "m1",
       role: "assistant",
       toolCalls: [
@@ -155,7 +155,7 @@ describe("PTC parts projection", () => {
     // with `parentToolCallId`. The earlier projection only read `id`, so every
     // reloaded call got a positional part id and grouping silently degraded to
     // a live-only feature.
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "history-1",
       role: "assistant",
       toolCalls: [
@@ -192,7 +192,7 @@ describe("PTC parts projection", () => {
   });
 
   it("groups ordered runtime parts whose tool_call also uses the call-id spelling", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "history-2",
       role: "assistant",
       parts: [
@@ -227,7 +227,7 @@ describe("PTC parts projection", () => {
   });
 
   it("flattens ordered persisted parts without reordering the text", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "m2",
       role: "assistant",
       parts: [

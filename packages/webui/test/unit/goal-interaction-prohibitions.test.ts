@@ -137,18 +137,16 @@ describe("prohibition 3 — the set of valid values is enumerated in exactly one
 
   /**
    * The scan is scoped to **runtime event kinds**, which is the closed set the
-   * registry owns. `features/transcript/projection/message-parts.ts` (the old
-   * renderer) and `features/reply-stream/projection/message-blocks.ts` (the new
-   * reply projector) name message-block kinds (`agent_joined`,
-   * `communication.message`, `delegation.message`, `questionnaire.response`) — a
-   * different set, enumerated at those two sites, whose dotted and underscored
-   * spellings are a payload tolerance in the same class as the snake_case
-   * alternatives on the lines beside them (`stringValue(data, "requestId",
-   * "request_id")`). Excluding them is a scoping statement, not an exemption: the
-   * two cases below still fail if a *third* module names a runtime event kind.
+   * registry owns. `features/reply-stream/projection/message-blocks.ts`
+   * names message-block kinds (`agent_joined`, `communication.message`,
+   * `delegation.message`, `questionnaire.response`) — a different set,
+   * enumerated at that site, whose dotted and underscored spellings are a
+   * payload tolerance in the same class as the snake_case alternatives on the
+   * lines beside them (`stringValue(data, "requestId", "request_id")`).
+   * Excluding it is a scoping statement, not an exemption: the two cases below
+   * still fail if a *second* module names a runtime event kind.
    */
   const MESSAGE_BLOCK_KINDS = new Set([
-    "features/transcript/projection/message-parts.ts",
     "features/reply-stream/projection/message-blocks.ts",
   ]);
 

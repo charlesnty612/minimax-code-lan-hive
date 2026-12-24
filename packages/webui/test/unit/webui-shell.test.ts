@@ -36,7 +36,7 @@ import {
   sortWebuiProjectSessionIds,
 } from "../../src/client/features/sessions/projection/rail-groups.js";
 import { sessionHash } from "../../src/client/projection/common/router.js";
-import { WebuiSessionTranscript as BaseWebuiSessionTranscript } from "../../src/client/features/transcript/ui/SessionTranscript.js";
+import { WebuiReplyTranscript } from "../../src/client/features/reply-stream/ui/ReplyTranscript.public.js";
 import {
   WebuiIconContextArchive,
   WebuiIconContextCopy,
@@ -49,10 +49,10 @@ import {
   WebuiIconFolder,
 } from "../../src/client/shell/icons.js";
 import {
-  TurnElapsedRow,
-  WebuiThinkingBlock,
-  WebuiToolResults,
-} from "../../src/client/features/transcript/ui/TranscriptPrimitives.js";
+  ReplyThinkingBlock,
+  ReplyToolResults,
+} from "../../src/client/features/reply-stream/ui/ReplyProcessBlocks.js";
+import { ReplyTurnProcess } from "../../src/client/features/reply-stream/ui/ReplyProcessSummary.js";
 import {
   WebuiClientFoundationApp,
   readSessionIdFromHash,
@@ -62,7 +62,7 @@ import { shellElement } from "./support/shell-fixture.js";
 import type {WebuiClientMessageEnqueuer} from "../../src/client/features/composer/contracts/command-port.js";
 import type {WebuiClientMessageSender, WebuiClientSessionResumer} from "../../src/client/features/turn/contracts/execution-port.js";
 import type { WebuiClientMessageLoader } from "../../src/client/features/transcript/contracts/message-view.js";
-import type { WebuiTranscriptItem } from "../../src/client/features/transcript/contracts/transcript-view.js";
+import type { ReplyTranscriptItem } from "../../src/client/features/reply-stream/projection/reply-items.js";
 import {
   buildWebuiModelSelectionRequest,
   webuiModelOptionValue,
@@ -79,10 +79,11 @@ import type {
   WebuiComposerSubmitHandlers,
 } from "../../src/client/features/composer/contracts/composer-turn.js";
 import { createWebuiTurnLifecycleCommands } from "../../src/client/features/turn/application/turn-lifecycle-commands.js";
-import { projectWebuiMessage } from "../../src/client/features/transcript/projection/message-projection.js";
-import { projectWebuiTranscriptView } from "../../src/client/features/transcript/projection/transcript-view-model.js";
+import { projectReplyMessage } from "../../src/client/features/reply-stream/projection/message-blocks.js";
+import { projectReplyLayout } from "../../src/client/features/reply-stream/projection/reply-layout.js";
 import { buildWebuiQuestionnaireAnswers } from "../../src/client/features/interactions/projection/questionnaire-state.js";
-import { groupWebuiTranscriptItems } from "../../src/client/features/transcript/projection/transcript-projection.js";
+import { groupReplyTranscriptItems } from "../../src/client/features/reply-stream/projection/reply-blocks.js";
+import { reduceReplyStreamFrame } from "../../src/client/features/reply-stream/projection/streaming-reply.js";
 import type {
   WebuiGoal,
   WebuiGoalPatchRequest,
@@ -101,7 +102,6 @@ import type {
   WebuiDeliveryDeps,
   WebuiDeliverySink,
 } from "../../src/shared/contracts/delivery.js";
-import { buildWebuiStreamLoopSink } from "../../src/client/features/turn/application/stream-loop-sink.js";
 import { buildTurnStreamSink } from "../../src/client/features/turn/application/turn-stream-sink.js";
 import { initialTurnStreamState, type TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
@@ -148,9 +148,9 @@ const inertDeliverySink = (
  * command surface. A fixture that re-implemented `resetStreamForTurn` would go
  * on passing after production changed what the reset writes, so the seam tests
  * drive `createWebuiTurnLifecycleCommands` instead. The sink is built the way the
- * writer builds it (`buildWebuiStreamLoopSink` over the same `setStream`): the
- * command surface no longer hands out a factory — minting a lease is the
- * binding's, not a component's, to do.
+ * writer builds it (`buildTurnStreamSink` over the same `setStream` and reply
+ * port): the command surface no longer hands out a factory — minting a lease is
+ * the binding's, not a component's, to do.
  */
 const composerHandlerWrites = (
   setStream: (update: (current: TurnStreamState) => TurnStreamState) => void,
@@ -176,12 +176,10 @@ const loopWithProjection = (
 import { createSessionOperation } from "../../src/server/operation/operations.js";
 import { stopWebuiTurn } from "../../src/client/features/turn/application/turn-coordinator.js";
 import {
-  initialWebuiStreamState,
-  ownsWebuiStreamGeneration,
-  reduceWebuiStreamFrame,
-  settleAbortedStream,
-  type WebuiStreamState,
-} from "../../src/client/features/turn/projection/stream-state.js";
+  ownsTurnStreamGeneration,
+  reduceTurnStreamFrame,
+  settleAbortedTurnStream,
+} from "../../src/client/features/turn/projection/turn-stream.js";
 import { WebuiWorkspacePanel } from "../../src/client/features/workspace/ui/WorkspacePanels.js";
 import { WebuiWorkspacePanelControls } from "../../src/client/features/workspace/ui/WorkspacePanelControls.js";
 import { WebuiProgressOverviewPanel, WebuiProgressPanel, WebuiSubagentsPanel } from "../../src/client/features/workspace/ui/WorkspaceProgressPanel.js";
@@ -189,7 +187,6 @@ import { projectWebuiTodos } from "../../src/client/features/workspace/projectio
 import { initialWorkspacePanelState, reduceWorkspacePanelState } from "../../src/client/features/workspace/projection/workspace-panel-state.js";
 import type { WebuiStreamFrame } from "../../src/shared/contracts/stream.js";
 import type { WebuiWorkspaceEnvironment } from "../../src/shared/contracts/workspace.js";
-import { streamStateBundle } from "../../src/client/features/turn/application/stream-state-bundle.js";
 
 function renderShell(label = "webui-foundation"): string {
   return renderToStaticMarkup(
@@ -590,14 +587,14 @@ describe("WebUI shell", () => {
 
   it("projects every persisted message facet independently", () => {
     expect(
-      projectWebuiMessage({ msgId: "thinking", thinkingContent: "Reasoning" }),
+      projectReplyMessage({ msgId: "thinking", thinkingContent: "Reasoning" }),
     ).toEqual([{ kind: "thinking", text: "Reasoning", messageId: "thinking" }]);
     expect(
-      projectWebuiMessage({ msgId: "tools", toolCalls: [{ name: "read" }] })[0]
+      projectReplyMessage({ msgId: "tools", toolCalls: [{ name: "read" }] })[0]
         .kind,
     ).toBe("tool");
     expect(
-      projectWebuiMessage({
+      projectReplyMessage({
         msgId: "both",
         thinkingContent: "Think",
         toolCalls: [{ name: "read" }],
@@ -605,17 +602,17 @@ describe("WebUI shell", () => {
       }).map((item) => item.kind),
     ).toEqual(["thinking", "assistant", "tool"]);
     expect(
-      projectWebuiMessage({
+      projectReplyMessage({
         msgId: "answer",
         role: "user",
         msgContent: "Question",
       })[0].kind,
     ).toBe("user");
-    expect(projectWebuiMessage({ msgId: "empty" })).toEqual([]);
+    expect(projectReplyMessage({ msgId: "empty" })).toEqual([]);
   });
 
   it("recovers thinking and usage from persisted raw JSON fields", () => {
-    const items = projectWebuiMessage({
+    const items = projectReplyMessage({
       msgId: "raw-history",
       msgContent: "最终答复",
       rawJson: JSON.stringify({
@@ -624,14 +621,14 @@ describe("WebUI shell", () => {
       }),
     });
     expect(items.map((item) => item.kind)).toEqual(["thinking", "assistant"]);
-    const groups = groupWebuiTranscriptItems(items);
+    const groups = groupReplyTranscriptItems(items);
     expect(groups[0]?.totalRequestDurationMs).toBe(18_000);
     expect(groups[0]?.totalOutputTokens).toBe(1_746);
   });
 
   it("renders an empty transcript without treating it as an error", () => {
     const html = renderToStaticMarkup(
-      createElement(WebuiSessionTranscript, {
+      createElement(TranscriptWithStore, {
         sessionId: "empty-session",
         initialMessages: { messages: [], hasMore: false },
       }),
@@ -646,19 +643,19 @@ describe("WebUI shell", () => {
     // One block is rendered per turn: a process disclosure carrying the
     // thinking and the tool steps, then the answer. Both belong to the same
     // message and must stay together; a user turn is its own block.
-    const groups = groupWebuiTranscriptItems([
-      ...projectWebuiMessage({
+    const groups = groupReplyTranscriptItems([
+      ...projectReplyMessage({
         msgId: "turn-1",
         role: "user",
         msgContent: "Question",
       }),
-      ...projectWebuiMessage({
+      ...projectReplyMessage({
         msgId: "turn-2",
         thinkingContent: "Reasoning",
         toolCalls: [{ name: "read" }],
         msgContent: "Answer",
       }),
-      ...projectWebuiMessage({ msgId: "turn-3", msgContent: "Afterwards" }),
+      ...projectReplyMessage({ msgId: "turn-3", msgContent: "Afterwards" }),
     ]);
     expect(groups.map((group) => group.messageId)).toEqual([
       "turn-1",
@@ -671,28 +668,28 @@ describe("WebUI shell", () => {
       "tool",
       "assistant",
     ]);
-    expect(groupWebuiTranscriptItems([])).toEqual([]);
+    expect(groupReplyTranscriptItems([])).toEqual([]);
   });
 
   it("computes the wall-clock turn duration from user/assistant timestamps that live in different groups", () => {
     // Bug A regression: the user bubble opens its own group, then the assistant
     // block is a separate group. The duration has to span across both groups
     // via the shared `turnId`, not stay zero because they never share a block.
-    const userItems = projectWebuiMessage({
+    const userItems = projectReplyMessage({
       msgId: "u-1",
       role: "user",
       msgContent: "问题",
       turnId: "turn_04c6c7fe",
       timestamp: 1790087735738,
     });
-    const assistantItems = projectWebuiMessage({
+    const assistantItems = projectReplyMessage({
       msgId: "a-1",
       role: "assistant",
       msgContent: "回答",
       turnId: "turn_04c6c7fe",
       timestamp: 1790088159203,
     });
-    const groups = groupWebuiTranscriptItems([...userItems, ...assistantItems]);
+    const groups = groupReplyTranscriptItems([...userItems, ...assistantItems]);
     expect(groups).toHaveLength(2);
     expect(groups[0]?.messageId).toBe("u-1");
     expect(groups[1]?.messageId).toBe("a-1");
@@ -701,20 +698,20 @@ describe("WebUI shell", () => {
   });
 
   it("counts each assistant message's outputTokens exactly once when thinking+tool+answer all carry the same usage blob", () => {
-    // Regression for the duplicate-counting bug: `projectWebuiMessage`
+    // Regression for the duplicate-counting bug: `projectReplyMessage`
     // emits one transcript item per part (thinking / tool / answer) for
     // every assistant message, and every part carries the same `usage`.
     // The aggregator must dedupe by messageId so a message with thinking
     // + tool + answer contributes its tokens once, not three times.
-    const groups = groupWebuiTranscriptItems([
-      ...projectWebuiMessage({
+    const groups = groupReplyTranscriptItems([
+      ...projectReplyMessage({
         msgId: "u-1",
         role: "user",
         msgContent: "做",
         turnId: "turn-A",
         timestamp: 1000,
       }),
-      ...projectWebuiMessage({
+      ...projectReplyMessage({
         msgId: "a-1",
         role: "assistant",
         thinkingContent: "先想",
@@ -724,7 +721,7 @@ describe("WebUI shell", () => {
         timestamp: 2000,
         usage: { outputTokens: 100 },
       }),
-      ...projectWebuiMessage({
+      ...projectReplyMessage({
         msgId: "a-2",
         role: "assistant",
         msgContent: "结尾",
@@ -747,9 +744,9 @@ describe("WebUI shell", () => {
     // 33 assistant messages, sum(outputTokens)=18411.
     //   18411 / (1790088159203 - 1790087735738) = 43.5 token/s
     // WebUI's dedupe must yield 18411, not the ×3 inflated value.
-    const items: ReturnType<typeof projectWebuiMessage> = [];
+    const items: ReturnType<typeof projectReplyMessage> = [];
     items.push(
-      ...projectWebuiMessage({
+      ...projectReplyMessage({
         msgId: "u-target",
         role: "user",
         msgContent: "do",
@@ -771,7 +768,7 @@ describe("WebUI shell", () => {
           ? 1790088159203
           : 1790087735738 + (i + 1) * step;
       items.push(
-        ...projectWebuiMessage({
+        ...projectReplyMessage({
           msgId: `a-target-${i}`,
           role: "assistant",
           thinkingContent: "think",
@@ -783,7 +780,7 @@ describe("WebUI shell", () => {
         }),
       );
     }
-    const groups = groupWebuiTranscriptItems(items);
+    const groups = groupReplyTranscriptItems(items);
     // Find the single assistant group.
     const assistantGroup = groups.find(
       (g) => g.items[0]?.kind !== "user",
@@ -795,29 +792,29 @@ describe("WebUI shell", () => {
   });
 
   it("scopes the wall-clock duration to the same turnId so turns never bleed into each other", () => {
-    const groups = groupWebuiTranscriptItems([
-      ...projectWebuiMessage({
+    const groups = groupReplyTranscriptItems([
+      ...projectReplyMessage({
         msgId: "u-1",
         role: "user",
         msgContent: "one",
         turnId: "turn-A",
         timestamp: 100,
       }),
-      ...projectWebuiMessage({
+      ...projectReplyMessage({
         msgId: "a-1",
         role: "assistant",
         msgContent: "first answer",
         turnId: "turn-A",
         timestamp: 2146 + 100,
       }),
-      ...projectWebuiMessage({
+      ...projectReplyMessage({
         msgId: "u-2",
         role: "user",
         msgContent: "two",
         turnId: "turn-B",
         timestamp: 5000,
       }),
-      ...projectWebuiMessage({
+      ...projectReplyMessage({
         msgId: "a-2",
         role: "assistant",
         msgContent: "second answer",
@@ -837,7 +834,7 @@ describe("WebUI shell", () => {
 
   it("keeps the conversation's reading column and message chrome in the markup", () => {
     const html = renderToStaticMarkup(
-      createElement(WebuiSessionTranscript, {
+      createElement(TranscriptWithStore, {
         sessionId: "reading-column",
       }),
     );
@@ -1515,7 +1512,7 @@ describe("WebUI shell layout", () => {
     // are written in the token-named one, so assert it where it
     // is actually rendered rather than in the home shell.
     const transcript = renderToStaticMarkup(
-      createElement(WebuiSessionTranscript, {
+      createElement(TranscriptWithStore, {
         sessionId: "s",
         initialMessages: { messages: [], hasMore: false },
       }),
@@ -1773,18 +1770,22 @@ describe("WebUI composer send/resume loop", () => {
 
     // The loop hands the authoritative page over raw; projecting it is the Turn
     // adapter's work, so this drives the real sink and reads the slice it wrote.
-    let state = initialWebuiStreamState;
-    const setStream = (update: (current: WebuiStreamState) => WebuiStreamState): void => {
+    let state = initialTurnStreamState;
+    let reply = initialReplyStreamState;
+    const setStream = (update: (current: TurnStreamState) => TurnStreamState): void => {
       state = update(state);
+    };
+    const setReply = (update: (current: ReplyStreamState) => ReplyStreamState): void => {
+      reply = update(reply);
     };
 
     await loopWithProjection(
       { sendMessage, resumeSession, loadHistory },
       { sessionId: "session-resync", message: "prompt" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
     );
 
-    const resyncedMessages = state.messages;
+    const resyncedMessages = reply.records;
     expect(resyncedMessages).toHaveLength(history.length);
     expect(resyncedMessages.map((message) => message.id)).toEqual([
       "resync-ordered", "resync-legacy", "msg-user-resync",
@@ -1802,14 +1803,19 @@ describe("WebUI composer send/resume loop", () => {
       toolCalls: legacyHistoryMessage.toolCalls,
     });
 
-    const liveView = projectWebuiTranscriptView({
-      sessionId: "session-resync", visiblePage: {}, streamMessages: resyncedMessages,
-      streamPhase: "waiting", processingStartedAtMs: undefined, loading: false, error: undefined,
-    }).renderGroups.find((entry) => entry.view?.role === "assistant")?.view;
-    expect(liveView?.processSegments?.[0]?.activityParts?.map((part) => part.type)).toEqual([
+    const liveLayout = projectReplyLayout({
+      sessionId: "session-resync",
+      visiblePage: {},
+      records: resyncedMessages,
+      phase: "waiting",
+      loading: false,
+    });
+    const liveView = liveLayout.turns.find((turn) => turn.role === "assistant");
+    const segmentParts = liveView?.role === "assistant" ? liveView.processSegments[0]?.parts : undefined;
+    expect(segmentParts?.map((part) => part.type)).toEqual([
       "thinking", "tool", "text", "cognitive", "delegation", "text",
     ]);
-    expect(liveView?.processSegments?.[0]?.activityParts?.map((part) =>
+    expect(segmentParts?.map((part) =>
       part.type === "text" || part.type === "thinking" || part.type === "cognitive"
         ? part.text
         : part.type === "delegation"
@@ -1863,84 +1869,77 @@ describe("WebUI composer sink binding", () => {
   // directly with their own sinks, so a misrouted or dropped callback
   // in the production binding (the inline object literal the composer
   // used to build) would not fail a test. The fix extracts
-  // the binding into `buildWebuiStreamLoopSink`, which the production
-  // shell now uses. This describe block exercises that helper with a
-  // recording state reducer so that:
-  //  - `accept` routed to `setStream(reduce(current, frame))` —
-  //    dropping this binding leaves the reducer out of the loop and
-  //    fails the `accept` assertion;
+  // the binding into `buildTurnStreamSink` over the reply frame port,
+  // which the production shell now uses. This describe block exercises
+  // that helper with a recording store so that:
+  //  - `accept` routes the frame to both the Turn reducer and the reply
+  //    port — dropping either binding leaves the slice out of the loop;
   //  - `recovering` updates `state.phase` only — confusing it with
-  //    `refuse` would write `phase: "refused"` instead of the
-  //    intended value;
-  //  - `replace` replaces `state.messages` without touching phase
-  //    — confusing it with `recovering` would drop the messages;
+  //    `fail` would write `phase: "refused"` instead of the intended value;
+  //  - `replace` replaces the reply records without touching phase —
+  //    confusing it with `recovering` would drop the records;
   //  - `fail` writes `phase: "refused"` and `refusal` — confusing
   //    either field fails the corresponding assertion.
-  type Reducer = (current: WebuiStreamState) => WebuiStreamState;
-  const recordingReducer = (log: Reducer[]): ((update: Reducer) => void) => {
-    return (update) => {
+  const createRecordingStore = <T,>(initial: T) => {
+    let state = initial;
+    const log: Array<(current: T) => T> = [];
+    const set = (update: (current: T) => T): void => {
       log.push(update);
+      state = update(state);
     };
+    return { set, get: () => state, log };
   };
 
-  it("binds the composer sink to the React state reducer correctly", () => {
-    const log: Reducer[] = [];
-    const setStream = recordingReducer(log);
-    const sink = buildWebuiStreamLoopSink(setStream, streamStateBundle);
+  it("binds the composer sink to the React state reducers correctly", () => {
+    const streamStore = createRecordingStore(initialTurnStreamState);
+    const replyStore = createRecordingStore(initialReplyStreamState);
+    const sink = buildTurnStreamSink(streamStore.set, createReplyStreamFramePort(replyStore.set));
 
-    // `accept` must reduce the current state with the frame.
+    // `accept` must reduce both the Turn state and the reply records.
     sink.accept({
       dataJson:
         '{"type":2,"agent_message":{"msg_id":"m1","msg_content":"hello","thinking_content":"thought"}}',
     });
-    expect(log).toHaveLength(1);
-    const applyResult = log[0]!(initialWebuiStreamState);
-    expect(applyResult.messages[0]).toEqual({
+    expect(streamStore.log).toHaveLength(1);
+    expect(replyStore.log).toHaveLength(1);
+    expect(replyStore.get().records[0]).toEqual({
       id: "m1",
       answer: "hello",
       thinking: "thought",
     });
-    expect(applyResult.phase).toBe("streaming");
-    log.length = 0;
+    expect(streamStore.get().phase).toBe("streaming");
+    const recordsAfterAccept = replyStore.get().records;
+    streamStore.log.length = 0;
+    replyStore.log.length = 0;
 
     // `recovering` must update phase without touching the rest.
     sink.recovering();
-    expect(log).toHaveLength(1);
-    const phaseResult = log[0]!({
-      ...initialWebuiStreamState,
-      messages: applyResult.messages,
-    });
-    expect(phaseResult.phase).toBe("reconnecting");
-    expect(phaseResult.messages).toEqual(applyResult.messages);
-    log.length = 0;
+    expect(streamStore.log).toHaveLength(1);
+    expect(streamStore.get().phase).toBe("reconnecting");
+    expect(replyStore.get().records).toEqual(recordsAfterAccept);
+    streamStore.log.length = 0;
 
-    // `replace` must replace messages without touching phase — and it is the
-    // adapter, not the loop, that projects the page it is handed.
+    // `replace` must replace the reply records without touching phase — and
+    // it is the adapter, not the loop, that projects the page it is handed.
     sink.replace({
       messages: [{ msgId: "loaded", role: "assistant", msgContent: "from server" }],
     });
-    expect(log).toHaveLength(1);
-    const messagesResult = log[0]!({
-      ...initialWebuiStreamState,
-      phase: "streaming",
-    });
-    expect(messagesResult.messages).toEqual([
+    expect(streamStore.log).toHaveLength(1);
+    expect(replyStore.log).toHaveLength(1);
+    expect(replyStore.get().records).toEqual([
       { id: "loaded", answer: "from server", thinking: "" },
     ]);
-    expect(messagesResult.phase).toBe("streaming");
-    log.length = 0;
+    expect(streamStore.get().phase).toBe("reconnecting");
+    streamStore.log.length = 0;
+    replyStore.log.length = 0;
 
     // `fail` must write phase: "refused" AND the refusal string —
     // the test asserts both fields so a binding that forgot to set
     // `phase` (or to write the refusal string) fails one of them.
     sink.fail({ origin: "transport", reason: "connection closed", acceptedFrames: 0 });
-    expect(log).toHaveLength(1);
-    const refuseResult = log[0]!({
-      ...initialWebuiStreamState,
-      phase: "streaming",
-    });
-    expect(refuseResult.phase).toBe("refused");
-    expect(refuseResult.refusal).toBe("connection closed");
+    expect(streamStore.log).toHaveLength(1);
+    expect(streamStore.get().phase).toBe("refused");
+    expect(streamStore.get().refusal).toBe("connection closed");
   });
 
   it("drives the actual loop with the production sink binding", async () => {
@@ -1950,19 +1949,24 @@ describe("WebUI composer sink binding", () => {
     // three reachable outcomes (resumed, refused, resynced). A
     // misbinding inside the helper would fail one of these assertions.
     const buildState = () => {
-      const log: Reducer[] = [];
-      let state = initialWebuiStreamState;
-      const setStream = (update: Reducer): void => {
-        log.push(update);
+      let state = initialTurnStreamState;
+      let reply = initialReplyStreamState;
+      const setStream = (update: (current: TurnStreamState) => TurnStreamState): void => {
         state = update(state);
       };
-      return { setStream, getState: () => state, log };
+      const setReply = (update: (current: ReplyStreamState) => ReplyStreamState): void => {
+        reply = update(reply);
+      };
+      return {
+        sink: () => buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
+        getState: () => state,
+        getReply: () => reply,
+      };
     };
 
     // Outcome 1 — resumed after a mid-stream drop.
     {
-      const { setStream, getState } = buildState();
-      const sink = buildWebuiStreamLoopSink(setStream, streamStateBundle);
+      const { sink, getState, getReply } = buildState();
       const sendMessage: WebuiClientMessageSender = vi.fn(
         async (_req, onFrame) => {
           onFrame({
@@ -1981,11 +1985,11 @@ describe("WebUI composer sink binding", () => {
       await loopWithProjection(
         { sendMessage, resumeSession },
         { sessionId: "s", message: "hi" },
-        sink,
+        sink(),
       );
       const final = getState();
       expect(final.phase).toBe("done");
-      expect(final.messages[0]?.id).toBe("m1");
+      expect(getReply().records[0]?.id).toBe("m1");
       // The cursor captured before the drop is preserved in state —
       // it's the only stable resumption point the loop has, so it
       // must not be wiped just because the resumed stream did not
@@ -1995,8 +1999,7 @@ describe("WebUI composer sink binding", () => {
 
     // Outcome 2 — refused without a cursor (no resume possible).
     {
-      const { setStream, getState } = buildState();
-      const sink = buildWebuiStreamLoopSink(setStream, streamStateBundle);
+      const { sink, getState } = buildState();
       const sendMessage: WebuiClientMessageSender = vi.fn(
         async (_req, _onFrame) => {
           throw new Error("WS dropped before any frame");
@@ -2005,7 +2008,7 @@ describe("WebUI composer sink binding", () => {
       await loopWithProjection(
         { sendMessage, resumeSession: undefined },
         { sessionId: "s", message: "hi" },
-        sink,
+        sink(),
       );
       const final = getState();
       expect(final.phase).toBe("refused");
@@ -2014,8 +2017,7 @@ describe("WebUI composer sink binding", () => {
 
     // Outcome 3 — resynced after a resume_overflow mid-flight.
     {
-      const { setStream, getState } = buildState();
-      const sink = buildWebuiStreamLoopSink(setStream, streamStateBundle);
+      const { sink, getState, getReply } = buildState();
       const sendMessage: WebuiClientMessageSender = vi.fn(
         async (_req, onFrame) => {
           onFrame({
@@ -2041,7 +2043,7 @@ describe("WebUI composer sink binding", () => {
       await loopWithProjection(
         { sendMessage, resumeSession, loadHistory },
         { sessionId: "s", message: "hi" },
-        sink,
+        sink(),
       );
       const final = getState();
       // Phase flipped to `reconnecting` mid-run, then back through
@@ -2054,14 +2056,14 @@ describe("WebUI composer sink binding", () => {
       // value stays `true` until the next `resume_overflow`-bearing
       // subscription resolves it.
       expect(final.phase).toBe("done");
-      expect(final.messages).toEqual([]);
+      expect(getReply().records).toEqual([]);
       expect(final.resumeRequired).toBe(true);
     }
   });
 });
 
 // Coverage of the production app-to-helper seam. The earlier binding
-// tests exercised `buildWebuiStreamLoopSink` and the loop that uses
+// tests exercised `buildTurnStreamSink` and the loop that uses
 // it; they did not exercise the React composer's submit handler at
 // `components/composer/WebuiComposer.tsx:723-788` (the seam where the component
 // assembles its
@@ -2910,11 +2912,17 @@ describe("WebUI composer sink-failure semantics", () => {
 // accept-throw-before-any-frame case does not.
 describe("WebUI composer transcriptIncomplete", () => {
   it("sets transcriptIncomplete when a sink failure happens after frames were accepted", async () => {
-    let state = initialWebuiStreamState;
+    let state = initialTurnStreamState;
+    let reply = initialReplyStreamState;
     const setStream = (
-      update: (current: WebuiStreamState) => WebuiStreamState,
+      update: (current: TurnStreamState) => TurnStreamState,
     ): void => {
       state = update(state);
+    };
+    const setReply = (
+      update: (current: ReplyStreamState) => ReplyStreamState,
+    ): void => {
+      reply = update(reply);
     };
     // The third frame is delivered by the transport, but the sink's
     // accept throws before the reducer sees it. We wire a sink
@@ -2927,7 +2935,8 @@ describe("WebUI composer transcriptIncomplete", () => {
       accept: (frame) => {
         acceptCount += 1;
         if (acceptCount >= 3) throw new Error("third accept blew up");
-        setStream((current) => reduceWebuiStreamFrame(current, frame));
+        setStream((current) => reduceTurnStreamFrame(current, frame));
+        setReply((current) => reduceReplyStreamFrame(current, frame));
       },
       begin: () => setStream((current) => ({ ...current, phase: "streaming" })),
       recovering: () => setStream((current) => ({ ...current, phase: "reconnecting" })),
@@ -2978,15 +2987,21 @@ describe("WebUI composer transcriptIncomplete", () => {
     // arrived before the failure — the reducer accumulated them
     // before the third `accept` threw. The third frame did not
     // reach the reducer, so it is not in the list.
-    expect(state.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
+    expect(reply.records.map((m) => m.id)).toEqual(["m1", "m2"]);
   });
 
   it("does not set transcriptIncomplete when the failure happens before any frame", async () => {
-    let state = initialWebuiStreamState;
+    let state = initialTurnStreamState;
+    let reply = initialReplyStreamState;
     const setStream = (
-      update: (current: WebuiStreamState) => WebuiStreamState,
+      update: (current: TurnStreamState) => TurnStreamState,
     ): void => {
       state = update(state);
+    };
+    const setReply = (
+      update: (current: ReplyStreamState) => ReplyStreamState,
+    ): void => {
+      reply = update(reply);
     };
     // A sink whose accept throws on the very first call. The
     // reducer never accepted a frame; `transcriptIncomplete` must
@@ -3025,7 +3040,7 @@ describe("WebUI composer transcriptIncomplete", () => {
     );
     expect(state.phase).toBe("refused");
     expect(state.transcriptIncomplete).toBe(false);
-    expect(state.messages).toEqual([]);
+    expect(reply.records).toEqual([]);
     expect(acceptCount).toBe(1);
   });
 
@@ -3094,18 +3109,18 @@ describe("WebUI composer transcriptIncomplete", () => {
   });
 
   it("tags the server's replayed user frame with role=user", () => {
-    let state = reduceWebuiStreamFrame(initialWebuiStreamState, {
+    let reply = reduceReplyStreamFrame(initialReplyStreamState, {
       dataJson:
         '{"type":2,"agent_message":{"msg_id":"msg-user-v1-abc","msg_content":"帮我画一只鹈鹕"}}',
     });
-    expect(state.messages).toHaveLength(1);
-    expect(state.messages[0]?.role).toBe("user");
+    expect(reply.records).toHaveLength(1);
+    expect(reply.records[0]?.role).toBe("user");
 
-    state = reduceWebuiStreamFrame(state, {
+    reply = reduceReplyStreamFrame(reply, {
       dataJson:
         '{"type":2,"agent_message":{"msg_id":"m-assistant","msg_content":"好的"}}',
     });
-    expect(state.messages[1]?.role).toBeUndefined();
+    expect(reply.records[1]?.role).toBeUndefined();
   });
 
   it("merges adjacent assistant messages into one transcript block", () => {
@@ -3113,15 +3128,15 @@ describe("WebUI composer transcriptIncomplete", () => {
     // round), each with its own thinking — the turn renders as a
     // single disclosure, so adjacent non-user groups collapse into one and
     // the render aggregates their facets.
-    const groups = groupWebuiTranscriptItems([
-      ...projectWebuiMessage({ msgId: "u1", role: "user", msgContent: "做" }),
-      ...projectWebuiMessage({
+    const groups = groupReplyTranscriptItems([
+      ...projectReplyMessage({ msgId: "u1", role: "user", msgContent: "做" }),
+      ...projectReplyMessage({
         msgId: "a1",
         thinkingContent: "第一段",
         toolCalls: [{ name: "read" }],
         msgContent: "中间",
       }),
-      ...projectWebuiMessage({
+      ...projectReplyMessage({
         msgId: "a2",
         thinkingContent: "第二段",
         toolCalls: [{ name: "write" }],
@@ -3140,7 +3155,7 @@ describe("WebUI composer transcriptIncomplete", () => {
     ]);
 
     const html = renderToStaticMarkup(
-      createElement(WebuiSessionTranscript, {
+      createElement(TranscriptWithStore, {
         sessionId: "merge-session",
       }),
     );
@@ -3151,7 +3166,7 @@ describe("WebUI composer transcriptIncomplete", () => {
 
   it("enriches a matched historical group view from every group item", () => {
     const html = renderToStaticMarkup(
-      createElement(WebuiSessionTranscript, {
+      createElement(TranscriptWithStore, {
         sessionId: "group-enrichment-session",
         initialMessages: {
           messages: [
@@ -3229,7 +3244,7 @@ describe("WebUI composer transcriptIncomplete", () => {
 
   it("renders the thinking block: history and live forms", () => {
     const history = renderToStaticMarkup(
-      createElement(WebuiThinkingBlock, {
+      createElement(ReplyThinkingBlock, {
         text: "推理过程",
         durationMs: 5000,
       }),
@@ -3239,7 +3254,7 @@ describe("WebUI composer transcriptIncomplete", () => {
     expect(history).not.toContain("webui-thinking-indicator");
 
     const live = renderToStaticMarkup(
-      createElement(WebuiThinkingBlock, {
+      createElement(ReplyThinkingBlock, {
         text: "推理过程",
         streaming: true,
         processingStartedAtMs: Date.now() - 5000,
@@ -3251,27 +3266,28 @@ describe("WebUI composer transcriptIncomplete", () => {
     expect(live).toContain(">5s<");
   });
 
-  it("ticks the turn clock in the 已执行 N 秒 row", () => {
+  it("ticks the turn clock in the 已执行 N 秒 summary", () => {
     const html = renderToStaticMarkup(
-      createElement(TurnElapsedRow, {
+      createElement(ReplyTurnProcess, {
         startedAtMs: Date.now() - 5000,
-        running: true,
+        active: true,
+        children: createElement("span", null, "body"),
       }),
     );
     expect(html).toContain("已执行 5 秒");
-    expect(
-      renderToStaticMarkup(
-        createElement(TurnElapsedRow, {
-          startedAtMs: Date.now(),
-          running: true,
-        }),
-      ),
-    ).toBe("");
+    const fresh = renderToStaticMarkup(
+      createElement(ReplyTurnProcess, {
+        startedAtMs: Date.now(),
+        active: true,
+        children: createElement("span", null, "body"),
+      }),
+    );
+    expect(fresh).toContain("已执行 0 秒");
   });
 
   it("renders the edited-files card for edit tools", () => {
     const html = renderToStaticMarkup(
-      createElement(WebuiToolResults, {
+      createElement(ReplyToolResults, {
         tools: [
           {
             tool_call_name: "edit_file",
@@ -3290,7 +3306,7 @@ describe("WebUI composer transcriptIncomplete", () => {
     expect(html).toContain("app.ts");
 
     const noEdits = renderToStaticMarkup(
-      createElement(WebuiToolResults, {
+      createElement(ReplyToolResults, {
         tools: [{ tool_call_name: "read", tool_call_args: "README.md" }],
       }),
     );
@@ -3524,8 +3540,8 @@ describe("WebUI stream loop · subscription lease discipline", () => {
   });
 
   it("seeds the live turn state from history when attaching", async () => {
-    let state = initialWebuiStreamState;
-    const setStream = (update: (current: WebuiStreamState) => WebuiStreamState): void => {
+    let state = initialTurnStreamState;
+    const setStream = (update: (current: TurnStreamState) => TurnStreamState): void => {
       state = update(state);
     };
     const loadHistory = vi.fn(async () => ({
@@ -3546,7 +3562,7 @@ describe("WebUI stream loop · subscription lease discipline", () => {
     const run = loopWithProjection(
       { resumeSession: parked.resumer, loadHistory },
       { sessionId: "lease-5", attachId: "turn-11" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      buildTurnStreamSink(setStream),
     );
     for (let tick = 0; tick < 8 && state.processingStartedAtMs === undefined; tick += 1)
       await Promise.resolve();
@@ -3574,16 +3590,24 @@ describe("WebUI stream loop · subscription lease discipline", () => {
  */
 describe("WebUI stream loop · superseded loop fencing", () => {
   const buildSharedStore = () => {
-    let state = initialWebuiStreamState;
-    const setStream = (update: (current: WebuiStreamState) => WebuiStreamState): void => {
+    let state = initialTurnStreamState;
+    let reply = initialReplyStreamState;
+    const setStream = (update: (current: TurnStreamState) => TurnStreamState): void => {
       state = update(state);
     };
-    return { setStream, getState: () => state };
+    const setReply = (update: (current: ReplyStreamState) => ReplyStreamState): void => {
+      reply = update(reply);
+    };
+    return {
+      sink: () => buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
+      getState: () => state,
+      getReply: () => reply,
+    };
   };
 
 
   it("drops a superseded loop's frames, phase and terminal frame", async () => {
-    const { setStream, getState } = buildSharedStore();
+    const { sink, getState } = buildSharedStore();
     const old = parkedResume();
     // The old loop parks here and never comes back on its own.
     loopWithProjection(
@@ -3592,7 +3616,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
         loadHistory: vi.fn(async () => ({ messages: [], hasMore: false })),
       },
       { sessionId: "fence-1", attachId: "turn-old" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      sink(),
     );
     for (let tick = 0; tick < 8 && old.handle.deliver === undefined; tick += 1)
       await Promise.resolve();
@@ -3602,7 +3626,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
     const newRun = loopWithProjection(
       { resumeSession: fresh.resumer },
       { sessionId: "fence-1", attachId: "turn-new" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      sink(),
     );
     for (let tick = 0; tick < 8 && fresh.handle.deliver === undefined; tick += 1)
       await Promise.resolve();
@@ -3628,7 +3652,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
   });
 
   it("keeps a superseded loop fenced after the newer lease is released", async () => {
-    const { setStream, getState } = buildSharedStore();
+    const { sink, getState } = buildSharedStore();
     const old = parkedResume();
     loopWithProjection(
       {
@@ -3636,7 +3660,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
         loadHistory: vi.fn(async () => ({ messages: [], hasMore: false })),
       },
       { sessionId: "fence-6", attachId: "turn-old" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      sink(),
     );
     for (let tick = 0; tick < 8 && old.handle.deliver === undefined; tick += 1)
       await Promise.resolve();
@@ -3645,7 +3669,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
     const newRun = loopWithProjection(
       { resumeSession: fresh.resumer },
       { sessionId: "fence-6", attachId: "turn-new" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      sink(),
     );
     for (let tick = 0; tick < 8 && fresh.handle.deliver === undefined; tick += 1)
       await Promise.resolve();
@@ -3727,7 +3751,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
     // A `[DONE]` frame releases the lease, but a `resume_overflow` seen in
     // the same batch still owes a resync. Fencing on "do I hold the lease"
     // would drop that resync and leave the stale transcript on screen.
-    const { setStream, getState } = buildSharedStore();
+    const { sink, getState, getReply } = buildSharedStore();
     const sendMessage: WebuiClientMessageSender = vi.fn(async (_req, onFrame) => {
       onFrame({
         dataJson: JSON.stringify({ type: "agent_message", agent_message: { msg_id: "m1", msg_content: "stale" } }),
@@ -3742,10 +3766,10 @@ describe("WebUI stream loop · superseded loop fencing", () => {
     await loopWithProjection(
       { sendMessage, resumeSession, loadHistory },
       { sessionId: "fence-3", message: "hello" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      sink(),
     );
     expect(loadHistory).toHaveBeenCalled();
-    expect(getState().messages).toEqual([]);
+    expect(getReply().records).toEqual([]);
     expect(getState().phase).toBe("done");
   });
 
@@ -3753,7 +3777,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
     // Refusal is a write to the same shared state as every frame, so it
     // carries the same fence. A loop that was replaced must not stamp the
     // new turn's phase as `refused` with the old turn's reason.
-    const { setStream, getState } = buildSharedStore();
+    const { sink, getState } = buildSharedStore();
     let failOldLoop: (() => void) | undefined;
     const oldResume: WebuiClientSessionResumer = vi.fn(
       async (_req, _onFrame) =>
@@ -3769,7 +3793,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
         loadHistory: vi.fn(async () => ({ messages: [], hasMore: false })),
       },
       { sessionId: "fence-8", attachId: "turn-old" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      sink(),
     );
     for (let tick = 0; tick < 8 && failOldLoop === undefined; tick += 1)
       await Promise.resolve();
@@ -3778,7 +3802,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
     const newRun = loopWithProjection(
       { resumeSession: fresh.resumer },
       { sessionId: "fence-8", attachId: "turn-new" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      sink(),
     );
     for (let tick = 0; tick < 8 && fresh.handle.deliver === undefined; tick += 1)
       await Promise.resolve();
@@ -3798,31 +3822,31 @@ describe("WebUI stream loop · superseded loop fencing", () => {
   });
 
   it("reports the generation it claimed so callers can check ownership", async () => {
-    const { setStream, getState } = buildSharedStore();
+    const { sink, getState } = buildSharedStore();
     const generation = await loopWithProjection(
       { sendMessage: vi.fn(async () => undefined) },
       { sessionId: "fence-9", message: "hello" },
-      buildWebuiStreamLoopSink(setStream, streamStateBundle),
+      sink(),
     );
     expect(generation).toBeTypeOf("number");
-    expect(ownsWebuiStreamGeneration(getState(), generation)).toBe(true);
+    expect(ownsTurnStreamGeneration(getState(), generation)).toBe(true);
 
     // A stop releases the lease and takes ownership away with it, so the
     // stopped loop's queued frames can no longer pass the fence.
-    const stopped = settleAbortedStream(getState());
-    expect(ownsWebuiStreamGeneration(stopped, generation)).toBe(false);
+    const stopped = settleAbortedTurnStream(getState());
+    expect(ownsTurnStreamGeneration(stopped, generation)).toBe(false);
     expect(stopped.subscription).toBeUndefined();
     expect(stopped.phase).toBe("done");
     expect(stopped.status).toBe("aborted");
   });
 
   it("stops the turn and drops the lease when there is no abort event to do it", async () => {
-    let state: WebuiStreamState = {
-      ...initialWebuiStreamState,
+    let state: TurnStreamState = {
+      ...initialTurnStreamState,
       phase: "streaming",
       subscription: { owner: "recovered", turnId: "turn-12", generation: 7 },
     };
-    const setStream = (update: (current: WebuiStreamState) => WebuiStreamState): void => {
+    const setStream = (update: (current: TurnStreamState) => TurnStreamState): void => {
       state = update(state);
     };
     const setSending = vi.fn();
@@ -3830,7 +3854,7 @@ describe("WebUI stream loop · superseded loop fencing", () => {
     // `session.abort`, so the stop button is the only thing that can
     // release the lease.
     const abortSession = vi.fn(async () => ({ success: true }));
-    await stopWebuiTurn({ abortSession, sessionId: "fence-4", isCurrent: () => true, setSending, settleStream: () => setStream(settleAbortedStream) });
+    await stopWebuiTurn({ abortSession, sessionId: "fence-4", isCurrent: () => true, setSending, settleStream: () => setStream(settleAbortedTurnStream) });
     expect(abortSession).toHaveBeenCalledWith({ id: "fence-4" });
     expect(setSending).toHaveBeenCalledWith(false);
     expect(state.subscription).toBeUndefined();
@@ -3855,19 +3879,18 @@ describe("WebUI stream loop · superseded loop fencing", () => {
 });
 
 /**
- * `WebuiSessionTranscript` now reads the stream slice through the application
- * store bindings (`useWebuiSessionStream`), so it needs the store provided.
- * This wrapper supplies one store for the suite's transcript renders — the
- * module-level runtime map it used to read is gone.
+ * `WebuiReplyTranscript` reads the stream and reply slices through the
+ * application store bindings, so it needs the store provided. This wrapper
+ * supplies one store for the suite's transcript renders.
  */
 const transcriptStore = createWebuiSessionStore();
 
-function WebuiSessionTranscript(
-  props: import("react").ComponentProps<typeof BaseWebuiSessionTranscript>,
+function TranscriptWithStore(
+  props: import("react").ComponentProps<typeof WebuiReplyTranscript>,
 ): ReturnType<typeof createElement> {
   return createElement(WebuiSessionStoreProvider, {
     store: transcriptStore,
-    children: createElement(BaseWebuiSessionTranscript, props),
+    children: createElement(WebuiReplyTranscript, props),
   });
 }
 
@@ -3894,7 +3917,7 @@ describe("canonical transcript page wins over the initial render seed", () => {
     await owner.loadPage("transcript-seed-refresh");
     const renderWithStore = () => renderToStaticMarkup(createElement(WebuiSessionStoreProvider, {
       store: refreshedStore,
-      children: createElement(BaseWebuiSessionTranscript, {
+      children: createElement(WebuiReplyTranscript, {
         sessionId: "transcript-seed-refresh",
         initialMessages: seed,
       }),

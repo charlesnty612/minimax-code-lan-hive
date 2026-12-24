@@ -2,7 +2,7 @@
 // the pin that keeps the last message in view.
 //
 // This was two `useLayoutEffect`s and three module helpers inside
-// `SessionTranscript.tsx`. The component renders; this owns the viewport.
+// the transcript container (`ReplyTranscript.public.tsx`). The component renders; this owns the viewport.
 //
 // The policy, which the component's comments used to carry:
 //

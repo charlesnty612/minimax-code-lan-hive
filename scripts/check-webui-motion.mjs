@@ -27,7 +27,7 @@ const BUSINESS_MOTION_STYLESHEET_EXCEPTIONS = new Set([
 ]);
 const BUSINESS_ANIMATION_EXCEPTIONS = {
   "features/account/ui/account.css": new Set(["signin-day-claimed"]),
-  "features/transcript/ui/transcript.css": new Set(["message-appear", "webui-turn-jump-flash"]),
+  "features/transcript/ui/transcript.css": new Set(["webui-turn-jump-flash"]),
 };
 const SHARED_ANIMATION_ENGINE_IMPORTS = new Map([["lottie-web", "ui/feedback.tsx"]]);
 const MOTION_DECLARATION = /(?:^|[;{]\s*)(?:transition(?:-[a-z-]+)?|animation(?:-[a-z-]+)?)\s*:/u;

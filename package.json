@@ -28,6 +28,7 @@
     "dev:webui": "pnpm --filter @mavis/webui dev",
     "check:webui-boundary": "node scripts/check-webui-boundary.mjs",
     "check:webui-dependency": "node scripts/check-webui-dependency.mjs",
+    "check:webui-retired": "node scripts/check-webui-retired.mjs",
     "check:webui-presentation": "node scripts/check-webui-presentation.mjs",
     "check:webui-motion": "node scripts/check-webui-motion.mjs",
     "check:webui-overlays": "node scripts/check-webui-overlays.mjs --strict",

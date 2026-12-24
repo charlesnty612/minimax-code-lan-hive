@@ -25,7 +25,7 @@
 //      behind.
 //
 // Every case drives `runWebuiStreamLoop` against the real store and the real
-// sink (`buildWebuiStreamLoopSink`), so the lease's visible effect — the
+// sink (`buildTurnStreamSink`), so the lease's visible effect — the
 // `subscription` field other bindings read — is what the assertions observe.
 
 import { describe, expect, it, vi } from "vitest";

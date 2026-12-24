@@ -876,7 +876,7 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
     const spark = shellRules.find((rule) => rule.body.includes("animation: webui-range-shine"));
     expect(spark?.context.some((entry) => /prefers-reduced-motion\s*:\s*no-preference/u.test(entry))).toBe(true);
 
-    // Eight rules across the stylesheets the shell imports. Deleting one of
+    // Six rules across the stylesheets the shell imports. Deleting one of
     // these is the failure mode this assertion exists for: the base rule would
     // keep animating for a user who asked for reduced motion. The exact list
     // is the point -- adding an animated rule without registering its override
@@ -886,7 +886,7 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
     // collapse their own duration tokens, so every surface that reads a
     // duration token stops moving at once. The rules below are the ones that
     // do not read a token.
-    expect(reducedMotion).toHaveLength(8);
+    expect(reducedMotion).toHaveLength(6);
     for (const rule of reducedMotion) {
       // Three ways to stop a motion, and all of them are the point. A rule
       // that names the property disables it outright; the motion foundations
@@ -904,10 +904,6 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
 
     const selectors = reducedMotion.map((rule) => rule.selector).sort();
     expect(selectors).toEqual([
-      // The transcript's own message entrance: it fades and lifts, so a reader
-      // who asked for reduced motion would otherwise watch every message
-      // arrive.
-      ".message-animate-in",
       // The account menu's daily check-in fly-out: it collapses and the
       // claimed day pulses, so both are named as one group.
       ".signin-card-collapsing, .signin-day-claimed-animation",
@@ -920,9 +916,6 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // shared surface duration, which already collapses; their reduced-motion
       // rule names the animation explicitly so a run never flashes.
       ".webui-markdown [data-webui-reply-run][data-webui-reveal], .webui-markdown-block-enter",
-      // The legacy streaming-text fade keeps its own override alongside its
-      // retained keyframe until the old renderer is removed.
-      ".webui-markdown-stream-new",
       // The shared motion foundation stops its loading pulse after one pass.
       ".webui-motion-loading",
       // The TurnNavigator jump: the destination message flashes once, so
@@ -992,7 +985,6 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
     // deleted here, since removing it is a visual-affecting cleanup that
     // belongs in its own change.
     expect(names.sort()).toEqual([
-      "message-appear",
       "signin-day-claimed",
       "webui-dropdown-in",
       // The shared surface's slide, and the slide for a popup that opened on
@@ -1007,9 +999,6 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // Streaming reply runs fade in per reveal slot, and a first-inserted
       // block fades once, both through this keyframe.
       "webui-markdown-reveal-fade",
-      // Streaming assistant text fades only newly appended characters in;
-      // recorded as a distinct effect in the motion inventory.
-      "webui-markdown-stream-reveal",
       // The shared motion foundations' own four: the panel enters, expands and
       // collapses, and the surface enters and leaves.
       "webui-motion-panel-collapse",

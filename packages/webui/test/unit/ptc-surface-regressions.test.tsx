@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { pendingPermissionFromEvent } from "../../src/client/projection/common/event-parsers.js";
 import { WebuiInteractionPanel } from "../../src/client/features/interactions/ui/InteractionPanel.public.js";
-import { WebuiAssistantBody } from "../../src/client/features/transcript/ui/AssistantBody.js";
+import { ReplyActivityGroup } from "../../src/client/features/reply-stream/ui/ReplyProcessBlocks.js";
+import { ptcErrorText } from "../../src/client/features/reply-stream/projection/ptc-blocks.js";
 import { toWebuiPendingPermissions } from "../../src/runtime/harness/result-conversion.js";
 import type { WebuiPendingPermission } from "../../src/shared/contracts/interactions.js";
 
@@ -97,23 +98,26 @@ describe("PTC permission surface", () => {
 });
 
 describe("PTC failed program row", () => {
-  it("shows the cleaned ptc_error text and never the raw tag", () => {
+  it("keeps the failed program row titled by description and projects only the cleaned ptc_error text", () => {
+    const tool = {
+      tool_call_name: "run_code",
+      tool_call_status: 3,
+      tool_call_args: JSON.stringify({ description: "抓取三条新闻" }),
+      tool_call_result_data:
+        '执行片段\n<ptc_error type="tool">工具参数不合法</ptc_error>\n之后',
+    };
+    // The row detail mounts on open (see reply-stream-static-render.test.tsx),
+    // so the static markup carries the row summary while the cleaned error
+    // text is pinned at the projection boundary.
     const html = renderToStaticMarkup(
-      createElement(WebuiAssistantBody, {
-        messageId: "m-1",
-        answers: [],
-        tools: [
-          {
-            tool_call_name: "run_code",
-            tool_call_status: 3,
-            tool_call_args: JSON.stringify({ description: "抓取三条新闻" }),
-            tool_call_result_data:
-              '执行片段\n<ptc_error type="tool">工具参数不合法</ptc_error>\n之后',
-          },
-        ],
+      createElement(ReplyActivityGroup, {
+        tools: [tool],
+        initiallyExpanded: true,
       }),
     );
-    expect(html).toContain("工具参数不合法");
+    expect(ptcErrorText(tool)).toBe("工具参数不合法");
+    expect(html).toContain('data-webui-tool-call="run_code"');
+    expect(html).toContain('data-webui-tool-status="error"');
     expect(html).not.toContain("ptc_error");
     // The row is titled with the program description, not the generic label.
     expect(html).toContain("抓取三条新闻");

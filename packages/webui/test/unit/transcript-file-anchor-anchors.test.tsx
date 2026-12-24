@@ -20,14 +20,14 @@ import { describe, it, expect } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { WebuiMarkdown, WebuiWorkspaceFileUrlProvider, webuiInlineMediaKind } from "../../src/client/features/transcript/ui/markdown.public.js";
+import { MarkdownDocument, MarkdownWorkspaceFileUrlProvider, markdownInlineMediaKind } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 import {
   parseMarkdownFileReference,
   type MarkdownFileReference,
 } from "../../src/client/features/markdown/contracts/file-reference.js";
 
 function render(source: string, onOpenFile?: (reference: MarkdownFileReference) => void): string {
-  return renderToStaticMarkup(createElement(WebuiMarkdown, { source, onOpenFile }));
+  return renderToStaticMarkup(createElement(MarkdownDocument, { source, onOpenFile }));
 }
 
 /** Visible text only — attribute values such as `href` must not count as text. */
@@ -39,7 +39,7 @@ function visibleText(html: string): string {
  * The references the rendered anchors carry: the path from
  * `data-webui-file-reference` and the line from the anchor's own `href`.
  *
- * `WebuiMarkdown` is a `memo(...)` wrapper around a view that uses hooks, so it
+ * `MarkdownDocument` is a `memo(...)` wrapper around a view that uses hooks, so it
  * can no longer be called as a plain function, and `renderToStaticMarkup` drops
  * event handlers. The payload the anchor carries is therefore read from the
  * markup — which is the observable outcome — and the click wiring is pinned
@@ -56,7 +56,7 @@ function anchorsIn(html: string): MarkdownFileReference[] {
 
 /** The component's own click wiring, which a server render cannot exercise. */
 const markdownSource = readFileSync(
-  new URL("../../src/client/features/transcript/ui/markdown.public.tsx", import.meta.url),
+  new URL("../../src/client/features/markdown/ui/MarkdownInlineView.tsx", import.meta.url),
   "utf8",
 );
 
@@ -145,16 +145,16 @@ describe("SPEC-C C-5 transcript file/line anchors", () => {
   });
 
   // ---------------------------------------------------------------------
-  // Two real defects found while verifying C-5. Both lived in
-  // `src/client/features/transcript/ui/markdown.tsx`. They were first pinned with `it.fails` so the
-  // suite stayed green while the bugs were live; both are now fixed, so the
-  // assertions below run as ordinary tests and guard the fix.
+  // Two real defects found while verifying C-5. Both lived in the markdown
+  // renderer. They were first pinned with `it.fails` so the suite stayed green
+  // while the bugs were live; both are now fixed, so the assertions below run
+  // as ordinary tests and guard the fix.
   //
   // Covered in depth by `markdown-autolink-double-anchor.test.tsx`, which
   // owns the regression coverage for both.
   // ---------------------------------------------------------------------
 
-  // markdown.tsx — the bare-text scanner's lookbehind `(?<![\w/:])` did not
+  // MarkdownDocument — the bare-text scanner's lookbehind `(?<![\w/:])` did not
   // exclude a preceding `.`, so the tail of `example.com/pkg/index.ts`
   // matched and opened as the bogus workspace-relative path
   // `com/pkg/index.ts`. The parser is innocent: handed the whole URL it
@@ -168,7 +168,7 @@ describe("SPEC-C C-5 transcript file/line anchors", () => {
     expect(anchorsIn(html)).toEqual([]);
   });
 
-  // markdown.tsx — the `link` branch re-entered `inline()` for the link's own
+  // MarkdownDocument — the `link` branch re-entered `inline()` for the link's own
   // label with `lexBareText` still true, so the label was re-lexed and the
   // autolink was emitted a second time inside itself: <a> inside <a>. The
   // branch now passes `false`, because marked already tokenized the label.
@@ -186,9 +186,9 @@ describe("media file links", () => {
 
   function renderServed(source: string): string {
     return renderToStaticMarkup(
-      createElement(WebuiWorkspaceFileUrlProvider, {
+      createElement(MarkdownWorkspaceFileUrlProvider, {
         build,
-        children: createElement(WebuiMarkdown, { source, onOpenFile: () => undefined }),
+        children: createElement(MarkdownDocument, { source, onOpenFile: () => undefined }),
       }),
     );
   }
@@ -235,7 +235,7 @@ describe("media file links", () => {
 
   it("renders music as an inline player and recognizes supported audio extensions", () => {
     for (const extension of ["mp3", "wav", "ogg", "m4a", "aac", "flac"]) {
-      expect(webuiInlineMediaKind(`out/song.${extension}`)).toBe("audio");
+      expect(markdownInlineMediaKind(`out/song.${extension}`)).toBe("audio");
     }
     const html = renderServed("[Music](out/song.wav)");
     expect(html).toContain('data-webui-file-media="audio"');
@@ -251,10 +251,10 @@ describe("media file links", () => {
   });
 
   it("decides by the extension, not by a substring of the path", () => {
-    expect(webuiInlineMediaKind("out/Photo.JPG")).toBe("image");
-    expect(webuiInlineMediaKind("out/clip.webm")).toBe("video");
-    expect(webuiInlineMediaKind("src/png-notes.ts")).toBeUndefined();
-    expect(webuiInlineMediaKind("out/notes.txt")).toBeUndefined();
-    expect(webuiInlineMediaKind("out/no-extension")).toBeUndefined();
+    expect(markdownInlineMediaKind("out/Photo.JPG")).toBe("image");
+    expect(markdownInlineMediaKind("out/clip.webm")).toBe("video");
+    expect(markdownInlineMediaKind("src/png-notes.ts")).toBeUndefined();
+    expect(markdownInlineMediaKind("out/notes.txt")).toBeUndefined();
+    expect(markdownInlineMediaKind("out/no-extension")).toBeUndefined();
   });
 });

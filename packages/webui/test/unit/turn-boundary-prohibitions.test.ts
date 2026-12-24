@@ -151,7 +151,7 @@ describe("prohibition 3 — the stream-phase value set is enumerated exactly onc
     expect(read("features/turn/contracts/interaction-phase-intents.ts")).toContain(
       'TurnStreamState["phase"]',
     );
-    expect(read("features/turn/contracts/turn-command-views.ts")).not.toContain("WebuiStreamState");
+    expect(read("features/turn/contracts/turn-command-views.ts")).not.toContain("TurnStreamState");
   });
 });
 

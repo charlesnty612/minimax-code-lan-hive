@@ -10,13 +10,13 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";
+import { MarkdownDocument } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 
 function render(source: string): string {
-  return renderToStaticMarkup(createElement(WebuiMarkdown, { source }));
+  return renderToStaticMarkup(createElement(MarkdownDocument, { source }));
 }
 
-/** The document `WebuiMarkdown` produced before highlighting existed. */
+/** The document `MarkdownDocument` produced before highlighting existed. */
 function expectedPlainDocument(lang: string, body: string): string {
   return (
     `<div data-webui-markdown="true" class="matrix-markdown webui-markdown">` +
@@ -44,7 +44,7 @@ function decodeEntities(value: string): string {
 
 describe("markdown code fence highlighting (C-1)", () => {
   it("renders streaming text in server markup without effects", () => {
-    const html = renderToStaticMarkup(createElement(WebuiMarkdown, { source: "合成首段。", streaming: true }));
+    const html = renderToStaticMarkup(createElement(MarkdownDocument, { source: "合成首段。" }));
     expect(html).toContain("合成首段。");
   });
   it("renders a registered language with hljs markup on the code element", () => {

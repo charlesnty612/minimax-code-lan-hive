@@ -32,7 +32,7 @@ production operation, public event, feature flag or host API was added.
 Arm A is not a re-implementation. The harness drives `decideWebuiSessionStart`, `claimWebuiLease`,
 `releaseWebuiSubscription`, `recheckWebuiSubscription`, `recoverMissedWebuiTurn`,
 `resolveWebuiSubscriptionRecheck`, `isWebuiSubscriptionProbeCurrent`, `matchesWebuiTerminalTurn`,
-`recogniseWebuiStreamPayload`, `reduceWebuiStreamFrame` and `applyFrameCursor` from
+the stream-control helpers from
 `client/conversation/` and `client/features/turn/`. **8 of 9** scenarios converge.
 
 ## Arm B0 — snapshot plus deltas on what the host offers today

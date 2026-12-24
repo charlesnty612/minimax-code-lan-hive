@@ -18,7 +18,7 @@
 //    is missing the turn looks stuck with no tool activity at all.
 //
 // The running row is a live-only view: `projectLiveGroupViews` only computes
-// `ptcProgramRunning` while `isTurnLive(streamPhase)`, so a persisted message
+// `ptcProgramRunning` while `isTurnStreamLive(streamPhase)`, so a persisted message
 // with a running outer part would additionally need the unit-level live
 // projection to mark it. The second case therefore drives a real streaming
 // turn (send, then an `agent_message` frame) rather than seeding history.

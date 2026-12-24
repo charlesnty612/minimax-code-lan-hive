@@ -360,7 +360,7 @@ marker from a copy of the request and re-counts zero.
 **Where the code lives:** `runtime/ptc-default-reader.ts` (authenticated read and
 subject check), `application/session/ptc-webui-default-{state,resolver,policy}.ts`
 (overlay, decision table, Session policy), and
-`client/features/transcript/projection/ptc-parts.ts` (transcript flattening).
+`client/features/reply-stream/projection/ptc-blocks.ts` (transcript flattening).
 
 ## The capability surface is pinned by a gate
 

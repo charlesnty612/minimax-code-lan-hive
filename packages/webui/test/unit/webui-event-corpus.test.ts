@@ -29,7 +29,7 @@ import {
   type WebuiEffectState,
 } from "../../src/client/features/turn/application/effect-reducer.js";
 import { eventSessionId } from "../../src/client/projection/common/event-parsers.js";
-import { initialWebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
+import { initialTurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 import type { WebuiRuntimeEvent } from "../../src/shared/contracts/stream.js";
 
 interface CorpusFixture {
@@ -104,7 +104,7 @@ function reduceFixture(
 }
 
 function initial(): WebuiEffectState {
-  return initialWebuiEffectState(initialWebuiStreamState);
+  return initialWebuiEffectState(initialTurnStreamState);
 }
 
 describe("the shared event corpus reaches the live WebUI reducer", () => {

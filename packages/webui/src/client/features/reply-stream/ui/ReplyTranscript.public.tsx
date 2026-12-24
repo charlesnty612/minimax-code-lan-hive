@@ -283,7 +283,7 @@ function WebuiReplyTranscriptView({
             liveByTurnId={liveByTurnId}
             revealAllocator={allocator}
           />
-          {turns.length === 0 ? synchronizationFailure : null}
+          {synchronizationFailure}
           {showAfterQuery ? <ReplyAfterQueryStreamingPlaceholder /> : null}
           {showThinking ? (
             <div className="webui-session-stream-status" data-webui-live-thinking="true">

@@ -5,11 +5,11 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";
+import { MarkdownDocument } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 import { parseMarkdownFileReference } from "../../src/client/features/markdown/contracts/file-reference.js";
 
 function render(source: string): string {
-  return renderToStaticMarkup(createElement(WebuiMarkdown, { source, onOpenFile: () => undefined }));
+  return renderToStaticMarkup(createElement(MarkdownDocument, { source, onOpenFile: () => undefined }));
 }
 
 /** Visible text only — an `href` attribute value is not text the reader sees. */
@@ -54,7 +54,8 @@ describe("markdown file references and ordinary text", () => {
   it("does not turn a Markdown link's URL into a file reference", () => {
     const html = render("[docs](https://example.com/pkg/index.ts)");
     expect(html).not.toContain("data-webui-file-reference");
-    expect(html).not.toContain("com/pkg/index.ts");
+    expect(html).not.toContain("webui-message-file-link");
+    expect(visibleText(html)).toBe("docs");
   });
 
   it("does not scan path-looking prose, while Markdown code spans still render as file references", () => {

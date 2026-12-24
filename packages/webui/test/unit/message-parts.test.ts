@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  groupTurnMessages,
-  projectMessageParts,
-  stripQuestionnaireResponse,
-} from "../../src/client/features/transcript/projection/message-parts.js";
-import { projectWebuiMessage } from "../../src/client/features/transcript/projection/message-projection.js";
+  projectReplyMessageParts,
+  stripReplyQuestionnaireResponse,
+} from "../../src/client/features/reply-stream/projection/message-blocks.js";
+import { projectReplyMessage } from "../../src/client/features/reply-stream/projection/message-blocks.js";
+import { groupReplyTranscriptItems } from "../../src/client/features/reply-stream/projection/reply-blocks.js";
 import {
   toolCallLabel,
   toolCallStatus,
@@ -12,7 +12,7 @@ import {
   toolCallIconCategory,
   WEBUI_TOOL_ICON_GROUPS,
   WEBUI_TOOL_DISPLAY_LABELS,
-} from "../../src/client/features/transcript/projection/tool-projection.js";
+} from "../../src/client/features/reply-stream/projection/tool-blocks.js";
 
 describe("message parts projection", () => {
   it("normalizes tool lifecycle states without inventing completion", () => {
@@ -76,7 +76,7 @@ describe("message parts projection", () => {
   it("keeps thinking, text, and tool calls in order", () => {
     const tool = { id: "tool-1", name: "bash" };
     expect(
-      projectMessageParts({
+      projectReplyMessageParts({
         msgId: "m1",
         thinkingContent: "先想",
         msgContent: "结果",
@@ -90,7 +90,7 @@ describe("message parts projection", () => {
   });
 
   it("projects standalone media tags instead of showing their raw XML", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "standalone-media",
       msgContent: '生成结果：<media type="png" src="/workspace/chart.png" caption="图表" /> 已完成。',
     });
@@ -105,7 +105,7 @@ describe("message parts projection", () => {
   });
 
   it("does not project media nested in a delivered-assets container twice", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "nested-media",
       msgContent: '<deliver-assets><media type="md" src="result.md" /></deliver-assets>',
     });
@@ -118,7 +118,7 @@ describe("message parts projection", () => {
   });
 
   it("preserves parts order for thinking, delegation, tools, and final text", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "ordered",
       parts: [
         { id: "think", type: "thinking", content: "Reasoning" },
@@ -133,7 +133,7 @@ describe("message parts projection", () => {
   });
 
   it("expands delegation parts arrays in their source order", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "delegation-array",
       parts: [{
         id: "delegation-batch",
@@ -150,21 +150,21 @@ describe("message parts projection", () => {
     ]);
   });
 
-  it("merges messages from one turn and disambiguates repeated part ids", () => {
-    const groups = groupTurnMessages([
-      { msgId: "m1", turnId: "turn-1", msgContent: "第一段" },
-      { msgId: "m2", turnId: "turn-1", msgContent: "第二段" },
+  it("groups messages from one turn into one reply row in source order", () => {
+    const groups = groupReplyTranscriptItems([
+      ...projectReplyMessage({ msgId: "m1", turnId: "turn-1", msgContent: "第一段" }),
+      ...projectReplyMessage({ msgId: "m2", turnId: "turn-1", msgContent: "第二段" }),
     ]);
     expect(groups).toHaveLength(1);
-    expect(groups[0]?.parts.map((part) => part.id)).toEqual([
-      "text",
-      "m2::text",
+    expect(groups[0]?.items.map((item) => item.kind === "assistant" ? item.text : undefined)).toEqual([
+      "第一段",
+      "第二段",
     ]);
-    expect(groups[0]?.messages).toHaveLength(2);
+    expect(groups[0]?.items.map((item) => item.messageId)).toEqual(["m1", "m2"]);
   });
 
   it("projects session.spawned and communication/delegation events", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "event-1",
       communicationInfosJson: JSON.stringify([
         {
@@ -191,11 +191,11 @@ describe("message parts projection", () => {
     ]);
   });
 
-  it("uses a separate group when no shared turn/query key exists", () => {
+  it("starts a new group when a user line separates assistant replies", () => {
     expect(
-      groupTurnMessages([
-        { msgId: "m1", msgContent: "one" },
-        { msgId: "m2", msgContent: "two" },
+      groupReplyTranscriptItems([
+        ...projectReplyMessage({ msgId: "m1", role: "assistant", msgContent: "one" }),
+        ...projectReplyMessage({ msgId: "m2", role: "user", msgContent: "two" }),
       ]),
     ).toHaveLength(2);
   });
@@ -222,7 +222,7 @@ describe("message parts projection", () => {
       "A: 做点实际的事",
     ].join("\n");
 
-    const stripped = stripQuestionnaireResponse(fullText);
+    const stripped = stripReplyQuestionnaireResponse(fullText);
     expect(stripped.content).toBe("Q: 现在想做什么？  \nA: 做点实际的事");
     expect(stripped.questionnaire).toEqual({
       requestId: "q-42",
@@ -249,7 +249,7 @@ describe("message parts projection", () => {
       "  </answers>",
       "</questionnaire-response>",
     ].join("\n");
-    const stripped = stripQuestionnaireResponse(xmlOnly);
+    const stripped = stripReplyQuestionnaireResponse(xmlOnly);
     expect(stripped.content).toBe("");
     expect(stripped.questionnaire?.answers).toEqual([
       { question: "step-goal", labels: ["opt-do-something"] },
@@ -257,7 +257,7 @@ describe("message parts projection", () => {
     ]);
   });
 
-  it("emits a questionnaire_response part from projectMessageParts", () => {
+  it("emits a questionnaire_response part from projectReplyMessageParts", () => {
     const fullText = [
       "<questionnaire-response>",
       "  <requestId>q-1</requestId>",
@@ -266,7 +266,7 @@ describe("message parts projection", () => {
       "Q: 现在想做什么？  ",
       "A: 做点实际的事",
     ].join("\n");
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "user-msg",
       role: "user",
       msgContent: fullText,
@@ -283,7 +283,7 @@ describe("message parts projection", () => {
   });
 
   it("parses communication-info answers without leaking raw XML", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "event-1",
       communicationInfosJson: JSON.stringify([
         {
@@ -312,14 +312,14 @@ describe("message parts projection", () => {
       "已生成文件：<path>src/components/Map View.tsx</path>",
       "<video-generation-options><duration>5</duration><ratio>16:9</ratio></video-generation-options>",
     ].join("\n");
-    const parts = projectMessageParts({ msgId: "path-message", msgContent: content });
+    const parts = projectReplyMessageParts({ msgId: "path-message", msgContent: content });
     expect(parts).toEqual([
       { id: "text", type: "text", content: "已生成文件：src/components/Map View.tsx" },
     ]);
   });
 
   it("runs special-message projection inside explicit text parts", () => {
-    const parts = projectMessageParts({
+    const parts = projectReplyMessageParts({
       msgId: "explicit-special",
       parts: [{
         id: "body",
@@ -343,7 +343,7 @@ describe("message parts projection", () => {
 /**
  * `normalizeWebuiClientMessage` is the one client-owned seam that sees raw wire
  * history, and its whole job is to rebuild a message the projection can trust.
- * `projectMessageParts` then reads `message.msgContent?.trimStart()` on the
+ * `projectReplyMessageParts` then reads `message.msgContent?.trimStart()` on the
  * strength of that, and calls `.replace` on the same value further down, so a
  * non-string that survives normalization raises a `TypeError` from inside the
  * transcript render.
@@ -366,18 +366,18 @@ describe("wire message normalization drops a non-string content field", () => {
   for (const [label, msgContent] of malformed) {
     it(`drops a top-level ${label} msgContent instead of throwing`, () => {
       const message = { msgId: `hostile-${label}`, role: "assistant", msgContent, timestamp: 1 };
-      expect(() => projectWebuiMessage(message as never)).not.toThrow();
+      expect(() => projectReplyMessage(message as never)).not.toThrow();
       // Dropped, not coerced: a number is not a message body, and rendering
       // "42" as a transcript row would be worse than rendering nothing.
-      expect(projectWebuiMessage(message as never)).toEqual([]);
+      expect(projectReplyMessage(message as never)).toEqual([]);
     });
 
     it(`drops a top-level ${label} thinkingContent instead of throwing`, () => {
-      // The same defect on the sibling field, which `projectMessageParts`
+      // The same defect on the sibling field, which `projectReplyMessageParts`
       // reaches through `message.thinkingContent?.trim()`. Fixed together
       // because they are the same conditional-spread bug in the same function.
       const message = { msgId: `hostile-think-${label}`, role: "assistant", msgContent: "ok", thinkingContent: msgContent, timestamp: 1 };
-      expect(() => projectWebuiMessage(message as never)).not.toThrow();
+      expect(() => projectReplyMessage(message as never)).not.toThrow();
     });
   }
 
@@ -390,21 +390,21 @@ describe("wire message normalization drops a non-string content field", () => {
   for (const [label, toolCalls] of malformedCollections) {
     it(`drops a non-array ${label} toolCalls instead of throwing`, () => {
       // The same conditional-spread defect on the collection fields:
-      // `projectMessageParts` reached `(message.toolCalls ?? []).entries`.
+      // `projectReplyMessageParts` reached `(message.toolCalls ?? []).entries`.
       const message = { msgId: `hostile-tools-${label}`, role: "assistant", msgContent: "ok", toolCalls, timestamp: 1 };
-      expect(() => projectWebuiMessage(message as never)).not.toThrow();
+      expect(() => projectReplyMessage(message as never)).not.toThrow();
     });
   }
 
   it("drops a non-array parts field instead of throwing", () => {
     const message = { msgId: "hostile-parts", role: "assistant", msgContent: "ok", parts: "not-a-list", timestamp: 1 };
-    expect(() => projectWebuiMessage(message as never)).not.toThrow();
+    expect(() => projectReplyMessage(message as never)).not.toThrow();
   });
 
   it("still keeps a well-formed string content field", () => {
     // The control that stops the drop above from passing by discarding every
     // message: normalization has to keep the content it is asked to keep.
-    const items = projectWebuiMessage({ msgId: "ok-1", role: "assistant", msgContent: "Plain answer", timestamp: 1 } as never);
+    const items = projectReplyMessage({ msgId: "ok-1", role: "assistant", msgContent: "Plain answer", timestamp: 1 } as never);
     expect(items).toHaveLength(1);
     expect(JSON.stringify(items)).toContain("Plain answer");
   });
@@ -412,7 +412,7 @@ describe("wire message normalization drops a non-string content field", () => {
   it("still promotes a string content field out of rawJson", () => {
     // The path the seam exists for: a persisted snake_case body has to survive
     // the rebuild as a camelCase `msgContent`.
-    const items = projectWebuiMessage({
+    const items = projectReplyMessage({
       msgId: "ok-raw",
       role: "assistant",
       rawJson: JSON.stringify({ msg_content: "Persisted answer" }),
@@ -421,7 +421,7 @@ describe("wire message normalization drops a non-string content field", () => {
   });
 
   it("still omits a serialized todo_updated event from the transcript", () => {
-    expect(projectMessageParts({
+    expect(projectReplyMessageParts({
       msgId: "todo-event",
       role: "assistant",
       msgContent: JSON.stringify({ eventType: "todo_updated", todos: [] }),
@@ -437,7 +437,7 @@ describe("wire message normalization drops a non-string content field", () => {
     //   attachments={"a":1}  -> TypeError: attachments is not iterable
     for (const attachments of [{ a: 1 }, 42, true, "str"] as unknown[]) {
       expect(() =>
-        projectWebuiMessage({ msgId: "bad-attachments", role: "assistant", msgContent: "ok", attachments } as never),
+        projectReplyMessage({ msgId: "bad-attachments", role: "assistant", msgContent: "ok", attachments } as never),
       ).not.toThrow();
     }
   });
@@ -445,7 +445,7 @@ describe("wire message normalization drops a non-string content field", () => {
   it("renders one PTC media attachment in history and live parts, without a second row for the note", () => {
     const mediaTag = '<media src="https://example.invalid/a.png" name="a.png" />';
     const note = "[Image: original 100x100, displayed at 50x50. The model should see the sizes.]";
-    const history = projectMessageParts({
+    const history = projectReplyMessageParts({
       msgId: "ptc-media-history",
       role: "assistant",
       msgContent: `看这张图\n${mediaTag}\n${note}`,
@@ -458,7 +458,7 @@ describe("wire message normalization drops a non-string content field", () => {
     // The note is text, not a second attachment and not a second asset row.
     expect(history.filter((part) => part.type === "asset_list")).toHaveLength(1);
 
-    const live = projectMessageParts({
+    const live = projectReplyMessageParts({
       msgId: "ptc-media-live",
       role: "assistant",
       parts: [
@@ -476,7 +476,7 @@ describe("wire message normalization drops a non-string content field", () => {
     // (`customType: "ptc_compaction_reminder"`) in canonical history, never as a
     // display message. This fixture pins the projection side of that contract:
     // if the marker ever reaches the message parts, it still produces no row.
-    const items = projectWebuiMessage({
+    const items = projectReplyMessage({
       msgId: "ptc-compaction-marker",
       role: "assistant",
       msgContent: "",
@@ -488,7 +488,7 @@ describe("wire message normalization drops a non-string content field", () => {
   });
 
   it("keeps a real attachments array working", () => {
-    const items = projectWebuiMessage({
+    const items = projectReplyMessage({
       msgId: "ok-attachments",
       role: "user",
       msgContent: "see this",

@@ -12,6 +12,8 @@ import { shellElement } from "./support/shell-fixture.js";
 import type { WebuiClientMessage, WebuiClientMessagePage } from "../../src/client/features/transcript/contracts/message-view.js";
 
 import { createWebuiSessionStore } from "../../src/client/application/session-store.js";
+import { initialTurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
+import type { ReplyObservedRecord } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
 import { readWebuiSource, squashWhitespace } from "./support/source-text.js";
 import type { WebuiUsageQuotaResult } from "../../src/shared/contracts/usage-quota.js";
 
@@ -32,51 +34,42 @@ function sessionShell(opts: {
   // exactly this instance. A fresh store starts clean, so each
   // test sees no prior turn on the key.
   const sessionStore = createWebuiSessionStore();
+  const records: ReplyObservedRecord[] = [
+    ...(opts.streamUserText
+      ? [{
+          id: "stream-user-1",
+          answer: opts.streamUserText,
+          thinking: "",
+          role: "user" as const,
+          timestamp: Date.now(),
+        }]
+      : []),
+    ...(opts.streamAssistantAnswer || opts.streamAssistantParts?.length
+      ? [{
+          id: "stream-assistant-1",
+          answer: opts.streamAssistantAnswer ?? "",
+          thinking: opts.streamAssistantThinking ?? "",
+          ...(opts.streamAssistantParts ? { parts: opts.streamAssistantParts } : {}),
+          timestamp: Date.now(),
+        }]
+      : []),
+  ];
   sessionStore.updateSession(SESSION_ID, (current) => ({
     ...current,
     sending: opts.streamingPhase
       ? opts.streamingPhase !== "refused" && opts.streamingPhase !== "error"
       : false,
     stream: {
-      phase: opts.streamingPhase ?? "idle",
-      messages: opts.streamUserText
-        ? [
-            {
-              id: "stream-user-1",
-              answer: opts.streamUserText,
-              thinking: "",
-              role: "user" as const,
-              timestamp: Date.now(),
-            },
-            ...(opts.streamAssistantAnswer || opts.streamAssistantParts?.length
-              ? [{
-                  id: "stream-assistant-1",
-                  answer: opts.streamAssistantAnswer ?? "",
-                  thinking: opts.streamAssistantThinking ?? "",
-                  ...(opts.streamAssistantParts ? { parts: opts.streamAssistantParts } : {}),
-                  timestamp: Date.now(),
-                }]
-              : []),
-          ]
-        : opts.streamAssistantAnswer || opts.streamAssistantParts?.length
-          ? [{
-              id: "stream-assistant-1",
-              answer: opts.streamAssistantAnswer ?? "",
-              thinking: opts.streamAssistantThinking ?? "",
-              ...(opts.streamAssistantParts ? { parts: opts.streamAssistantParts } : {}),
-              timestamp: Date.now(),
-            }]
-          : [],
-      runtimeEvents: [],
-      actionDeltas: [],
+      ...initialTurnStreamState,
       workspaceProgress: current.stream.workspaceProgress,
-      resumeRequired: false,
+      phase: opts.streamingPhase ?? "idle",
       transcriptIncomplete: opts.transcriptIncomplete === true,
       ...(opts.streamRefusal ? { refusal: opts.streamRefusal } : {}),
       ...(opts.streamingPhase === "streaming"
         ? { processingStartedAtMs: Date.now() - 1000 }
         : {}),
     },
+    reply: { records },
   }));
   return renderToStaticMarkup(
     shellElement({
@@ -404,7 +397,7 @@ describe("WebUI transcript widget wiring", () => {
     expect(replying).toContain(loaderGeometry);
   });
 
-  it("renders MessageAfterQueryStreamingPlaceholder while waiting on a pending user turn", () => {
+  it("renders ReplyAfterQueryStreamingPlaceholder while waiting on a pending user turn", () => {
     const html = sessionShell({
       streamingPhase: "waiting",
       streamUserText: "我说一句",

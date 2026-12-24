@@ -22,11 +22,11 @@ prevent. Paths below are relative to `packages/webui/src/client/`.
 | --- | --- |
 | Decide whether a file is image/video/audio | `features/workspace/projection/media-preview.ts` (`mediaKind`, `isMediaContent`) |
 | Serve a workspace file's bytes | `workspacePort.workspaceFileUrl({ workspaceDir, path })` from `features/workspace/contracts/workspace-port.ts`; never build a fetch route or a base64 bridge for a file the panel can already open |
-| URL builder inside the transcript | `WebuiWorkspaceFileUrlProvider` in `features/transcript/ui/markdown.public.tsx`, mounted once at the transcript root by `SessionTranscript` |
-| Render media for a path | `WebuiFileMedia` → `WebuiMessageFileMedia` (`markdown.public.tsx`), kind by `webuiInlineMediaKind` |
+| URL builder inside the transcript | `MarkdownWorkspaceFileUrlProvider` in `features/markdown/ui/MarkdownDocument.public.tsx`, mounted once at the transcript root by `WebuiReplyTranscript` |
+| Render media for a path | `MarkdownFileMedia` (`features/markdown/ui/MarkdownDocument.public.tsx`), kind by `markdownInlineMediaKind` |
 | Per-file glyph | `WebuiIconFileForName({ fileName })` in `shell/icons.tsx`; the extension-to-glyph table is module-private there, so add or change a mapping through that helper |
-| File reference in prose | `fileReferenceAnchor` + `parseWebuiMessageFileReference` (`markdown.public.tsx`) |
-| Files the reply produced | delivered-asset rows in `features/transcript/ui/AssistantBody.tsx` |
+| File reference in prose | `parseMarkdownFileReference` (`features/markdown/contracts/file-reference.ts`) with inline link rules in `features/markdown/projection/inline-rules.ts` |
+| Files the reply produced | delivered-asset rows in `features/reply-stream/ui/ReplyProcessSummary.tsx` |
 
 **Decide once, in one exported helper.** A mapping belongs in a module-level table behind one named
 function with a stated fallback (`WebuiIconFileForName` falls back to `IconFile`; `webuiInlineMediaKind`
@@ -36,10 +36,10 @@ returns nothing for a non-media path). Call sites call the helper; they never ca
 
 **Install once, then enumerate the surfaces.** `WebuiIconDiffFile` delegates to the same table, so diff
 cards, stat rows and the tab strip pick a new mapping up for free. Media has two independently rendered
-surfaces, and both matter: `fileReferenceAnchor` (a reference in the prose) and `AssistantBody`'s
+surfaces, and both matter: a reference in the prose (`MarkdownInlineView`) and `ReplyAssistantBody`'s
 delivered-asset row (`li.webui-delivered-asset`) — the reply's own file list, which is what a screenshot
-of a reply usually shows. One `WebuiFileMedia({ path })` serves both; wiring only the prose path leaves
-the more common surface unchanged. Threading a prop through six `<WebuiMarkdown>` call sites instead of
+of a reply usually shows. One `MarkdownFileMedia({ path })` serves both; wiring only the prose path leaves
+the more common surface unchanged. Threading a prop through six `<MarkdownDocument>` call sites instead of
 mounting the provider once is the wrong shape.
 
 **Degrade instead of failing.** An absent builder renders the old link-only behaviour; a failed load

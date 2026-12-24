@@ -1,7 +1,7 @@
 /*
  * The published markdown renderer's appearance (ADR 0028 § Shared contracts).
  *
- * `WebuiMarkdown` is a published module: the transcript renders it, and so do
+ * `MarkdownDocument` is a published module: the transcript renders it, and so do
  * the interactions panel and the workspace's file preview. Its appearance was
  * the transcript's stylesheet's, so two of its three callers were drawing a
  * surface another business owned.
@@ -331,19 +331,7 @@
   .webui-markdown-block-enter {
     animation: webui-markdown-reveal-fade var(--webui-motion-duration-surface) var(--webui-motion-ease-enter) both;
   }
-  /* Newly appended streaming text enters softly; overlapping chunks are at
-   * different points of this short ramp, so the tail fades out as output
-   * advances. The renderer removes the spans after the animation window, and
-   * the central reduced-motion rules collapse the duration token. */
-  .webui-markdown-stream-new {
-    animation: webui-markdown-stream-reveal var(--webui-motion-duration-surface) var(--webui-motion-ease-enter) both;
-  }
-  @keyframes webui-markdown-stream-reveal {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
   @media (prefers-reduced-motion: reduce) {
-    .webui-markdown-stream-new { animation: none; }
     .webui-markdown [data-webui-reply-run][data-webui-reveal],
     .webui-markdown-block-enter { animation: none; }
   }

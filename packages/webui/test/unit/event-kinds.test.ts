@@ -116,15 +116,18 @@ describe("no second enumeration site can exist", () => {
   it("the registry is the only projection module that names them", () => {
     // The same claim over the projection layer, so a new site cannot be added in
     // a third file without this failing. `effect-reducer.ts` is the documented
-    // exception for the reason above; `message-parts.ts` names a *message* kind,
-    // not a runtime event kind, so it is excluded by matching only the three
-    // event namespaces.
+    // exception for the reason above. `message-blocks.ts` is the successor of
+    // `message-parts.ts` and names message-block kinds
+    // (`questionnaire.response` and friends), not runtime event kinds; that
+    // scope is covered by `goal-interaction-prohibitions.test.ts`. The two
+    // reply projections checked here replace `message-projection.ts` and
+    // `transcript-projection.ts`.
     const files = [
       "projection/common/event-parsers.ts",
       "features/goal/projection/goal-state.ts",
       "features/interactions/projection/questionnaire-state.ts",
-      "features/transcript/projection/message-projection.ts",
-      "features/transcript/projection/transcript-projection.ts",
+      "features/reply-stream/projection/reply-blocks.ts",
+      "features/reply-stream/projection/reply-layout.ts",
     ];
     const literal = /"(?:thread_goal|permission|questionnaire)\.[a-z_.]+"/u;
     for (const file of files) {

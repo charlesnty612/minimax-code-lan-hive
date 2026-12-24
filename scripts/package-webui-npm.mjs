@@ -127,7 +127,7 @@ const client = await build({
   platform: "browser",
   // Code splitting is load-bearing, not an optimisation: without it esbuild
   // inlines every dynamically imported module into `client.js`. The
-  // transcript lazily loads the diagram library (`webui-mermaid.tsx`'s
+  // transcript lazily loads the diagram library (`MermaidDiagram.public.tsx`'s
   // `import("mermaid")`), and the composer's slash palette is already a
   // dynamic import — inlining either would put the whole library in the
   // entry. Chunks land under `assets/`, the prefix the loopback service's

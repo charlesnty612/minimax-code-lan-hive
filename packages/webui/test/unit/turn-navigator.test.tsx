@@ -5,7 +5,7 @@
 // `data-mode` / `data-hidden` flags the parent uses to drive the strip
 // visibility. The brief lists 17 testids; this file covers them all.
 //
-// The second half covers the integrator helpers `SessionTranscript` exports:
+// The second half covers the integrator helpers `ReplyTranscript` exports:
 // the hover-preview projection, the tick→message anchor selector, and the
 // reveal effect. The projection is fed groups built by the REAL message
 // projection, so the shapes are the ones the transcript renders, not hand
@@ -21,9 +21,8 @@ import {
   revealTurnNavigatorAnchor,
   turnNavigatorAnchorSelector,
   TURN_NAVIGATOR_FLASH_CLASS,
-} from "../../src/client/features/transcript/ui/SessionTranscript.js";
-import { projectWebuiMessage } from "../../src/client/features/transcript/projection/message-projection.js";
-import { groupWebuiTranscriptItems } from "../../src/client/features/transcript/projection/transcript-projection.js";
+} from "../../src/client/features/reply-stream/ui/ReplyTranscript.public.js";
+import { buildReplyTurns } from "../../src/client/features/reply-stream/projection/reply-blocks.js";
 
 const baseTurns = [
   { id: "turn-1", state: "default" as const },
@@ -34,33 +33,35 @@ const baseTurns = [
 
 /** Two full turns through the real projection: user question, then the
  *  assistant block (thinking + answer) the strip lists a tick for. */
-const navigatorGroups = groupWebuiTranscriptItems([
-  ...projectWebuiMessage({
-    msgId: "nav-user-1",
-    role: "user",
-    msgContent: "第一问",
-    timestamp: new Date(2026, 9, 26, 12, 30).getTime(),
-  }),
-  ...projectWebuiMessage({
-    msgId: "nav-assistant-1",
-    role: "assistant",
-    thinkingContent: "先推理",
-    msgContent: "第一答",
-    timestamp: new Date(2026, 9, 26, 12, 34).getTime(),
-  }),
-  ...projectWebuiMessage({
-    msgId: "nav-user-2",
-    role: "user",
-    msgContent: "第二问",
-    timestamp: new Date(2026, 9, 26, 12, 40).getTime(),
-  }),
-  ...projectWebuiMessage({
-    msgId: "nav-assistant-2",
-    role: "assistant",
-    msgContent: "  \n第二答第一行\n后面几行不进摘要",
-    timestamp: new Date(2026, 9, 26, 12, 44).getTime(),
-  }),
-]);
+const navigatorTurns = buildReplyTurns({
+  messages: [
+    {
+      msgId: "nav-user-1",
+      role: "user",
+      msgContent: "第一问",
+      timestamp: new Date(2026, 9, 26, 12, 30).getTime(),
+    },
+    {
+      msgId: "nav-assistant-1",
+      role: "assistant",
+      thinkingContent: "先推理",
+      msgContent: "第一答",
+      timestamp: new Date(2026, 9, 26, 12, 34).getTime(),
+    },
+    {
+      msgId: "nav-user-2",
+      role: "user",
+      msgContent: "第二问",
+      timestamp: new Date(2026, 9, 26, 12, 40).getTime(),
+    },
+    {
+      msgId: "nav-assistant-2",
+      role: "assistant",
+      msgContent: "  \n第二答第一行\n后面几行不进摘要",
+      timestamp: new Date(2026, 9, 26, 12, 44).getTime(),
+    },
+  ],
+});
 
 describe("TurnNavigator", () => {
   it("emits the root, strip, and tick testids", () => {
@@ -141,11 +142,11 @@ describe("TurnNavigator", () => {
   });
 });
 
-describe("TurnNavigator integration helpers (SessionTranscript)", () => {
+describe("TurnNavigator integration helpers (ReplyTranscript)", () => {
   it("builds the hover preview from the real groups: index, time, both neighbouring queries, first answer line", () => {
     const preview = projectTurnNavigatorPreview({
       turnId: "nav-assistant-1",
-      groups: navigatorGroups,
+      turns: navigatorTurns,
     });
     // The timestamp is built from a local-time Date, so the formatted value is
     // stable on every timezone the suite runs on.
@@ -161,7 +162,7 @@ describe("TurnNavigator integration helpers (SessionTranscript)", () => {
   it("numbers the second assistant turn like the strip does and omits a missing next query", () => {
     const preview = projectTurnNavigatorPreview({
       turnId: "nav-assistant-2",
-      groups: navigatorGroups,
+      turns: navigatorTurns,
     });
     expect(preview?.title).toBe("第 2 轮");
     expect(preview?.previousQuery).toBe("第二问");
@@ -173,23 +174,25 @@ describe("TurnNavigator integration helpers (SessionTranscript)", () => {
   it("returns null for ids the strip lists no tick for", () => {
     // A user block is not a tick, and an unknown id is not a turn at all.
     expect(
-      projectTurnNavigatorPreview({ turnId: "nav-user-1", groups: navigatorGroups }),
+      projectTurnNavigatorPreview({ turnId: "nav-user-1", turns: navigatorTurns }),
     ).toBeNull();
     expect(
-      projectTurnNavigatorPreview({ turnId: "missing", groups: navigatorGroups }),
+      projectTurnNavigatorPreview({ turnId: "missing", turns: navigatorTurns }),
     ).toBeNull();
   });
 
   it("caps a long first answer line for the preview card", () => {
-    const groups = groupWebuiTranscriptItems([
-      ...projectWebuiMessage({ msgId: "u", role: "user", msgContent: "问" }),
-      ...projectWebuiMessage({
-        msgId: "a",
-        role: "assistant",
-        msgContent: "长".repeat(300),
-      }),
-    ]);
-    const response = projectTurnNavigatorPreview({ turnId: "a", groups })?.response;
+    const turns = buildReplyTurns({
+      messages: [
+        { msgId: "u", role: "user", msgContent: "问" },
+        {
+          msgId: "a",
+          role: "assistant",
+          msgContent: "长".repeat(300),
+        },
+      ],
+    });
+    const response = projectTurnNavigatorPreview({ turnId: "a", turns })?.response;
     expect(response).toBeDefined();
     expect(response!.length).toBe(120);
     expect(response!.endsWith("…")).toBe(true);
@@ -201,7 +204,7 @@ describe("TurnNavigator integration helpers (SessionTranscript)", () => {
         turns: baseTurns,
         preview: projectTurnNavigatorPreview({
           turnId: "nav-assistant-1",
-          groups: navigatorGroups,
+          turns: navigatorTurns,
         }),
       }),
     );

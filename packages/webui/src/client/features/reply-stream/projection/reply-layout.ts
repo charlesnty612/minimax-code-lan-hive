@@ -115,9 +115,16 @@ function mergeObservedMessages(
       indexById.set(messages[index]!.msgId, index);
   };
   const retainedById = new Map((retainedMessages ?? []).map((record) => [record.id, record]));
-  const source = messageSource === "history"
+  const sourceRecords = messageSource === "history"
     ? records.map((record) => retainedById.get(record.id) ?? record)
     : records;
+  const sourceIds = new Set(sourceRecords.map((record) => record.id));
+  // Retained observed content stays visible until durable history covers it,
+  // even after the live records reset for the next turn.
+  const source = [
+    ...(retainedMessages ?? []).filter((record) => !sourceIds.has(record.id)),
+    ...sourceRecords,
+  ];
   for (let recordIndex = 0; recordIndex < source.length; recordIndex += 1) {
     const record = source[recordIndex]!;
     if (record.isGoal && record.id.startsWith("thread-goal-")) {
@@ -208,7 +215,7 @@ export function projectReplyLayout(input: ReplyLayoutInput): ReplyLayout {
     const live: { streaming: boolean; processingStartedAtMs?: number; ptcProgramRunning?: boolean; interrupted?: boolean } = {
       streaming: turnLive && input.phase === "streaming",
       ...(input.processingStartedAtMs !== undefined ? { processingStartedAtMs: input.processingStartedAtMs } : {}),
-      ...(own.some((record) => hasHiddenRunningPtcProgram(recordPtcParts(record)))
+      ...(turnLive && own.some((record) => hasHiddenRunningPtcProgram(recordPtcParts(record)))
         ? { ptcProgramRunning: true }
         : {}),
       ...(!turnLive && (
@@ -219,7 +226,9 @@ export function projectReplyLayout(input: ReplyLayoutInput): ReplyLayout {
     liveByTurnId.set(turn.id, live);
   }
   const trailingLiveTurnId = liveTurnIds.length > 0 ? liveTurnIds[liveTurnIds.length - 1] : undefined;
+  const lastTurn = turns[turns.length - 1];
   const liveActivityTurnId = pending.length === 0 && trailingLiveTurnId &&
+    lastTurn?.role === "assistant" && lastTurn.id === trailingLiveTurnId &&
     liveByTurnId.has(trailingLiveTurnId) ? trailingLiveTurnId : undefined;
   if (liveActivityTurnId !== undefined) {
     const active = liveByTurnId.get(liveActivityTurnId)!;

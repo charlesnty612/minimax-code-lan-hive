@@ -195,10 +195,6 @@
       "disposition": "managed",
       "note": "rewind preview uses WebuiDialog and its fixed shared actions slot"
     },
-    "features/transcript/ui/MessageItem.tsx": {
-      "disposition": "managed",
-      "note": "fork dialog uses WebuiDialog and mounts only while active"
-    },
     "features/reply-stream/ui/ReplyTurnRow.tsx": {
       "disposition": "managed",
       "note": "fork dialog uses WebuiDialog and mounts only while active; copy-as-session uses the shared dialog"

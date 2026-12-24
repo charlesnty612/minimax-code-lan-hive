@@ -8,7 +8,7 @@
 // being re-derived from a peer's private projection.
 //
 // The reducers, the frame sink and the lease decisions stay in
-// `stream-state.ts`: a peer reads the stream's status, it does not drive it.
+// `turn-stream.ts` and `turn-stream-sink.ts`: a peer reads the stream's status, it does not drive it.
 
 import { recordValue } from "../../../contracts/value-readers.js";
 

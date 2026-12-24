@@ -15,7 +15,7 @@ import {
 } from "../../src/client/shell/ConnectionStatus.js";
 import { createWebuiSessionStore } from "../../src/client/application/session-store.js";
 import { WebuiSessionStoreProvider } from "../../src/client/bindings/application-context.js";
-import type { WebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
+import type { TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 
 /**
  * One application store for this suite. It replaces the module-level runtime
@@ -39,7 +39,7 @@ function ConnectionStatus(props: ConnectionStatusProps): ReactElement {
  */
 function seed(
   sessionId: string,
-  patch: Partial<Pick<WebuiStreamState, "phase" | "refusal" | "status">>,
+  patch: Partial<Pick<TurnStreamState, "phase" | "refusal" | "status">>,
 ): string {
   store.updateSession(sessionId, (current) => ({
     ...current,

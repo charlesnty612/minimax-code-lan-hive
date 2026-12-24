@@ -1,19 +1,10 @@
 // The wire-message seam the transcript business publishes.
 //
-// Moved here from `projection/message-projection.ts`. Three readers need
-// it and none of them may import that private projection: the conversation
-// substrate's recovery bundle (`features/turn/projection/stream-recovery.ts`),
-// the composer's readout, and the sessions rail's context indicator. What moves
-// is the normalisation of a wire `WebuiClientMessage` and the rebuild of one
-// historical record as a live/resync message, plus the `usage` readers both
-// depend on.
-//
-// What stays in `projection/message-projection.ts` is the component-facing
-// projection — `projectWebuiMessage`, `projectWebuiTranscriptMessage`,
-// `projectMessageAttachments`, `deriveConversationUsageNotice`, `readMessageDiff`
-// — which imports these back. `normalizeWebuiClientMessage` is published (it is
-// the normalized-wire seam both halves share) rather than duplicated; the
-// declarations themselves are unchanged.
+// Readers include turn recovery (`features/turn/projection/turn-recovery.ts`),
+// the composer's readout, and the sessions rail's context indicator. It owns
+// the normalisation of a wire `WebuiClientMessage`, the rebuild of one
+// historical record as an observed reply, and the `usage` readers that depend
+// on both. Answer transcript projection lives in `features/reply-stream`.
 //
 // Layer note: this module reads `client/contracts/value-readers.ts` (same
 // layer) and two contract modules, which is what a contracts home may import.
@@ -27,8 +18,8 @@ import type { WebuiClientMessage, WebuiMessageAttachment } from "./message-view.
 /**
  * Normalize flattened and persisted raw message shapes at the projection seam.
  *
- * Published with the rest of this seam: the projection module that used
- * to hide it imports it back for `projectWebuiMessage`.
+ * Published with the rest of this seam so the reply-stream projection and
+ * the wire-message seam share one normalisation.
  */
 export function normalizeWebuiClientMessage(
   message: WebuiClientMessage,

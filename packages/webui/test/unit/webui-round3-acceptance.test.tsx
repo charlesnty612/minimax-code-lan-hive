@@ -23,7 +23,6 @@ import {
   WebuiRewindDialog,
 } from "../../src/client/features/transcript/ui/MessageActions.public.js";
 import { copyWebuiMessageText, scheduleWebuiCopiedReset, toggleWebuiFeedback } from "../../src/client/features/transcript/application/message-feedback.js";
-import { MessageItem } from "../../src/client/features/transcript/ui/MessageItem.js";
 import { PluginCatalogue } from "../../src/client/features/plugins/ui/PluginCatalogue.js";
 import {
   buildWebuiEditRequest,
@@ -50,7 +49,12 @@ import {
   DEFAULT_THINKING_PHRASE_ROTATION_INTERVAL_MS,
 } from "../../src/client/features/reply-stream/ui/ReplyActivityIndicator.public.js";
 import { computeThinkingPhraseStartDelay, pickWeightedPhrase, bucketPhrases, type ThinkingPhraseSet } from "../../src/client/ui/activity-phrase.js";
-import { initialWebuiStreamState, reduceWebuiStreamFrame } from "../../src/client/features/turn/projection/stream-state.js";
+import { ReplyAssistantBody } from "../../src/client/features/reply-stream/ui/ReplyAssistantBody.js";
+import { ReplyTranscript } from "../../src/client/features/reply-stream/ui/ReplyTranscript.public.js";
+import type { ReplyAssistantTurn } from "../../src/client/features/reply-stream/contracts/reply-model.js";
+import { initialReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
+import { reduceReplyStreamFrame } from "../../src/client/features/reply-stream/projection/streaming-reply.js";
+import { initialTurnStreamState, reduceTurnStreamFrame } from "../../src/client/features/turn/projection/turn-stream.js";
 import {
   getSessionDiffOperation,
   getTurnDiffOperation,
@@ -480,79 +484,86 @@ describe("round-3 phrase and reduced-motion behavior", () => {
 
 describe("round-3 stream state and transcript render units", () => {
   const frame = (dataJson: string) => ({ dataJson });
+  const assistantTurn = (input: {
+    readonly messageId: string;
+    readonly answers?: readonly string[];
+    readonly thinking?: string;
+    readonly processSegments?: ReplyAssistantTurn["processSegments"];
+  }): ReplyAssistantTurn => ({
+    id: input.messageId,
+    messageId: input.messageId,
+    role: "assistant",
+    messageIds: [input.messageId],
+    answers: (input.answers ?? []).map((text, index) => ({
+      kind: "answer" as const,
+      id: `${input.messageId}-answer-${index}`,
+      text,
+    })),
+    processSegments: input.processSegments ?? [],
+    ...(input.thinking !== undefined ? { thinking: input.thinking } : {}),
+  });
+  const renderBody = (
+    turn: ReplyAssistantTurn,
+    live?: { readonly streaming: boolean },
+  ) => renderToStaticMarkup(createElement(ReplyAssistantBody, {
+    turn,
+    displayAnswers: turn.answers.map((answer) => answer.text),
+    ...(live ? { live } : {}),
+  }));
 
   it("drives empty to running to completed and renders each unit", () => {
-    let state = initialWebuiStreamState;
+    let state = initialTurnStreamState;
+    let reply = initialReplyStreamState;
     expect(state.phase).toBe("idle");
-    expect(renderToStaticMarkup(createElement(MessageItem, {
-      view: {
-        source: "live",
-        messageId: "empty",
-        role: "assistant",
-        answers: [],
-      },
-    }))).toContain('data-testid="message-item"');
+    expect(renderToStaticMarkup(createElement(ReplyAssistantBody, {
+      turn: assistantTurn({ messageId: "empty", answers: [] }),
+      displayAnswers: [],
+    }))).toContain('data-webui-assistant-body="empty"');
 
-    state = reduceWebuiStreamFrame(state, frame('{"type":10}'));
+    state = reduceTurnStreamFrame(state, frame('{"type":10}'));
     expect(state.phase).toBe("streaming");
-    state = reduceWebuiStreamFrame(state, frame('{"type":6,"agent_message_chunk":{"msg_id":"m1","msg_content":"hello","thinking_content":"consider"}}'));
-    expect(state.messages[0]?.answer).toBe("hello");
-    expect(renderToStaticMarkup(createElement(MessageItem, {
-      view: {
-        source: "live",
-        messageId: "m1",
-        role: "assistant",
-        thinking: "consider",
-        answers: ["hello"],
-        streaming: true,
-        streamMessageId: "m1",
-        messageRootId: "m1",
-      },
-    }))).toContain('data-testid="turn-process-disclosure"');
+    const chunk = frame('{"type":6,"agent_message_chunk":{"msg_id":"m1","msg_content":"hello","thinking_content":"consider"}}');
+    state = reduceTurnStreamFrame(state, chunk);
+    reply = reduceReplyStreamFrame(reply, chunk);
+    expect(reply.records[0]?.answer).toBe("hello");
+    expect(reply.records[0]?.thinking).toBe("consider");
+    expect(renderBody(assistantTurn({
+      messageId: "m1",
+      thinking: "consider",
+      answers: ["hello"],
+    }), { streaming: true })).toContain('data-testid="turn-process-disclosure"');
 
-    state = reduceWebuiStreamFrame(state, frame("[DONE]"));
+    state = reduceTurnStreamFrame(state, frame("[DONE]"));
     expect(state.phase).toBe("done");
-    expect(renderToStaticMarkup(createElement(MessageItem, {
-      view: {
-        source: "live",
-        messageId: "m1",
-        role: "assistant",
-        answers: ["hello"],
-        streaming: false,
-        streamMessageId: "m1",
-        messageRootId: "m1",
-      },
+    expect(renderBody(assistantTurn({
+      messageId: "m1",
+      answers: ["hello"],
     }))).toContain("hello");
   });
 
   it("renders Goal identity and visible process segments", () => {
-    const goalMarkup = renderToStaticMarkup(createElement(MessageItem, {
-      view: {
-        source: "live",
+    const goalMarkup = renderToStaticMarkup(createElement(ReplyTranscript, {
+      turns: [{
+        id: "goal-message",
         messageId: "goal-message",
         role: "user",
+        messageIds: ["goal-message"],
         userText: "你好",
         isGoal: true,
-        streamMessageId: "goal-message",
-      },
+      }],
+      transcriptCommands: {},
     }));
     expect(goalMarkup).toContain('data-webui-goal-label="true"');
     expect(goalMarkup).toContain(">Goal<");
 
-    const assistantMarkup = renderToStaticMarkup(createElement(MessageItem, {
-      view: {
-        source: "live",
-        messageId: "assistant-message",
-        role: "assistant",
-        thinking: "第一段思考",
-        answers: ["答复"],
-        processSegments: [
-          { messageId: "segment-1", thinking: "第一段思考" },
-          { messageId: "segment-2", thinking: "第二段思考", tools: [{ name: "read" }] },
-        ],
-        streamMessageId: "assistant-message",
-        messageRootId: "assistant-message",
-      },
+    const assistantMarkup = renderBody(assistantTurn({
+      messageId: "assistant-message",
+      thinking: "第一段思考",
+      answers: ["答复"],
+      processSegments: [
+        { messageId: "segment-1", thinking: "第一段思考" },
+        { messageId: "segment-2", thinking: "第二段思考", tools: [{ name: "read" }] },
+      ],
     }));
     expect(assistantMarkup).toContain('data-testid="turn-process-detail"');
     expect(assistantMarkup).toContain("思考 1 次");
@@ -561,7 +572,7 @@ describe("round-3 stream state and transcript render units", () => {
   });
 
   it("drives a session error to the error rendering boundary", () => {
-    const state = reduceWebuiStreamFrame(initialWebuiStreamState, frame('{"type":"session.error","error":"upstream failed"}'));
+    const state = reduceTurnStreamFrame(initialTurnStreamState, frame('{"type":"session.error","error":"upstream failed"}'));
     expect(state.phase).toBe("error");
     expect(state.refusal).toBe("upstream failed");
   });

@@ -88,6 +88,15 @@ const steps = [
   // Source-level direction check: it must surface before the build and the
   // metafile check, because `import type` edges never reach build output.
   { name: "check:webui-dependency", sourceOnly: true, script: "check:webui-dependency" },
+  // Zero-hit guard for the retired reply-stream implementation: old paths stay
+  // deleted and neither their import specifiers nor their unique exports may
+  // reappear. Needs git to enumerate tracked files, and reads only those.
+  {
+    name: "check:webui-retired",
+    sourceOnly: true,
+    requiresGit: true,
+    script: "check:webui-retired",
+  },
   // Coverage of the presentation layer: the source-level check above proves
   // where a module may sit, this one proves that every client UI module has
   // been classified against the shared layer (ADR 0028).

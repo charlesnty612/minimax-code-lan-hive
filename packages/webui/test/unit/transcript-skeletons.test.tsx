@@ -9,13 +9,56 @@ import {
   GreetingSkeleton,
   SKELETON_CONTENT_MAX_WIDTH_PX,
 } from "../../src/client/features/transcript/ui/TranscriptSkeletons.public.js";
-import { WebuiActivityGroup, WebuiThinkingBlock, WebuiTurnProcess } from "../../src/client/features/transcript/ui/TranscriptPrimitives.js";
-import { WebuiAssistantBody } from "../../src/client/features/transcript/ui/AssistantBody.js";
-import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";
+import { ReplyActivityGroup, ReplyThinkingBlock } from "../../src/client/features/reply-stream/ui/ReplyProcessBlocks.js";
+import { ReplyTurnProcess } from "../../src/client/features/reply-stream/ui/ReplyProcessSummary.js";
+import { ReplyAssistantBody } from "../../src/client/features/reply-stream/ui/ReplyAssistantBody.js";
+import { MarkdownDocument } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
+import type { ReplyAssistantTurn, ReplyProcessPart } from "../../src/client/features/reply-stream/contracts/reply-model.js";
+import type { ReplyTurnLive } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
 
 function countByClass(html: string, className: string): number {
   const re = new RegExp(`class="[^"]*\\b${className}\\b`, "g");
   return html.match(re)?.length ?? 0;
+}
+
+function assistantTurn(input: {
+  readonly messageId: string;
+  readonly answers?: readonly string[];
+  readonly thinking?: string;
+  readonly thinkingDurationMs?: number;
+  readonly processParts?: readonly ReplyProcessPart[];
+  readonly processForceExpanded?: boolean;
+}): ReplyAssistantTurn {
+  const messageId = input.messageId;
+  const answers = (input.answers ?? []).map((text, index) => ({
+    kind: "answer" as const,
+    id: `${messageId}-answer-${index}`,
+    text,
+  }));
+  return {
+    id: messageId,
+    messageId,
+    role: "assistant",
+    messageIds: [messageId],
+    answers,
+    processSegments: input.processParts
+      ? [{ messageId, parts: input.processParts }]
+      : [],
+    ...(input.thinking !== undefined ? { thinking: input.thinking } : {}),
+    ...(input.thinkingDurationMs !== undefined ? { thinkingDurationMs: input.thinkingDurationMs } : {}),
+    ...(input.processForceExpanded ? { processForceExpanded: true } : {}),
+  };
+}
+
+function renderBody(
+  turn: ReplyAssistantTurn,
+  options: { readonly displayAnswers?: readonly string[]; readonly live?: ReplyTurnLive } = {},
+): string {
+  return renderToStaticMarkup(createElement(ReplyAssistantBody, {
+    turn,
+    displayAnswers: options.displayAnswers ?? turn.answers.map((answer) => answer.text),
+    ...(options.live ? { live: options.live } : {}),
+  }));
 }
 
 describe("TranscriptSkeletons", () => {
@@ -53,13 +96,16 @@ describe("TranscriptSkeletons", () => {
 
 describe("Agent activity disclosure", () => {
   it("keeps completed thinking collapsed by default and opens only while streaming", () => {
-    const completed = renderToStaticMarkup(createElement(WebuiThinkingBlock, { text: "Completed reasoning" }));
-    const live = renderToStaticMarkup(createElement(WebuiThinkingBlock, { text: "Current reasoning", streaming: true }));
-    expect(completed).toContain("Completed reasoning");
+    const completed = renderToStaticMarkup(createElement(ReplyThinkingBlock, { text: "Completed reasoning" }));
+    const live = renderToStaticMarkup(createElement(ReplyThinkingBlock, { text: "Current reasoning", streaming: true }));
+    // Collapsed details mount on first open, so the completed body is absent
+    // from the first render while the live streaming block is open.
+    expect(completed).not.toContain("Completed reasoning");
     // The shared disclosure states the state twice: the trigger says whether
     // it is open, and the body says which way it is folded.
     expect(completed).not.toContain('aria-expanded="true"');
     expect(completed).toContain('data-webui-motion-state="collapse"');
+    expect(live).toContain("Current reasoning");
     expect(live).toContain('aria-expanded="true"');
     expect(live).toContain('data-webui-motion-state="expand"');
   });
@@ -69,14 +115,14 @@ describe("Agent activity disclosure", () => {
     // thinking"; it carries a brain for that. Sparkles belonged to the model
     // picker, and reading it beside a fold of prose said nothing about thinking.
     const html = renderToStaticMarkup(
-      createElement(WebuiThinkingBlock, { text: "Reasoning", summaryLabel: "思考过程", showDetailHeading: true }),
+      createElement(ReplyThinkingBlock, { text: "Reasoning", summaryLabel: "思考过程", showDetailHeading: true }),
     );
     expect(html).toContain("tabler-icon-brain");
     expect(html).not.toContain("tabler-icon-sparkles");
   });
 
   it("keeps the final answer visible when the process disclosure is collapsed", () => {
-    const html = renderToStaticMarkup(createElement(WebuiTurnProcess, {
+    const html = renderToStaticMarkup(createElement(ReplyTurnProcess, {
       active: false,
       initiallyExpanded: false,
       children: () => <span>Tool activity</span>,
@@ -94,21 +140,21 @@ describe("Agent activity disclosure", () => {
     expect(html.indexOf("Final answer")).toBeGreaterThan(
       html.indexOf('data-testid="turn-process-detail"'),
     );
-    // The activity is inside the disclosure, which the shared layer folds.
-    expect(html).toContain("Tool activity");
+    // The activity is inside the disclosure, which mounts only once opened.
+    expect(html).not.toContain("Tool activity");
     expect(html).toContain('data-webui-motion-state="collapse"');
   });
 
   it("preserves source order for interleaved answer text and tools while activity is expanded", () => {
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "interleaved",
       answers: ["before tool", "after tool"],
-      processInitiallyExpanded: true,
-      processSegments: [{ messageId: "interleaved", activityParts: [
+      processForceExpanded: true,
+      processParts: [
         { type: "text", text: "before tool" },
-        { type: "tool", tool: { name: "read_file", status: "done", input: "README.md" } },
+        { type: "tool", tool: { name: "read_file", status: "running", input: "README.md" } },
         { type: "text", text: "after tool" },
-      ] }],
+      ],
     }));
     const before = html.indexOf("before tool");
     const tool = html.indexOf("读取文件");
@@ -121,15 +167,14 @@ describe("Agent activity disclosure", () => {
   });
 
   it("keeps the final answer beside activity without a whole-turn disclosure", () => {
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "collapsed-interleaved",
       answers: ["before tool", "final answer"],
-      processInitiallyExpanded: false,
-      processSegments: [{ messageId: "collapsed-interleaved", activityParts: [
+      processParts: [
         { type: "text", text: "before tool" },
         { type: "tool", tool: { name: "read_file", status: "done", input: "README.md" } },
         { type: "text", text: "final answer" },
-      ] }],
+      ],
     }));
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("final answer");
@@ -141,37 +186,32 @@ describe("Agent activity disclosure", () => {
   });
 
   it("renders all activity row kinds in their projected order", () => {
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "activity-view",
       answers: [],
-      processInitiallyExpanded: true,
-      processSegments: [{
-        messageId: "activity-view",
-        activityParts: [
-          { type: "thinking", text: "Thinking text" },
-          { type: "cognitive", text: "Cognitive text" },
-          { type: "compaction", text: "Context summary" },
-          { type: "delegation", message: { fromAgent: "main", toAgent: "reviewer", content: "Review request" } },
-          { type: "agent_joined", agent: { agentName: "reviewer", title: "Review implementation", sessionId: "child-session" } },
-          { type: "agent_joined", agent: { agentName: "tester", title: "Run focused checks", sessionId: "child-session-2" } },
-          { type: "tool", tool: { name: "bash", status: "done", input: "pwd" } },
-          { type: "tool", tool: { name: "bash", status: "done", input: "git status" } },
-        ],
-      }],
+      processParts: [
+        { type: "thinking", text: "Thinking text" },
+        { type: "cognitive", text: "Cognitive text" },
+        { type: "compaction", text: "Context summary" },
+        { type: "delegation", message: { fromAgent: "main", toAgent: "reviewer", content: "Review request" } },
+        { type: "agent_joined", agent: { agentName: "reviewer", title: "Review implementation", sessionId: "child-session" } },
+        { type: "agent_joined", agent: { agentName: "tester", title: "Run focused checks", sessionId: "child-session-2" } },
+        { type: "tool", tool: { name: "bash", status: "done", input: "pwd" } },
+        { type: "tool", tool: { name: "bash", status: "done", input: "git status" } },
+      ],
     }));
     const rowOrder = [
-      html.indexOf("Thinking text"), html.indexOf("Cognitive text"),
-      html.indexOf("Context summary"), html.indexOf("main 发给 reviewer"),
-      html.indexOf("分配任务"), html.indexOf("Review implementation"), html.indexOf("终端"),
+      html.indexOf("Cognitive text"), html.indexOf("main 发给 reviewer"),
+      html.indexOf("分配任务"), html.indexOf('data-testid="activity-group"'),
     ];
     expect(rowOrder.every((position) => position >= 0)).toBe(true);
     expect(rowOrder).toEqual([...rowOrder].sort((a, b) => a - b));
     expect(html).toContain('data-webui-agent-activity="delegation"');
     expect(html).toContain('data-webui-agent-activity="agent-joined-group"');
-    expect(html).toContain('data-testid="agent-task-list"');
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('data-webui-agent-task-session="child-session"');
-    expect(html).toContain('data-webui-agent-task-session="child-session-2"');
+    // Collapsed groups (agent task list, nested thinking, tool rows) mount on
+    // first open, so only the disclosure shells appear in the first render.
+    expect(html).not.toContain('data-testid="agent-task-list"');
+    expect(html).not.toContain("Thinking text");
     expect(html).not.toContain('role="button" tabindex="0"');
     expect(html).toContain("执行 2 条命令");
     expect((html.match(/data-testid="activity-group"/gu) ?? []).length).toBe(1);
@@ -188,22 +228,22 @@ describe("Agent activity disclosure", () => {
       { type: "thinking" as const, text: "Reasoning details", durationMs: 1_000 },
       ...tools.map((tool) => ({ type: "tool" as const, tool })),
     ];
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "thinking-and-files",
       answers: [],
-      processInitiallyExpanded: true,
-      processSegments: [{
-        messageId: "thinking-and-files",
-        activityParts: activityItems,
-      }],
+      processParts: activityItems.map((item): ReplyProcessPart => item.type === "thinking"
+        ? { type: "thinking", text: item.text, durationMs: item.durationMs }
+        : { type: "tool", tool: item.tool }),
     }));
     expect(html).toContain("思考 1 次，查看 5 个文件");
     expect(html).not.toContain("已完成推理 1s");
     expect((html.match(/data-testid="activity-group"/gu) ?? []).length).toBe(1);
     expect((html.match(/data-webui-tool-call="read_file"/gu) ?? []).length).toBe(5);
-    expect(html).toContain("Reasoning details");
+    // The nested thinking row stays folded until the reader opens it.
+    expect(html).toContain("思考过程");
+    expect(html).not.toContain("Reasoning details");
 
-    const expanded = renderToStaticMarkup(createElement(WebuiActivityGroup, {
+    const expanded = renderToStaticMarkup(createElement(ReplyActivityGroup, {
       tools,
       activityItems,
       initiallyExpanded: true,
@@ -217,18 +257,14 @@ describe("Agent activity disclosure", () => {
     }
     expect((expanded.match(/class="webui-tool-resource-path"/gu) ?? []).length).toBe(5);
     expect((expanded.match(/class="webui-tool-chevron"/gu) ?? []).length).toBe(0);
-    expect(expanded).toContain("Reasoning details");
+    expect(expanded).not.toContain("Reasoning details");
   });
 
   it("keeps thinking standalone when its message has no tool calls", () => {
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "thinking-only",
       answers: [],
-      processInitiallyExpanded: true,
-      processSegments: [{
-        messageId: "thinking-only",
-        activityParts: [{ type: "thinking", text: "Reasoning without tools" }],
-      }],
+      processParts: [{ type: "thinking", text: "Reasoning without tools" }],
     }));
     expect(html).toContain("思考 1 次");
     expect(html).not.toContain("已完成推理");
@@ -239,7 +275,7 @@ describe("Agent activity disclosure", () => {
   });
 
   it("renders workspace paths in list items as linked file references", () => {
-    const html = renderToStaticMarkup(createElement(WebuiMarkdown, {
+    const html = renderToStaticMarkup(createElement(MarkdownDocument, {
       source: "- `src/components/Map View.tsx`",
       workspaceDir: "/workspace",
       onOpenFile: () => undefined,
@@ -251,7 +287,7 @@ describe("Agent activity disclosure", () => {
 
   it("shows an absolute read-file path as its basename without a row chevron", () => {
     const fullPath = "/home/user/workspace/brief-m3-batch-D-composer-state-and-submit.md";
-    const html = renderToStaticMarkup(createElement(WebuiActivityGroup, {
+    const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
       tools: [{ name: "read_file", status: "done", input: { file_path: fullPath } }],
       initiallyExpanded: true,
     }));
@@ -262,7 +298,7 @@ describe("Agent activity disclosure", () => {
 
   it("extracts a Windows read-file basename while retaining the full path title", () => {
     const fullPath = "C:\\Users\\reviewer\\brief-m3-batch-D-composer-state-and-submit.md";
-    const html = renderToStaticMarkup(createElement(WebuiActivityGroup, {
+    const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
       tools: [{ name: "read_file", status: "done", input: { file_path: fullPath } }],
       initiallyExpanded: true,
     }));
@@ -272,7 +308,7 @@ describe("Agent activity disclosure", () => {
   });
 
   it("keeps a running tool expanded and labels its actual state", () => {
-    const html = renderToStaticMarkup(createElement(WebuiActivityGroup, {
+    const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
       tools: [{ id: "tc-running", name: "bash", tool_call_status: 1, input: "pwd" }],
     }));
     expect(html).toContain('data-testid="activity-group"');
@@ -283,7 +319,7 @@ describe("Agent activity disclosure", () => {
 
   it("treats Preparing and Prepared statuses as pending active work", () => {
     for (const status of [4, 5]) {
-      const html = renderToStaticMarkup(createElement(WebuiActivityGroup, {
+      const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
         tools: [{ name: "bash", tool_call_status: status }],
       }));
       expect(html).toContain('data-active="true"');
@@ -293,10 +329,10 @@ describe("Agent activity disclosure", () => {
   });
 
   it("shows the representative category glyph in a folded group and combine for mixed tools", () => {
-    const command = renderToStaticMarkup(createElement(WebuiActivityGroup, {
+    const command = renderToStaticMarkup(createElement(ReplyActivityGroup, {
       tools: [{ name: "bash", status: "done" }, { name: "terminal", status: "done" }],
     }));
-    const mixed = renderToStaticMarkup(createElement(WebuiActivityGroup, {
+    const mixed = renderToStaticMarkup(createElement(ReplyActivityGroup, {
       tools: [{ name: "bash", status: "done" }, { name: "read_file", status: "done" }],
     }));
     expect(command).toContain('data-webui-activity-icon-category="command"');
@@ -304,16 +340,19 @@ describe("Agent activity disclosure", () => {
     expect(mixed).toContain('data-webui-activity-icon-category="combine"');
   });
 
-  it("renders tool input, result, and error as distinct detail sections", () => {
-    const html = renderToStaticMarkup(createElement(WebuiActivityGroup, {
+  it("keeps tool input, result, and error details unmounted until the row is opened", () => {
+    const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
       tools: [{ name: "bash", status: "error", input: "false", result: "exit code 1", error: "command failed" }],
+      initiallyExpanded: true,
     }));
-    expect(html).toContain("输入");
-    expect(html).toContain("false");
-    expect(html).toContain("结果");
-    expect(html).toContain("exit code 1");
-    expect(html).toContain("错误");
-    expect(html).toContain("command failed");
+    expect(html).toContain('data-webui-tool-call="bash"');
+    expect(html).toContain('data-webui-tool-status="error"');
+    expect(html).toContain("失败");
+    // The detail body is a disclosure mount: none of its sections render
+    // statically, and the raw payload stays out of the row summary.
+    expect(html).not.toContain('data-webui-tool-result="true"');
+    expect(html).not.toContain("command failed");
+    expect(html).not.toContain("exit code 1");
   });
 
   it("keeps completed, failed, and interrupted outcomes distinct", () => {
@@ -322,16 +361,16 @@ describe("Agent activity disclosure", () => {
         { id: "done", name: "read", status: "done", result: "file contents" },
         { id: "failed", name: "bash", status: "failed", error: "exit 1" },
         { id: "stopped", name: "bash", status: "interrupted" },
-      ].map((tool) => createElement(WebuiActivityGroup, {
+      ].map((tool) => createElement(ReplyActivityGroup, {
         key: tool.id,
         tools: [tool],
+        initiallyExpanded: true,
       })),
     ));
     expect(html).toContain('data-webui-tool-status="completed"');
     expect(html).toContain('data-webui-tool-status="error"');
     expect(html).toContain("失败");
     expect(html).toContain('data-webui-tool-status="cancelled"');
-    expect(html).toContain("exit 1");
     expect(html).toContain("已取消");
     expect(html).not.toContain('data-active="true"');
   });
@@ -342,13 +381,13 @@ describe("turn live activity", () => {
     (html.match(/data-testid="streaming-rose-loader"/gu) ?? []).length;
 
   it("renders one spinner with the elapsed time for reasoning alone", () => {
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "reasoning-live",
       answers: ["partial answer"],
       thinking: "reasoning detail",
-      streaming: true,
-      processingStartedAtMs: Date.now() - 5_000,
-    }));
+    }), {
+      live: { streaming: true, processingStartedAtMs: Date.now() - 5_000 },
+    });
     expect(loaderCount(html)).toBe(1);
     expect(html).toContain('data-webui-thinking-live-status="true"');
     expect(html).not.toContain("data-webui-ptc-program-running");
@@ -358,11 +397,12 @@ describe("turn live activity", () => {
   });
 
   it("renders one spinner row when only the code program is running", () => {
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "program-live",
       answers: [],
-      ptcProgramRunning: true,
-    }));
+    }), {
+      live: { streaming: false, ptcProgramRunning: true },
+    });
     expect(loaderCount(html)).toBe(1);
     expect(html).toContain('data-webui-ptc-program-running="true"');
     expect(html).not.toContain('data-webui-thinking-live-status="true"');
@@ -371,14 +411,13 @@ describe("turn live activity", () => {
   });
 
   it("keeps code running primary and reasoning secondary with a single spinner", () => {
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "both-live",
       answers: [],
       thinking: "overlap reasoning",
-      streaming: true,
-      ptcProgramRunning: true,
-      processingStartedAtMs: Date.now() - 5_000,
-    }));
+    }), {
+      live: { streaming: true, ptcProgramRunning: true, processingStartedAtMs: Date.now() - 5_000 },
+    });
     expect(loaderCount(html)).toBe(1);
     const liveRow = html.match(/<div class="webui-turn-live-activity"[^>]*>/u)?.[0] ?? "";
     expect(liveRow).toContain('data-webui-thinking-live-status="true"');
@@ -393,28 +432,29 @@ describe("turn live activity", () => {
   });
 
   it("keeps the single spinner outside the process disclosure", () => {
-    const html = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const html = renderBody(assistantTurn({
       messageId: "folded-live",
       answers: [],
       thinking: "folded reasoning detail",
-      streaming: true,
-      processInitiallyExpanded: false,
-    }));
+    }), {
+      live: { streaming: true },
+    });
     expect(loaderCount(html)).toBe(1);
     expect(html).toContain('data-webui-thinking-live-status="true"');
     expect(html).toContain("folded reasoning detail");
-    // The turn-level row is a sibling after the disclosure, so folding the
-    // process never hides the spinner or adds a nested one.
-    expect(html).toMatch(/<\/section><div class="webui-turn-live-activity"/u);
+    // The turn-level row is a sibling outside the process disclosure, so
+    // folding the process never hides the spinner or adds a nested one.
+    const liveRowIndex = html.indexOf('class="webui-turn-live-activity"');
+    expect(liveRowIndex).toBeGreaterThan(-1);
+    expect(liveRowIndex).toBeLessThan(html.indexOf('data-testid="turn-process-disclosure"'));
   });
 
   it("ends with zero spinners while keeping reasoning details and duration", () => {
-    const settled = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const settled = renderBody(assistantTurn({
       messageId: "settled-turn",
       answers: ["final answer"],
       thinking: "finished reasoning",
       thinkingDurationMs: 4_000,
-      streaming: false,
     }));
     expect(loaderCount(settled)).toBe(0);
     expect(settled).not.toContain("webui-turn-live-activity");
@@ -424,13 +464,13 @@ describe("turn live activity", () => {
     expect(settled).toContain(">4s<");
     expect(settled).toContain("final answer");
 
-    const interrupted = renderToStaticMarkup(createElement(WebuiAssistantBody, {
+    const interrupted = renderBody(assistantTurn({
       messageId: "interrupted-turn",
       answers: [],
       thinking: "partial reasoning",
-      streaming: false,
-      ptcProgramRunning: false,
-    }));
+    }), {
+      live: { streaming: false, ptcProgramRunning: false },
+    });
     expect(loaderCount(interrupted)).toBe(0);
     expect(interrupted).toContain("partial reasoning");
   });

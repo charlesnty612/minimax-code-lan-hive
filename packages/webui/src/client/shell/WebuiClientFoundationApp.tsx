@@ -19,7 +19,6 @@ import { ConversationSurface } from "./ConversationSurface.js";
 import { WEBUI_COMPOSER_HOME_KEY } from "../features/composer/application/composer-history.js";
 import { Composer } from "../features/composer/ui/Composer.js";
 import { LeftRail } from "../features/sessions/ui/LeftRail.js";
-import { Transcript } from "../features/transcript/ui/Transcript.js";
 import { UserMenu } from "../features/account/ui/UserMenu.js";
 import { readWebuiMemoryHandoffPrompt, type MemoryHandoff } from "../features/settings/contracts/memory-handoff.js";
 import { WebuiWorkspacePanel } from "../features/workspace/ui/WorkspacePanels.js";
@@ -508,7 +507,7 @@ export function WebuiClientFoundationApp(
   // the transcript history owner (`client/conversation/transcript-history.ts`) already
   // owns, fetches and commits into the session store. It now projects the
   // owner's committed page, so the RPC, its request fence and its error state
-  // have one owner and one caller. `SessionTranscript` still drives the load
+  // have one owner and one caller. `WebuiReplyTranscript` still drives the load
   // when the transcript is mounted; when it is not, there is no history to
   // project and the projection is the initial state.
   const transcriptPage = useSyncExternalStore(
@@ -1879,7 +1878,7 @@ export function WebuiClientFoundationApp(
                   }}
                   onSessionCreated={handleSessionCreatedViewEffect}
                 /></WebuiZoneBoundary></Composer>
-                {selectedSessionId && loadMessages ? <Transcript><WebuiZoneBoundary
+                {selectedSessionId && loadMessages ? <div data-webui-component="transcript" className="contents"><WebuiZoneBoundary
                   zone="transcript"
                   onReset={() => application.transcriptHistory.refreshPage(selectedSessionId)}
                 ><WebuiReplyTranscript
@@ -1904,7 +1903,7 @@ export function WebuiClientFoundationApp(
                   transcriptCommands={transcriptCommandsWithForkNavigation}
                   answerPlanBuild={planReviewWorkflow.answerPlanBuild}
                   onOpenPlanFile={openTranscriptPlanFile}
-                /></WebuiZoneBoundary></Transcript> : null}
+                /></WebuiZoneBoundary></div> : null}
               </>}
               progressPanel={progressPanelContent}
               workspacePanel={workspacePanel.open ? <WebuiZoneBoundary zone="workspace"><WebuiWorkspacePanel

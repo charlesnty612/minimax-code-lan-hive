@@ -30,7 +30,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";
+import { MarkdownDocument } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 import { isMarkdownMermaidFence } from "../../src/client/features/markdown/contracts/markdown.js";
 import {
   readMermaidDocumentTheme,
@@ -53,7 +53,7 @@ vi.mock("mermaid", () => ({
 const renderMock = vi.mocked(mermaid.render);
 
 function render(source: string): string {
-  return renderToStaticMarkup(createElement(WebuiMarkdown, { source }));
+  return renderToStaticMarkup(createElement(MarkdownDocument, { source }));
 }
 
 function renderBlock(state: MermaidDiagramState, text: string, lang?: string): string {
@@ -77,7 +77,7 @@ function decodeEntities(value: string): string {
     .replace(/&amp;/gu, "&");
 }
 
-/** The document `WebuiMarkdown` produced for a plain fence before Mermaid existed. */
+/** The document `MarkdownDocument` produced for a plain fence before Mermaid existed. */
 function expectedPlainDocument(lang: string, body: string): string {
   return (
     `<div data-webui-markdown="true" class="matrix-markdown webui-markdown">` +
@@ -206,7 +206,7 @@ describe("MermaidDiagramBlock", () => {
   });
 });
 
-describe("WebuiMarkdown renders a Mermaid fence", () => {
+describe("MarkdownDocument renders a Mermaid fence", () => {
   const body = "graph TD; A-->B;";
 
   it("produces the webui-mermaid container and no code block", () => {

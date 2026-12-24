@@ -87,7 +87,7 @@ import {
   WebuiSessionStoreProvider,
 } from "../../src/client/bindings/application-context.js";
 import { createWebuiApplication } from "../../src/client/application/create-application.js";
-import { initialWebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
+import { initialTurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 import type { WebuiDeliverySink } from "../../src/shared/contracts/delivery.js";
 
 /**
@@ -121,7 +121,7 @@ function seedFailedTurn(
   store.updateSession(session, (current) => ({
     ...current,
     sending: false,
-    stream: { ...initialWebuiStreamState, phase: "refused", refusal },
+    stream: { ...initialTurnStreamState, phase: "refused", refusal },
   }));
 }
 

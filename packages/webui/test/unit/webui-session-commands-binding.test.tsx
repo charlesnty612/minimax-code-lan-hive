@@ -156,7 +156,7 @@ describe("attach", () => {
     // takes it as an option and uses it to frame what comes back, so a test that
     // expected it here would be asserting a wire shape that does not exist.
     expect(resumeSession.mock.calls[0]?.[0]).toEqual({ id: "s1" });
-    // The frame went through `buildWebuiStreamLoopSink(writer.setStream, …)`: a
+    // The frame went through `buildTurnStreamSink(writer.setStream, …)`: a
     // sink built from anything but the store's writer leaves this slice idle.
     expect(store.readSession("s1").stream.phase).not.toBe("idle");
     // …and `sending` through `writer.setSending`, which is the flag the composer

@@ -25,10 +25,8 @@ import {
   mergeOlderTranscriptPage,
   type WebuiOwnedTranscriptState,
 } from "../../src/client/conversation/transcript-request-ownership.js";
-import {
-  WebuiActivityGroup,
-  WebuiTurnProcess,
-} from "../../src/client/features/transcript/ui/TranscriptPrimitives.js";
+import { ReplyActivityGroup } from "../../src/client/features/reply-stream/ui/ReplyProcessBlocks.js";
+import { ReplyTurnProcess } from "../../src/client/features/reply-stream/ui/ReplyProcessSummary.js";
 
 const READ_TOOL = { tool_call_name: "read", tool_call_args: "README.md" };
 const EDIT_TOOL = {
@@ -42,16 +40,16 @@ function render(element: Parameters<typeof renderToStaticMarkup>[0]): string {
   return renderToStaticMarkup(element);
 }
 
-describe("W0 · SSR · WebuiActivityGroup", () => {
+describe("W0 · SSR · ReplyActivityGroup", () => {
   it("renders nothing for an empty tool list", () => {
     expect(
-      render(createElement(WebuiActivityGroup, { tools: [] })),
+      render(createElement(ReplyActivityGroup, { tools: [] })),
     ).toBe("");
   });
 
   it("renders the disclosure with a non-empty summary", () => {
     const html = render(
-      createElement(WebuiActivityGroup, { tools: [READ_TOOL] }),
+      createElement(ReplyActivityGroup, { tools: [READ_TOOL], initiallyExpanded: true }),
     );
 
     expect(html).toContain('data-testid="activity-group"');
@@ -69,7 +67,7 @@ describe("W0 · SSR · WebuiActivityGroup", () => {
 
   it("marks an active tool group and opens it by default", () => {
     const html = render(
-      createElement(WebuiActivityGroup, {
+      createElement(ReplyActivityGroup, {
         tools: [{ ...READ_TOOL, status: "running" }],
       }),
     );
@@ -80,15 +78,16 @@ describe("W0 · SSR · WebuiActivityGroup", () => {
 
   it("routes edit tools into the diff card branch", () => {
     const withEdits = render(
-      createElement(WebuiActivityGroup, { tools: [EDIT_TOOL, READ_TOOL] }),
+      createElement(ReplyActivityGroup, { tools: [EDIT_TOOL, READ_TOOL], initiallyExpanded: true }),
     );
     expect(withEdits).toContain("webui-diff-card");
     expect(withEdits).toContain("已编辑 1 个文件");
 
     const authoritative = render(
-      createElement(WebuiActivityGroup, {
+      createElement(ReplyActivityGroup, {
         tools: [EDIT_TOOL, READ_TOOL],
         authoritativeDiffAvailable: true,
+        initiallyExpanded: true,
       }),
     );
     expect(authoritative).not.toContain("webui-diff-card");
@@ -97,13 +96,14 @@ describe("W0 · SSR · WebuiActivityGroup", () => {
 
   it("keeps file-edit children in a mixed thinking activity when turn diff is available", () => {
     const html = render(
-      createElement(WebuiActivityGroup, {
+      createElement(ReplyActivityGroup, {
         tools: [{ ...EDIT_TOOL, tool_call_name: "write" }],
         activityItems: [
           { type: "thinking", text: "准备修改文件" },
           { type: "tool", tool: { ...EDIT_TOOL, tool_call_name: "write" } },
         ],
         authoritativeDiffAvailable: true,
+        initiallyExpanded: true,
       }),
     );
 
@@ -112,12 +112,12 @@ describe("W0 · SSR · WebuiActivityGroup", () => {
   });
 });
 
-describe("W0 · SSR · WebuiTurnProcess", () => {
+describe("W0 · SSR · ReplyTurnProcess", () => {
   const child = createElement("span", { "data-testid": "turn-child" }, "detail");
 
   it("opens the live form and counts seconds while the turn runs", () => {
     const html = render(
-      createElement(WebuiTurnProcess, { active: true, children: child }),
+      createElement(ReplyTurnProcess, { active: true, children: child }),
     );
 
     expect(html).toContain('data-testid="turn-process-disclosure"');
@@ -133,10 +133,9 @@ describe("W0 · SSR · WebuiTurnProcess", () => {
 
   it("collapses finished activity rows and derives the output rate", () => {
     const html = render(
-      createElement(WebuiTurnProcess, {
+      createElement(ReplyTurnProcess, {
         active: false,
         startedAtMs: 1_000,
-        endedAtMs: 4_000,
         requestDurationMs: 3_000,
         tokenCount: 300,
         children: child,
@@ -156,7 +155,7 @@ describe("W0 · SSR · WebuiTurnProcess", () => {
 
   it("falls back to the wall-clock span and then to zero seconds", () => {
     const wallClock = render(
-      createElement(WebuiTurnProcess, {
+      createElement(ReplyTurnProcess, {
         active: false,
         wallClockDurationMs: 90_000,
         children: child,
@@ -165,7 +164,7 @@ describe("W0 · SSR · WebuiTurnProcess", () => {
     expect(wallClock).toContain('data-summary-text="共执行 1 分 30 秒"');
 
     const unknown = render(
-      createElement(WebuiTurnProcess, { active: false, children: child }),
+      createElement(ReplyTurnProcess, { active: false, children: child }),
     );
     expect(unknown).toContain('data-summary-text="共执行 0 秒"');
   });

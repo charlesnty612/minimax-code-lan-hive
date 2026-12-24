@@ -14,10 +14,9 @@ import {
   createWebuiTranscriptHistoryWriter,
 } from "../../src/client/application/session-store.js";
 import { createWebuiTranscriptHistoryOwner } from "../../src/client/conversation/transcript-history.js";
-import { projectWebuiTranscriptMessages } from "../../src/client/features/transcript/projection/transcript-projection.js";
 import type { WebuiClientMessagePage } from "../../src/client/features/transcript/contracts/message-view.js";
-import { createWebuiTranscriptSettlementOwner } from "../../src/client/features/transcript/application/transcript-settlement.js";
-import { projectWebuiTranscriptView } from "../../src/client/features/transcript/projection/transcript-view-model.js";
+import { createWebuiReplySettlementOwner } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
+import { projectReplyLayout } from "../../src/client/features/reply-stream/projection/reply-layout.js";
 
 const page = (...msgIds: string[]): WebuiClientMessagePage => ({
   messages: msgIds.map((msgId) => ({ msgId, role: "user", msgContent: `text-${msgId}` })),
@@ -33,7 +32,7 @@ describe("application-owned content synchronization", () => {
       transcript: createWebuiTranscriptHistoryWriter(store),
       loadMessages: () => new Promise((resolve) => reads.push(resolve)),
     });
-    const owner = createWebuiTranscriptSettlementOwner({
+    const owner = createWebuiReplySettlementOwner({
       store, history,
       setTimer: (callback) => { timers.add(callback); return () => { timers.delete(callback); }; },
     });
@@ -47,12 +46,15 @@ describe("application-owned content synchronization", () => {
     };
     const view = () => {
       const { stream, transcript, reply } = store.readSession("S");
-      return projectWebuiTranscriptView({
-        sessionId: "S", visiblePage: transcript.page, streamMessages: reply.records,
-        retainedMessages: transcript.retainedMessages, streamPhase: stream.phase,
-        messageSource: stream.messageSource,
-        processingStartedAtMs: undefined,
-        loading: transcript.loading, error: transcript.error,
+      return projectReplyLayout({
+        sessionId: "S",
+        visiblePage: transcript.page,
+        records: reply.records,
+        ...(transcript.retainedMessages !== undefined ? { retainedMessages: transcript.retainedMessages } : {}),
+        phase: stream.phase,
+        ...(stream.messageSource !== undefined ? { messageSource: stream.messageSource } : {}),
+        loading: transcript.loading,
+        ...(transcript.error !== undefined ? { error: transcript.error } : {}),
       });
     };
     const flush = async () => { for (let index = 0; index < 12; index += 1) await Promise.resolve(); };
@@ -116,6 +118,9 @@ describe("application-owned content synchronization", () => {
     f.history.selectSession("S");
     f.write("removed", "done");
     f.owner.invalidate("S");
+    // The mutation command clears the replaced stream slice alongside the
+    // invalidation (see replaceMutatedTranscript in create-application.ts).
+    f.store.updateSession("S", (current) => ({ ...current, reply: { records: [] } }));
     const replacement = f.history.replacePage("S");
     f.reads[1]!({ messages: [] });
     await replacement;
@@ -133,7 +138,10 @@ describe("application-owned content synchronization", () => {
       stream: { ...current.stream, messageSource: "history" },
       reply: { records: [{ id: "reply", answer: "complete", thinking: "" }] },
     }));
-    expect(f.view().renderGroups[0]?.view?.answers).toEqual(["complete observed answer"]);
+    const assistant = f.view().turns.find((turn) => turn.role === "assistant");
+    expect(assistant?.role === "assistant" ? assistant.answers.map((answer) => answer.text) : []).toEqual([
+      "complete observed answer",
+    ]);
     f.dispose();
   });
 
@@ -327,12 +335,21 @@ describe("a late page after a session switch is discarded", () => {
 describe("live-to-history handover renders a completed turn once", () => {
   it("updates the history identity in place instead of adding a second row", () => {
     const history = page("turn-1");
-    const live = [{ id: "turn-1", role: "user", answer: "text-turn-1", thinking: "" }];
+    const live = [{ id: "turn-1", role: "user" as const, answer: "text-turn-1", thinking: "" }];
     // In flight, the stream wins the fields; when the turn completes, history
     // supplies the persisted ones. Either way the identity appears once.
-    for (const preferStream of [true, false]) {
-      const merged = projectWebuiTranscriptMessages(history, live as never, preferStream);
-      expect(merged.map((message) => message.msgId)).toEqual(["turn-1"]);
+    for (const messageSource of ["stream", "history"] as const) {
+      const layout = projectReplyLayout({
+        sessionId: "S",
+        visiblePage: history,
+        records: live,
+        retainedMessages: live,
+        phase: "done",
+        messageSource,
+        loading: false,
+      });
+      expect(layout.messages.map((message) => message.msgId)).toEqual(["turn-1"]);
+      expect(layout.turns.map((turn) => turn.id)).toEqual(["turn-1"]);
     }
   });
 

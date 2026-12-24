@@ -8,7 +8,7 @@
 // other businesses read: this function asks the kind registry which event types
 // carry an objective (`./event-kinds.ts`, layer `view`), and a contracts module
 // may import `shared` only. Its output shape is the substrate's own
-// `WebuiStreamMessage`, which is a `view`-layer type for the same reason. The
+// `ReplyObservedRecord`, which is a view-layer type for the same reason. The
 // goal+interaction registry already lives in this directory for that same
 // constraint, so the mapping between the two sits beside it.
 //

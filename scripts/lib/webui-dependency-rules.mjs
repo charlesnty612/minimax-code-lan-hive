@@ -188,13 +188,12 @@ export const ALLOWED_EDGES = Object.freeze({
  * genuinely two-layer file appears, add it here *and* implement symbol-level
  * ownership — the list alone only surfaces the violation, it does not decide it.
  *
- * `client/features/turn/projection/stream-state.ts` used to be listed here. It has since
- * become a pure `view` projection: `classifyLayers` gives it exactly `view`,
- * its only imports are shared contracts, the leaf
- * `client/features/turn/contracts/stream-state.ts` declarations and the `workspace-progress`
- * projection, and no mechanism reaches into it any more. Listing it
- * contradicted that classification, so the entry was removed rather than left
- * asserting a mixture that no longer exists.
+ * `client/features/turn/projection/turn-stream.ts` is a pure `view`
+ * projection: `classifyLayers` gives it exactly `view`, its imports are shared
+ * contracts, the leaf `client/features/turn/contracts/turn-stream.ts`
+ * declarations and the `workspace/contracts/progress.ts` reducer. It replaced
+ * the former retired stream-state projection, which had already become pure
+ * `view` before it was removed.
  *
  * `client/contracts.ts` used to be listed here. The stage-1 contracts split
  * replaced it with leaf `client/contracts/*.ts` capability/view modules, so
@@ -208,10 +207,10 @@ export const ALLOWED_EDGES = Object.freeze({
  * `client/connection-health.ts` and `server/session-transfer.ts` were the two
  * entries that outlived their files: `connection-health.ts` moved to
  * `client/infrastructure/` and `server/session-transfer.ts` became
- * `runtime/session-transfer.ts`. `client/stream-instrumentation.ts` moved to
- * `client/mechanisms/`, where the directory decides its layer, so its entry is
- * obsolete too. All three are removed here rather than left pointing at paths
- * that no longer exist.
+ * `runtime/session-transfer.ts`. `client/conversation/stream-instrumentation.ts`
+ * was test-only instrumentation with no remaining importer, so the retired
+ * reply-stream slice deleted it; its entry is obsolete too. All three are
+ * removed here rather than left pointing at paths that no longer exist.
  *
  * The same rule applied to `CLIENT_FILE_PROVENANCE`, now deleted along with
  * `PROJECTION_SPLIT`: an entry for a file that no longer sits at that path is
@@ -332,9 +331,8 @@ export const CATEGORIES = Object.freeze({
 // `client/components/`. The two files that stay at the client root by plan §6.1
 // carry an explicit path rule above instead. `PROJECTION_SPLIT` is gone for the
 // same reason: `composer-history` and `effect-reducer` moved under
-// `client/application/`, `transcript-request-ownership` with them, `stream-state`
-// is `view` by the basename fallback, and `file-line-navigation` names no file
-// in the package.
+// `client/application/`, `transcript-request-ownership` with them, and the
+// turn-stream projection is `view` under its own business path.
 
 // `client/projection/*` classification, from plan §2's "Required module
 // classification" table. Files not listed here are pure view projections.

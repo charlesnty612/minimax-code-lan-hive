@@ -8,9 +8,9 @@
 //
 // Write authority lives with the store, not here; this file only says what a
 // session's application state is. The session's live execution facts reuse the
-// existing mechanism/view types (`WebuiStreamState`) and the existing domain
-// activity map (`WebuiSessionActivityMap`) rather than re-declaring them, which
-// is what keeps a single projection of each fact.
+// turn and reply stream contracts (`TurnStreamState`, `ReplyStreamState`) and
+// the existing domain activity map (`WebuiSessionActivityMap`) rather than
+// re-declaring them, which is what keeps a single projection of each fact.
 
 import type { WebuiGoal } from "../../shared/contracts/goal.js";
 import type {

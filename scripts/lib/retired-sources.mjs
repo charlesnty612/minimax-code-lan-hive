@@ -48,6 +48,38 @@ export const retiredSourceRoots = [
   "packages/local-runtime-v2/src/service/prompt-config/storage/prompt-crypto.ts",
   "packages/local-runtime-v2/src/service/prompt-config/storage/read-context.ts",
   "packages/tui/src/update/service.ts",
+  // The reply stream was rebuilt around features/markdown, features/reply-stream
+  // and the turn-stream contracts. The old transcript/turn pipeline below is a
+  // retired host implementation, not a fallback: check:source rejects a file at
+  // any of these paths, and check:standalone keeps them out of the bundle. The
+  // guard in scripts/check-webui-retired.mjs additionally rejects imports and
+  // unique export names from the same implementation.
+  "packages/webui/src/client/features/transcript/ui/markdown.public.tsx",
+  "packages/webui/src/client/features/transcript/ui/SessionTranscript.tsx",
+  "packages/webui/src/client/features/transcript/ui/MessageItem.tsx",
+  "packages/webui/src/client/features/transcript/ui/AssistantBody.tsx",
+  "packages/webui/src/client/features/transcript/ui/TranscriptPrimitives.tsx",
+  "packages/webui/src/client/features/transcript/ui/ActivityIndicator.tsx",
+  "packages/webui/src/client/features/transcript/projection/transcript-view-model.ts",
+  "packages/webui/src/client/features/transcript/projection/transcript-projection.ts",
+  "packages/webui/src/client/features/transcript/projection/message-projection.ts",
+  "packages/webui/src/client/features/transcript/projection/message-parts.ts",
+  "packages/webui/src/client/features/transcript/projection/ptc-parts.ts",
+  "packages/webui/src/client/features/transcript/projection/tool-projection.ts",
+  "packages/webui/src/client/features/transcript/projection/settled-turn.ts",
+  "packages/webui/src/client/features/transcript/projection/transcript-shape.ts",
+  "packages/webui/src/client/features/transcript/contracts/transcript-view.ts",
+  "packages/webui/src/client/features/transcript/application/transcript-settlement.ts",
+  "packages/webui/src/client/features/turn/projection/stream-state.ts",
+  "packages/webui/src/client/features/turn/projection/stream-recovery.ts",
+  "packages/webui/src/client/features/turn/contracts/stream-state.ts",
+  "packages/webui/src/client/features/turn/application/stream-loop-sink.ts",
+  "packages/webui/src/client/features/turn/application/stream-state-bundle.ts",
+  "packages/webui/src/client/features/transcript/ui/webui-mermaid.tsx",
+  "packages/webui/src/client/features/transcript/projection/message-file-reference.ts",
+  "packages/webui/src/client/features/transcript/ui/Transcript.tsx",
+  "packages/webui/src/client/conversation/stream-instrumentation.ts",
+  "packages/webui/src/client/features/turn/contracts/stream-loop.ts",
 ];
 
 // May exist as public source, but must never be reachable from the standalone

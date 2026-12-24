@@ -265,16 +265,16 @@ describe("the Mini App suggestion card contract", () => {
   });
 
   it("is wired from the transcript and routes create into the authoring session", () => {
-    const messageItem = readFileSync(
+    const turnRow = readFileSync(
       new URL(
-        "../../src/client/features/transcript/ui/MessageItem.tsx",
+        "../../src/client/features/reply-stream/ui/ReplyTurnRow.tsx",
         import.meta.url,
       ),
       "utf8",
     );
-    expect(messageItem).toContain("readWebuiTranscriptMiniAppSuggestion");
-    expect(messageItem).toContain("<MiniAppSuggestionCard");
-    expect(messageItem).toContain("stripWebuiMiniAppSuggestionText");
+    expect(turnRow).toContain("readReplyMiniAppSuggestion");
+    expect(turnRow).toContain("<MiniAppSuggestionCard");
+    expect(turnRow).toContain("stripReplyMiniAppSuggestionText");
 
     const application = readFileSync(
       new URL("../../src/client/application/create-application.ts", import.meta.url),

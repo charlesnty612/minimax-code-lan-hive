@@ -21,7 +21,7 @@ import { createWebuiApplication } from "../../src/client/application/create-appl
 import { createWebuiSessionStore } from "../../src/client/application/session-store.js";
 import type { WebuiProcessEventChannel } from "../../src/client/features/turn/application/event-channel.js";
 import type {WebuiClientSessionResumer} from "../../src/client/features/turn/contracts/execution-port.js";
-import type { WebuiStreamState } from "../../src/client/features/turn/projection/stream-state.js";
+import type { TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 
 type ResumeRequest = Parameters<WebuiClientSessionResumer>[0];
 
@@ -35,7 +35,7 @@ const channel: WebuiProcessEventChannel = {
 function seed(
   sessionId: string,
   patch: Partial<
-    Pick<WebuiStreamState, "phase" | "refusal" | "cursor" | "transcriptIncomplete">
+    Pick<TurnStreamState, "phase" | "refusal" | "cursor" | "transcriptIncomplete">
   >,
 ): string {
   store.updateSession(sessionId, (current) => ({

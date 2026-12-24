@@ -231,7 +231,7 @@ describe("layer matrix", () => {
     // test-only instrumentation take it by injection instead of importing it.
     // `client/projection/` classifies by basename, so the `turn/` sub-directory
     // does not change the verdict.
-    expect(classifyLayers("client/features/turn/projection/stream-state.ts")).toEqual(["view"]);
+    expect(classifyLayers("client/features/turn/projection/turn-stream.ts")).toEqual(["view"]);
   });
 
   it("classifies the business-first homes by the layers their files carry", () => {
@@ -244,14 +244,14 @@ describe("layer matrix", () => {
     expect(classifyLayers("client/features/transcript/contracts/message-view.ts")).toEqual([
       "contracts",
     ]);
-    expect(classifyLayers("client/features/transcript/projection/message-projection.ts")).toEqual([
+    expect(classifyLayers("client/features/reply-stream/projection/message-blocks.ts")).toEqual([
       "view",
     ]);
     expect(classifyLayers("client/features/transcript/application/history.ts")).toEqual([
       "application",
     ]);
     expect(classifyLayers("client/features/transcript/bindings/session.ts")).toEqual(["bindings"]);
-    expect(classifyLayers("client/features/transcript/ui/SessionTranscript.tsx")).toEqual([
+    expect(classifyLayers("client/features/reply-stream/ui/ReplyTranscript.public.tsx")).toEqual([
       "bindings",
     ]);
     // The conversation substrate takes the layer the mechanisms home carries.
@@ -332,7 +332,7 @@ describe("layer matrix", () => {
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain("server/service.ts");
     // Entries removed earlier stay removed.
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain(
-      "client/features/turn/projection/stream-state.ts",
+      "client/features/turn/projection/turn-stream.ts",
     );
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain("client/stream.ts");
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain("client/contracts.ts");
@@ -456,10 +456,10 @@ describe("provisional judgements for plan section 7.5 mixed files", () => {
   });
 
   it("does not report a violation merely because the removed file was ambiguous", () => {
-    // The blind spot this fixes: the removed `stream-state.ts` entry would have
-    // made every one of its edges look provisional. It is a plain `view` file
-    // now, so its violations (if any) are ordinary judgements.
-    expect(touchesAmbiguousFile("client/features/turn/projection/stream-state.ts", "client/y.ts"))
+    // The blind spot this fixes: an ambiguous entry would make every one of its
+    // edges look provisional. This projection is a plain `view` file, so its
+    // violations (if any) are ordinary judgements.
+    expect(touchesAmbiguousFile("client/features/turn/projection/turn-stream.ts", "client/y.ts"))
       .toBe(false);
     // Same for the four entries resolved by this refactor: with the real list
     // empty, none of them makes an edge provisional.

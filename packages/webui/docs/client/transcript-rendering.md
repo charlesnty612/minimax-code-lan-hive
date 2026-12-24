@@ -1,13 +1,13 @@
 # Transcript rendering contracts
 
 What the transcript's markdown renderer guarantees. The implementation is
-`client/features/transcript/ui/markdown.public.tsx`; each contract below names the test that pins it.
+`client/features/markdown/ui/MarkdownDocument.public.tsx`; each contract below names the test that pins it.
 
 ## Message content and settlement
 
-`projection/transcript-view-model.ts` returns the final user/assistant/questionnaire groups and
+`features/reply-stream/projection/reply-layout.ts` returns the final user/assistant/questionnaire groups and
 activity placement for both stream and historical content. Ordered message parts are projected once
-for each changed message. `SessionTranscript` renders those groups; history handoff and retries belong
+for each changed message. `WebuiReplyTranscript` renders those groups; history handoff and retries belong
 to the application settlement owner described in [`ownership.md`](ownership.md).
 
 Delivered files remain visible when a completed turn's process disclosure folds. An expanded process

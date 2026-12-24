@@ -67,7 +67,6 @@ describe("V30 · publication replaced the ledger, and nothing excuses a private 
       "features/models/projection/thinking-control.public.ts",
       "features/models/projection/token-plan-model.public.ts",
       "features/models/ui/ModelPicker.public.tsx",
-      "features/transcript/ui/markdown.public.tsx",
       "features/markdown/ui/MarkdownDocument.public.tsx",
       "features/markdown/ui/MermaidDiagram.public.tsx",
       "features/reply-stream/projection/reply-turns.public.ts",
@@ -128,8 +127,8 @@ describe("V41 · the delivery mechanism imports nothing from Turn", () => {
     // And no business vocabulary in the source at all — not as a type, not as a
     // helper. A comment may name where the transform now lives; the code may not
     // name the aggregate.
-    expect(lease).not.toContain("WebuiStreamState");
-    expect(lease).not.toContain("WebuiStreamSubscription");
+    expect(lease).not.toContain("TurnStreamState");
+    expect(lease).not.toContain("TurnStreamSubscription");
   });
 });
 

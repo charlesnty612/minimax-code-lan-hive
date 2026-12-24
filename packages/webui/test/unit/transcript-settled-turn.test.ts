@@ -8,26 +8,26 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  isWebuiObservedMessagePersisted,
-} from "../../src/client/features/transcript/projection/settled-turn.js";
+  isReplyObservedPersisted,
+} from "../../src/client/features/reply-stream/projection/settled-reply.js";
 
 const FLOWER = '<deliver-assets><media src="/synthetic/workspace/flower.svg" name="极简 SVG 花朵" /></deliver-assets>';
 
 describe("observed content evidence", () => {
   it("accepts a completed tool without mistaking its earlier running state for missing content", () => {
     const observed = { id: "tool-message", answer: "Done", thinking: "", toolCalls: [{ id: "call", name: "bash", status: "running" }] };
-    expect(isWebuiObservedMessagePersisted(observed, {
+    expect(isReplyObservedPersisted(observed, {
       msgId: "tool-message", msgContent: "Done", toolCalls: [{ id: "call", name: "bash", status: "completed", output: "result" }],
     })).toBe(true);
-    expect(isWebuiObservedMessagePersisted(observed, {
+    expect(isReplyObservedPersisted(observed, {
       msgId: "tool-message", msgContent: "Done", toolCalls: [{ id: "different-call", name: "bash", status: "completed" }],
     })).toBe(false);
   });
   it("rejects equal-length different prose and different assets with equal counts", () => {
     const observed = { id: "m", answer: `AAAA${FLOWER}`, thinking: "" };
-    expect(isWebuiObservedMessagePersisted(observed, { msgId: "m", msgContent: `BBBB${FLOWER}` })).toBe(false);
-    expect(isWebuiObservedMessagePersisted(observed, { msgId: "m", msgContent: `AAAA${FLOWER.replace("flower.svg", "other.svg")}` })).toBe(false);
-    expect(isWebuiObservedMessagePersisted(observed, { msgId: "m", msgContent: `AAAA${FLOWER}` })).toBe(true);
+    expect(isReplyObservedPersisted(observed, { msgId: "m", msgContent: `BBBB${FLOWER}` })).toBe(false);
+    expect(isReplyObservedPersisted(observed, { msgId: "m", msgContent: `AAAA${FLOWER.replace("flower.svg", "other.svg")}` })).toBe(false);
+    expect(isReplyObservedPersisted(observed, { msgId: "m", msgContent: `AAAA${FLOWER}` })).toBe(true);
   });
 });
 
@@ -39,29 +39,29 @@ describe("observed message persistence", () => {
   it("rejects a page whose message is still being written", () => {
     // The reported shape: the text is persisted, the delivered file is not yet.
     const expected = live("m-two-step", `画好了，见附件。\n\n${FLOWER}`);
-    expect(isWebuiObservedMessagePersisted(expected, { msgId: "m-two-step", msgContent: "画好了，见附件。" })).toBe(false);
+    expect(isReplyObservedPersisted(expected, { msgId: "m-two-step", msgContent: "画好了，见附件。" })).toBe(false);
   });
 
   it("accepts the page once the delivered file lands with it", () => {
     const expected = live("m-two-step", `画好了，见附件。\n\n${FLOWER}`);
     expect(
-      isWebuiObservedMessagePersisted(expected, { msgId: "m-two-step", msgContent: `画好了，见附件。\n\n${FLOWER}` }),
+      isReplyObservedPersisted(expected, { msgId: "m-two-step", msgContent: `画好了，见附件。\n\n${FLOWER}` }),
     ).toBe(true);
   });
 
   it("rejects a persisted reply that has prose but not its Markdown image link", () => {
     const expected = live("m-markdown-image", "花朵已生成。\n\n- [flower.svg — 极简五瓣花](flower.svg)");
-    expect(isWebuiObservedMessagePersisted(expected, { msgId: "m-markdown-image", msgContent: "花朵已生成。" })).toBe(false);
+    expect(isReplyObservedPersisted(expected, { msgId: "m-markdown-image", msgContent: "花朵已生成。" })).toBe(false);
   });
 
   it("rejects a page that does not carry the turn at all", () => {
     const expected = live("m-live", "画好了");
-    expect(isWebuiObservedMessagePersisted(expected, { msgId: "history-A", msgContent: "older" })).toBe(false);
+    expect(isReplyObservedPersisted(expected, { msgId: "history-A", msgContent: "older" })).toBe(false);
   });
 
   it("rejects a page whose copy of the reply is shorter than what was shown", () => {
     const expected = live("m-live", "画好了，见附件，这朵花有茎和叶子。");
-    expect(isWebuiObservedMessagePersisted(expected, { msgId: "m-live", msgContent: "画好了" })).toBe(false);
+    expect(isReplyObservedPersisted(expected, { msgId: "m-live", msgContent: "画好了" })).toBe(false);
   });
 
   it("accepts a page that carries more than was shown", () => {
@@ -69,12 +69,12 @@ describe("observed message persistence", () => {
     // page catching up, never a reason to read again.
     const expected = live("m-live", "画好了");
     expect(
-      isWebuiObservedMessagePersisted(expected, { msgId: "m-live", msgContent: "画好了，另外附上一张图。" }),
+      isReplyObservedPersisted(expected, { msgId: "m-live", msgContent: "画好了，另外附上一张图。" }),
     ).toBe(true);
   });
 
   it("accepts an empty observed message with the same durable identity", () => {
-    expect(isWebuiObservedMessagePersisted(live("empty", ""), { msgId: "empty" })).toBe(true);
+    expect(isReplyObservedPersisted(live("empty", ""), { msgId: "empty" })).toBe(true);
   });
 });
 
@@ -111,21 +111,21 @@ describe("real runtime history shapes", () => {
   };
 
   it("matches the live snake_case tool call to the persisted camelCase view", () => {
-    expect(isWebuiObservedMessagePersisted(observedMessage, durableMessage)).toBe(true);
+    expect(isReplyObservedPersisted(observedMessage, durableMessage)).toBe(true);
     // The wire-only duration is not durable message content.
     expect(durableMessage.toolCalls?.[0] && "tool_call_duration_ms" in durableMessage.toolCalls[0]).toBe(false);
   });
 
   it("still rejects a persisted tool result that is missing or different", () => {
-    expect(isWebuiObservedMessagePersisted(observedMessage, {
+    expect(isReplyObservedPersisted(observedMessage, {
       ...durableMessage,
       toolCalls: [{ ...durableTool, toolCallResultData: undefined }],
     })).toBe(false);
-    expect(isWebuiObservedMessagePersisted(observedMessage, {
+    expect(isReplyObservedPersisted(observedMessage, {
       ...durableMessage,
       toolCalls: [{ ...durableTool, toolCallResultData: result.replace("18", "17") }],
     })).toBe(false);
-    expect(isWebuiObservedMessagePersisted(observedMessage, {
+    expect(isReplyObservedPersisted(observedMessage, {
       ...durableMessage,
       thinkingContent: "Different reasoning.",
     })).toBe(false);
@@ -168,12 +168,12 @@ describe("real runtime history shapes", () => {
         },
       ],
     };
-    expect(isWebuiObservedMessagePersisted(observed, durable)).toBe(true);
-    expect(isWebuiObservedMessagePersisted(observed, {
+    expect(isReplyObservedPersisted(observed, durable)).toBe(true);
+    expect(isReplyObservedPersisted(observed, {
       ...durable,
       toolCalls: [durable.toolCalls[0]!],
     })).toBe(false);
-    expect(isWebuiObservedMessagePersisted(observed, {
+    expect(isReplyObservedPersisted(observed, {
       ...durable,
       toolCalls: [durable.toolCalls[0]!, { ...durable.toolCalls[1]!, toolCallResultData: childResult.replace("synthetic", "changed") }],
     })).toBe(false);
@@ -218,8 +218,8 @@ describe("real runtime history shapes", () => {
         }],
       }],
     };
-    expect(isWebuiObservedMessagePersisted(observed, durable)).toBe(true);
-    expect(isWebuiObservedMessagePersisted(observed, {
+    expect(isReplyObservedPersisted(observed, durable)).toBe(true);
+    expect(isReplyObservedPersisted(observed, {
       ...durable,
       toolCalls: [{
         ...durable.toolCalls[0]!,
@@ -235,12 +235,12 @@ describe("real runtime history shapes", () => {
       answer: "hello durable history",
       thinking: "",
     };
-    expect(isWebuiObservedMessagePersisted(observed, {
+    expect(isReplyObservedPersisted(observed, {
       msgId: "msg-user-v1-temporary",
       role: "user",
       msgContent: "hello durable history",
     })).toBe(true);
-    expect(isWebuiObservedMessagePersisted(observed, {
+    expect(isReplyObservedPersisted(observed, {
       msgId: "msg-user-v1-other",
       role: "user",
       msgContent: "hello durable history",
@@ -268,6 +268,6 @@ describe("real runtime history shapes", () => {
         ],
       }),
     };
-    expect(isWebuiObservedMessagePersisted(observed, durable)).toBe(true);
+    expect(isReplyObservedPersisted(observed, durable)).toBe(true);
   });
 });

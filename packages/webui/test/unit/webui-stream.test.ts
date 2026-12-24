@@ -1,19 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { isSafeMarkdownHref } from "../../src/client/features/markdown/projection/inline-rules.js";
+import { MarkdownDocument } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 import {
-  isSafeWebuiMarkdownHref,
-  WebuiMarkdown,
-} from "../../src/client/features/transcript/ui/markdown.public.js";
-import {
-  applyFrameCursor,
-  applyFrameData,
-  initialWebuiStreamState,
-  reduceWebuiStreamFrame,
-  recogniseWebuiStreamPayload,
-} from "../../src/client/features/turn/projection/stream-state.js";
+  applyTurnFrameCursor,
+  applyTurnFrameData,
+  initialTurnStreamState,
+  reduceTurnStreamFrame,
+} from "../../src/client/features/turn/projection/turn-stream.js";
+import type { TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
+import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
+import { reduceReplyStreamFrame } from "../../src/client/features/reply-stream/projection/streaming-reply.js";
 import { webuiSessionStatusType } from "../../src/client/features/turn/projection/stream-state.public.js";
-import { __webuiProbeReduce } from "../../src/client/conversation/stream-instrumentation.js";
 
 const frame = (dataJson: string) => ({ dataJson });
 
@@ -27,36 +26,36 @@ describe("WebUI mixed stream reducer", () => {
   it("projects the latest inner context record from a batch and retains it across context-free batches", () => {
     const batch = (messages: unknown[]) => frame(JSON.stringify({ type: "agent_message", agent_message: { messages } }));
     const usage = { usedTokens: 84, total_tokens: 100 };
-    const state = reduceWebuiStreamFrame(initialWebuiStreamState, batch([
+    const state = reduceTurnStreamFrame(initialTurnStreamState, batch([
       { msg_id: "a", context_usage: { usedTokens: 42 } },
       null,
       { msg_id: "b", context_usage: usage },
       { msg_id: "c", msg_content: "after context" },
     ]));
     expect(state.contextUsage).toEqual(usage);
-    expect(reduceWebuiStreamFrame(state, batch([{ msg_id: "d", msg_content: "no context" }])).contextUsage).toBe(state.contextUsage);
+    expect(reduceTurnStreamFrame(state, batch([{ msg_id: "d", msg_content: "no context" }])).contextUsage).toBe(state.contextUsage);
   });
 
   it("retains an exact queue source identity even when the user text is unchanged", () => {
     const data = { msg_id: "msg-user-source", msg_content: "same text" };
-    const first = reduceWebuiStreamFrame(initialWebuiStreamState, frame(JSON.stringify({ type: "agent_message", agent_message: data })));
-    const matched = reduceWebuiStreamFrame(first, frame(JSON.stringify({ type: "agent_message", agent_message: { ...data, source_message_id: "queue-exact" } })));
-    expect(matched.messages[0]).toMatchObject({ role: "user", sourceMessageId: "queue-exact", answer: "same text" });
+    const first = reduceReplyStreamFrame(initialReplyStreamState, frame(JSON.stringify({ type: "agent_message", agent_message: data })));
+    const matched = reduceReplyStreamFrame(first, frame(JSON.stringify({ type: "agent_message", agent_message: { ...data, source_message_id: "queue-exact" } })));
+    expect(matched.records[0]).toMatchObject({ role: "user", sourceMessageId: "queue-exact", answer: "same text" });
   });
 
   it("accepts final media parts and context even when reply prose has not changed", () => {
-    const first = reduceWebuiStreamFrame(initialWebuiStreamState, frame(JSON.stringify({
+    const first = reduceReplyStreamFrame(initialReplyStreamState, frame(JSON.stringify({
       type: "agent_message", agent_message: { msg_id: "m-final", msg_content: "Done" },
     })));
     const parts = [{ type: "asset_list", assets: [{ src: "/synthetic/a.svg", name: "a.svg" }] }];
-    const final = reduceWebuiStreamFrame(first, frame(JSON.stringify({
+    const final = reduceReplyStreamFrame(first, frame(JSON.stringify({
       type: "agent_message", agent_message: { msg_id: "m-final", msg_content: "Done", parts, context_usage: { usedTokens: 42 } },
     })));
-    expect(final.messages[0]?.parts).toEqual(parts);
-    expect(final.messages[0]?.contextUsage).toEqual({ usedTokens: 42 });
+    expect(final.records[0]?.parts).toEqual(parts);
+    expect(final.records[0]?.contextUsage).toEqual({ usedTokens: 42 });
   });
   it("retains ordered activity parts from the live wire envelope", () => {
-    const state = reduceWebuiStreamFrame(initialWebuiStreamState, frame(JSON.stringify({
+    const state = reduceReplyStreamFrame(initialReplyStreamState, frame(JSON.stringify({
       type: "agent_message",
       agent_message: {
         msg_id: "activity-1",
@@ -68,55 +67,46 @@ describe("WebUI mixed stream reducer", () => {
         ],
       },
     })));
-    expect(state.messages[0]?.parts).toEqual([
+    expect(state.records[0]?.parts).toEqual([
       { id: "think", type: "thinking", content: "Reasoning" },
       { id: "delegate", type: "delegation", message: { fromAgent: "main", toAgent: "child" } },
     ]);
   });
 
   it("keeps open, whole messages, chunks, thinking, actions, status and done distinct", () => {
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
-      frame('{"type":10}'),
-    );
-    state = reduceWebuiStreamFrame(
-      state,
-      frame(
-        '{"type":2,"agent_message":{"msg_id":"m1","msg_content":"answer","thinking_content":"thought"}}',
-      ),
-    );
-    state = reduceWebuiStreamFrame(
-      state,
-      frame(
-        '{"type":6,"agent_message_chunk":{"msg_id":"m1","msg_content":" more","thinking_content":" +"}}',
-      ),
-    );
-    state = reduceWebuiStreamFrame(
-      state,
-      frame(
-        '{"type":2,"agent_message":{"msg_id":"m1","msg_content":"answer more","thinking_content":"thought +"}}',
-      ),
-    );
-    state = reduceWebuiStreamFrame(state, {
+    let stream = initialTurnStreamState;
+    let reply = initialReplyStreamState;
+    const feed = (input: Parameters<typeof reduceTurnStreamFrame>[1]) => {
+      stream = reduceTurnStreamFrame(stream, input);
+      reply = reduceReplyStreamFrame(reply, input);
+    };
+    feed(frame('{"type":10}'));
+    feed(frame(
+      '{"type":2,"agent_message":{"msg_id":"m1","msg_content":"answer","thinking_content":"thought"}}',
+    ));
+    feed(frame(
+      '{"type":6,"agent_message_chunk":{"msg_id":"m1","msg_content":" more","thinking_content":" +"}}',
+    ));
+    feed(frame(
+      '{"type":2,"agent_message":{"msg_id":"m1","msg_content":"answer more","thinking_content":"thought +"}}',
+    ));
+    feed({
       messageActionDeltas: [{ action: "open" }],
-    });
-    state = reduceWebuiStreamFrame(
-      state,
-      frame('{"type":"session_status","session_status":{"type":"finished"}}'),
-    );
-    expect(state.messages).toEqual([
+    } as never);
+    feed(frame('{"type":"session_status","session_status":{"type":"finished"}}'));
+    expect(reply.records).toEqual([
       { id: "m1", answer: "answer more", thinking: "thought +" },
     ]);
-    expect(state.actionDeltas).toEqual([{ action: "open" }]);
-    expect(state.status).toBe("finished");
-    expect(state.phase).toBe("streaming");
-    state = reduceWebuiStreamFrame(state, frame("[DONE]"));
-    expect(state.phase).toBe("done");
+    expect(stream.actionDeltas).toEqual([{ action: "open" }]);
+    expect(stream.status).toBe("finished");
+    expect(stream.phase).toBe("streaming");
+    feed(frame("[DONE]"));
+    expect(stream.phase).toBe("done");
   });
 
   it("projects Todo and Subagent events into session state", () => {
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state = reduceTurnStreamFrame(
+      initialTurnStreamState,
       frame(JSON.stringify({
         type: "todo_updated",
         todos: [
@@ -125,7 +115,7 @@ describe("WebUI mixed stream reducer", () => {
         ],
       })),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceTurnStreamFrame(
       state,
       frame(JSON.stringify({
         type: "generic",
@@ -140,7 +130,7 @@ describe("WebUI mixed stream reducer", () => {
         },
       })),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceTurnStreamFrame(
       state,
       frame(JSON.stringify({
         type: "generic",
@@ -166,9 +156,9 @@ describe("WebUI mixed stream reducer", () => {
   });
 
   it("takes progress from a batched frame's nested messages, not its outer envelope", () => {
-    // A batched frame is owned by its `messages[]` entries: the transcript
-    // upsert replaces the outer message with the nested ones instead of
-    // merging both, so the progress fold has to pick the same source.
+    // A batched frame is owned by its `messages[]` entries: the reply fold
+    // upserts the nested messages instead of merging the outer one, so the
+    // progress fold has to pick the same source.
     //
     // The outer envelope therefore carries a `session.spawned` for
     // `child-outer` that the nested entries never mention, and it must
@@ -176,8 +166,8 @@ describe("WebUI mixed stream reducer", () => {
     // cannot witness it, because the nested `todo_updated` always overwrites
     // the list whatever order the two run in.
     const event = (value: Record<string, unknown>) => JSON.stringify(value);
-    const state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    const state = reduceTurnStreamFrame(
+      initialTurnStreamState,
       frame(JSON.stringify({
         type: 2,
         agent_message: {
@@ -233,8 +223,8 @@ describe("WebUI mixed stream reducer", () => {
   });
 
   it("keeps committed tool calls and their results in the live transcript", () => {
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state = reduceReplyStreamFrame(
+      initialReplyStreamState,
       frame(
         JSON.stringify({
           type: 2,
@@ -245,7 +235,7 @@ describe("WebUI mixed stream reducer", () => {
         }),
       ),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         JSON.stringify({
@@ -265,7 +255,7 @@ describe("WebUI mixed stream reducer", () => {
         }),
       ),
     );
-    expect(state.messages).toEqual([
+    expect(state.records).toEqual([
       {
         id: "browser-turn",
         answer: "The browser task is",
@@ -283,63 +273,63 @@ describe("WebUI mixed stream reducer", () => {
   });
 
   it("updates a chunk's message by identity rather than by position", () => {
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state = reduceReplyStreamFrame(
+      initialReplyStreamState,
       frame(
         '{"type":2,"agent_message":{"msg_id":"first","msg_content":"one"}}',
       ),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         '{"type":2,"agent_message":{"msg_id":"second","msg_content":"two"}}',
       ),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         '{"type":6,"agent_message_chunk":{"msg_id":"first","msg_content":" updated"}}',
       ),
     );
-    expect(state.messages).toEqual([
+    expect(state.records).toEqual([
       { id: "first", answer: "one updated", thinking: "" },
       { id: "second", answer: "two", thinking: "" },
     ]);
   });
 
   it("preserves earlier messages when successive whole-message frames arrive", () => {
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state = reduceReplyStreamFrame(
+      initialReplyStreamState,
       frame(
         '{"type":2,"agent_message":{"messages":[{"msg_id":"first","msg_content":"one","thinking_content":"first thought"}]}}',
       ),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         '{"type":2,"agent_message":{"messages":[{"msg_id":"second","msg_content":"two","thinking_content":"second thought"}]}}',
       ),
     );
-    expect(state.messages).toEqual([
+    expect(state.records).toEqual([
       { id: "first", answer: "one", thinking: "first thought" },
       { id: "second", answer: "two", thinking: "second thought" },
     ]);
   });
 
   it("keeps accumulated thinking when a later whole-message frame omits it", () => {
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state = reduceReplyStreamFrame(
+      initialReplyStreamState,
       frame(
         '{"type":2,"agent_message":{"msg_id":"thinking-message","msg_content":"answer","thinking_content":"first thought"}}',
       ),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         '{"type":2,"agent_message":{"msg_id":"thinking-message","msg_content":"answer"}}',
       ),
     );
-    expect(state.messages).toEqual([
+    expect(state.records).toEqual([
       { id: "thinking-message", answer: "answer", thinking: "first thought" },
     ]);
   });
@@ -351,19 +341,19 @@ describe("WebUI mixed stream reducer", () => {
     // which take the `!chunk` branch. This fixture feeds a chunk and
     // never lets a later whole-message frame re-supply the same text,
     // so the mutation cannot hide behind it.
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state = reduceReplyStreamFrame(
+      initialReplyStreamState,
       frame(
         '{"type":2,"agent_message":{"msg_id":"thinking-message","msg_content":"answer","thinking_content":"first thought"}}',
       ),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         '{"type":6,"agent_message_chunk":{"msg_id":"thinking-message","msg_content":" more","thinking_content":" plus"}}',
       ),
     );
-    expect(state.messages).toEqual([
+    expect(state.records).toEqual([
       {
         id: "thinking-message",
         answer: "answer more",
@@ -374,11 +364,11 @@ describe("WebUI mixed stream reducer", () => {
 
   it("does not throw on malformed or unknown data", () => {
     expect(() =>
-      reduceWebuiStreamFrame(initialWebuiStreamState, frame("{")),
+      reduceTurnStreamFrame(initialTurnStreamState, frame("{")),
     ).not.toThrow();
     expect(
-      reduceWebuiStreamFrame(
-        initialWebuiStreamState,
+      reduceTurnStreamFrame(
+        initialTurnStreamState,
         frame('{"type":"future","value":1}'),
       ).runtimeEvents,
     ).toHaveLength(1);
@@ -394,39 +384,39 @@ describe("WebUI mixed stream reducer", () => {
     // before the group has finished being applied; this fixture asserts
     // the cursor is held back until a cursor-bearing frame actually
     // arrives.
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state = reduceTurnStreamFrame(
+      initialTurnStreamState,
       frame('{"type":10}'),
     );
     expect(state.cursor).toBeUndefined();
-    state = reduceWebuiStreamFrame(
+    state = reduceTurnStreamFrame(
       state,
       frame(
         '{"type":6,"agent_message_chunk":{"msg_id":"m1","msg_content":"partial"}}',
       ),
     );
     expect(state.cursor).toBeUndefined();
-    state = reduceWebuiStreamFrame(
+    state = reduceTurnStreamFrame(
       state,
       frame(
         '{"type":6,"agent_message_chunk":{"msg_id":"m1","msg_content":" more"}}',
       ),
     );
     expect(state.cursor).toBeUndefined();
-    state = reduceWebuiStreamFrame(state, {
+    state = reduceTurnStreamFrame(state, {
       dataJson:
         '{"type":2,"agent_message":{"msg_id":"m1","msg_content":"whole"}}',
       cursor: "c1",
     });
     expect(state.cursor).toBe("c1");
     // A subsequent frame without a cursor leaves the cursor untouched.
-    state = reduceWebuiStreamFrame(
+    state = reduceTurnStreamFrame(
       state,
       frame('{"type":"session_status","session_status":{"type":"finished"}}'),
     );
     expect(state.cursor).toBe("c1");
     // The next cursor-bearing frame advances again.
-    state = reduceWebuiStreamFrame(state, {
+    state = reduceTurnStreamFrame(state, {
       dataJson: "[DONE]",
       cursor: "c2",
     });
@@ -438,42 +428,42 @@ describe("WebUI mixed stream reducer", () => {
     // may legitimately replay the last fully-applied message; the reducer
     // must upsert on `msg_id`, never append. This is the dedup contract a
     // resume relies on.
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state: ReplyStreamState = reduceReplyStreamFrame(
+      initialReplyStreamState,
       frame(
         '{"type":2,"agent_message":{"msg_id":"turn-1","msg_content":"first answer","thinking_content":"first thought"}}',
       ),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         '{"type":2,"agent_message":{"msg_id":"turn-2","msg_content":"second answer","thinking_content":"second thought"}}',
       ),
     );
-    expect(state.messages.map((message) => message.id)).toEqual([
+    expect(state.records.map((message) => message.id)).toEqual([
       "turn-1",
       "turn-2",
     ]);
     // Resume replay: the server re-sends the last whole-message frame and
     // a new one. The replay must not produce a second `turn-2`.
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         '{"type":2,"agent_message":{"msg_id":"turn-2","msg_content":"second answer","thinking_content":"second thought"}}',
       ),
     );
-    state = reduceWebuiStreamFrame(
+    state = reduceReplyStreamFrame(
       state,
       frame(
         '{"type":2,"agent_message":{"msg_id":"turn-3","msg_content":"third answer","thinking_content":"third thought"}}',
       ),
     );
-    expect(state.messages.map((message) => message.id)).toEqual([
+    expect(state.records.map((message) => message.id)).toEqual([
       "turn-1",
       "turn-2",
       "turn-3",
     ]);
-    expect(state.messages[1]?.answer).toBe("second answer");
+    expect(state.records[1]?.answer).toBe("second answer");
   });
 
   it("records the cursor only after the frame's data change is applied", () => {
@@ -483,15 +473,9 @@ describe("WebUI mixed stream reducer", () => {
     // two steps apply disjoint fields, so a reducer that swapped
     // them produces the same final state. The only way to catch a
     // swap is to observe the intermediate snapshots the reducer
-    // commits while it runs, which is what the test-only probe in
-    // `stream-instrumentation.ts` does. The probe is the explicit,
-    // documented mechanism for verifying the cursor-ordering
-    // invariant; it lives in a separate module so production code
-    // cannot reach it without an obvious import. The trade-off is
-    // explicit: the public boundary cannot observe the ordering, and the
-    // instrumentation is isolated so it cannot be mistaken for
-    // production API.
-    const frame = {
+    // commits while it runs, which is what the reducer's probe option
+    // provides.
+    const input = {
       dataJson:
         '{"type":2,"agent_message":{"msg_id":"m1","msg_content":"hello","thinking_content":"thought"}}',
       cursor: "c1",
@@ -499,33 +483,35 @@ describe("WebUI mixed stream reducer", () => {
     };
     // Public-surface observation: the data step alone does not
     // advance the cursor, and the cursor step alone records it.
-    const afterData = applyFrameData(initialWebuiStreamState, frame);
+    const afterData = applyTurnFrameData(initialTurnStreamState, input);
     expect(afterData.cursor).toBeUndefined();
-    expect(afterData.messages).toHaveLength(1);
     expect(afterData.actionDeltas).toHaveLength(1);
-    const afterCursor = applyFrameCursor(afterData, frame);
+    const afterCursor = applyTurnFrameCursor(afterData, input);
     expect(afterCursor.cursor).toBe("c1");
     // Public-surface regression: the reducer still equals the
-    // documented composition.
-    expect(reduceWebuiStreamFrame(initialWebuiStreamState, frame)).toEqual(
+    // documented composition, and the reply fold records the message.
+    expect(reduceTurnStreamFrame(initialTurnStreamState, input)).toEqual(
       afterCursor,
     );
+    expect(reduceReplyStreamFrame(initialReplyStreamState, input).records).toHaveLength(1);
     // Instrumentation-boundary observation: the probe fires after the
     // data step (cursor still undefined) and after the cursor step
     // (cursor advanced). A buggy reducer that committed the cursor
     // before the data step would emit `c1` already at the
     // `after-data` probe call, and the assertion below would fail.
-    const probes: { checkpoint: string; cursor?: string; messages: number }[] = [];
-    __webuiProbeReduce(reduceWebuiStreamFrame, initialWebuiStreamState, frame, (snapshot, checkpoint) => {
-      probes.push({
-        checkpoint,
-        cursor: snapshot.cursor,
-        messages: snapshot.messages.length,
-      });
+    const probes: { checkpoint: string; cursor?: string; actionDeltas: number }[] = [];
+    reduceTurnStreamFrame(initialTurnStreamState, input, {
+      probe: (snapshot: TurnStreamState, checkpoint) => {
+        probes.push({
+          checkpoint,
+          cursor: snapshot.cursor,
+          actionDeltas: snapshot.actionDeltas.length,
+        });
+      },
     });
     expect(probes).toEqual([
-      { checkpoint: "after-data", cursor: undefined, messages: 1 },
-      { checkpoint: "after-cursor", cursor: "c1", messages: 1 },
+      { checkpoint: "after-data", cursor: undefined, actionDeltas: 1 },
+      { checkpoint: "after-cursor", cursor: "c1", actionDeltas: 1 },
     ]);
   });
 
@@ -538,13 +524,13 @@ describe("WebUI mixed stream reducer", () => {
     // reload authoritative history and establish a new subscription. The
     // previous behaviour fell through into the generic runtime-event
     // branch and silently swallowed the signal.
-    let state = reduceWebuiStreamFrame(
-      initialWebuiStreamState,
+    let state = reduceTurnStreamFrame(
+      initialTurnStreamState,
       frame(
         '{"type":6,"agent_message_chunk":{"msg_id":"m1","msg_content":"partial"}}',
       ),
     );
-    state = reduceWebuiStreamFrame(state, {
+    state = reduceTurnStreamFrame(state, {
       dataJson: '{"type":"resume_overflow"}',
       cursor: "c-overflow",
     });
@@ -559,15 +545,15 @@ describe("WebUI mixed stream reducer", () => {
 
 describe("WebUI Markdown", () => {
   it("allows web, mail and relative links but renders unsafe schemes as text", () => {
-    expect(isSafeWebuiMarkdownHref("https://example.com")).toBe(true);
-    expect(isSafeWebuiMarkdownHref("http://example.com")).toBe(true);
-    expect(isSafeWebuiMarkdownHref("mailto:user@example.com")).toBe(true);
-    expect(isSafeWebuiMarkdownHref("/docs")).toBe(true);
-    expect(isSafeWebuiMarkdownHref("../docs")).toBe(true);
-    expect(isSafeWebuiMarkdownHref("#section")).toBe(true);
-    expect(isSafeWebuiMarkdownHref("javascript:alert(1)")).toBe(false);
-    expect(isSafeWebuiMarkdownHref("data:text/html,bad")).toBe(false);
-    expect(isSafeWebuiMarkdownHref("//evil.example")).toBe(false);
+    expect(isSafeMarkdownHref("https://example.com")).toBe(true);
+    expect(isSafeMarkdownHref("http://example.com")).toBe(true);
+    expect(isSafeMarkdownHref("mailto:user@example.com")).toBe(true);
+    expect(isSafeMarkdownHref("/docs")).toBe(true);
+    expect(isSafeMarkdownHref("../docs")).toBe(true);
+    expect(isSafeMarkdownHref("#section")).toBe(true);
+    expect(isSafeMarkdownHref("javascript:alert(1)")).toBe(false);
+    expect(isSafeMarkdownHref("data:text/html,bad")).toBe(false);
+    expect(isSafeMarkdownHref("//evil.example")).toBe(false);
   });
 
   it("renders fenced code through the block branch — language, container, pre", () => {
@@ -581,7 +567,7 @@ describe("WebUI Markdown", () => {
     // wraps it in `webui-code-block` with a `data-language` attribute
     // and a `<pre>` shell, and that is what the assertions check.
     const html = renderToStaticMarkup(
-      createElement(WebuiMarkdown, { source: "```js\nconst a = 1\n```" }),
+      createElement(MarkdownDocument, { source: "```js\nconst a = 1\n```" }),
     );
     expect(html).toContain("webui-code-block");
     expect(html).toContain('data-language="js"');
@@ -606,11 +592,11 @@ describe("WebUI Markdown", () => {
     // the block branch is dropped.
     expect(() =>
       renderToStaticMarkup(
-        createElement(WebuiMarkdown, { source: "```js\nconst a" }),
+        createElement(MarkdownDocument, { source: "```js\nconst a" }),
       ),
     ).not.toThrow();
     const html = renderToStaticMarkup(
-      createElement(WebuiMarkdown, { source: "```js\nconst a" }),
+      createElement(MarkdownDocument, { source: "```js\nconst a" }),
     );
     expect(html).toContain("webui-code-block");
     expect(html).toContain('data-language="js"');
@@ -621,19 +607,19 @@ describe("WebUI Markdown", () => {
 
   it("renders math code fences with KaTeX and leaves currency prose alone", () => {
     const mathHtml = renderToStaticMarkup(
-      createElement(WebuiMarkdown, { source: "```math\nx^2 + 1\n```" }),
+      createElement(MarkdownDocument, { source: "```math\nx^2 + 1\n```" }),
     );
     expect(mathHtml).toContain("webui-math-block");
     expect(mathHtml).toContain("katex");
 
     const currencyHtml = renderToStaticMarkup(
-      createElement(WebuiMarkdown, { source: "Prices are $5 and $10." }),
+      createElement(MarkdownDocument, { source: "Prices are $5 and $10." }),
     );
     expect(currencyHtml).not.toContain("webui-math");
     expect(currencyHtml).toContain("$5 and $10");
 
     const inlineMathHtml = renderToStaticMarkup(
-      createElement(WebuiMarkdown, { source: "The result is $x^2$." }),
+      createElement(MarkdownDocument, { source: "The result is $x^2$." }),
     );
     expect(inlineMathHtml).toContain("webui-math");
     expect(inlineMathHtml).toContain("katex");
@@ -644,7 +630,7 @@ describe("WebUI Markdown", () => {
     // two of them is prose. Read as math it swallowed a whole paragraph, and
     // KaTeX then complained about every Chinese character in it.
     const shellHtml = renderToStaticMarkup(
-      createElement(WebuiMarkdown, { source: "用 $state 读取，结果是 $x^2$。" }),
+      createElement(MarkdownDocument, { source: "用 $state 读取，结果是 $x^2$。" }),
     );
     // The real formula is still a formula.
     expect(shellHtml).toContain("webui-math");
@@ -653,7 +639,7 @@ describe("WebUI Markdown", () => {
     expect(shellHtml).toContain("$state 读取");
 
     const chineseHtml = renderToStaticMarkup(
-      createElement(WebuiMarkdown, { source: "文本 $（这是）$ 结束" }),
+      createElement(MarkdownDocument, { source: "文本 $（这是）$ 结束" }),
     );
     expect(chineseHtml).not.toContain("webui-math");
     expect(chineseHtml).toContain("（这是）");

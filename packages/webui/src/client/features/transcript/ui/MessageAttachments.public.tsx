@@ -22,7 +22,7 @@ import { WebuiButton, WebuiIconButton } from "../../../ui/button.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiMotionSlot } from "../../../ui/page.js";
 
-// The attachment shape lives in contracts.ts (so projection/message-projection.ts
+// The attachment shape lives in contracts.ts (so projection/message-blocks.ts
 // can return it without importing the React component). Re-export it under the
 // historical name so every existing importer keeps its path unchanged.
 import type { WebuiMessageAttachment as MessageAttachment, WebuiMessageAttachmentType as MessageAttachmentType } from "../contracts/message-view.js";

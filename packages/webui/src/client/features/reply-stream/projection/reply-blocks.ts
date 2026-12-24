@@ -253,11 +253,13 @@ export function buildReplyTurns(input: BuildReplyTurnsInput): readonly ReplyTurn
         }
       : undefined;
     const messageIds = [...new Set(group.items.map((item) => item.messageId))];
+    const timestamp = group.items.find((item) => typeof item.timestamp === "number")?.timestamp;
     const base = {
       id: group.messageId,
       messageId: group.messageId,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       ...(group.turnId ? { turnId: group.turnId } : {}),
+      ...(timestamp !== undefined ? { timestamp } : {}),
       messageIds,
       ...(questionnaire ? { questionnaire } : {}),
     };
