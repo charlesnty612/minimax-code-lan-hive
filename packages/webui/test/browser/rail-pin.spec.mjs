@@ -741,6 +741,7 @@ test("the default project keeps its runtime key and can be pinned and unpinned f
   await expect(menu).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "取消置顶项目" })).toBeVisible();
   await expect(menu.getByRole("menuitem", { name: "重命名项目" })).toBeDisabled();
+  await expect(menu.getByRole("menuitem", { name: "移除", exact: true })).toBeDisabled();
   await menu.getByRole("menuitem", { name: "取消置顶项目" }).click();
 
   await expect.poll(() =>
