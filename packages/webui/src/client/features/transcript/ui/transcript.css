@@ -1,4 +1,4 @@
-/* transcript — moved out of styles/shell.css; rules kept in their original relative order. */
+/* transcript — feature stylesheet; rules rely on their relative order. */
 @layer components {
 
   .webui-context-usage-anchor { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; }

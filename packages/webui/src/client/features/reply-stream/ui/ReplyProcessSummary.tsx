@@ -78,7 +78,7 @@ export function ReplyAgentJoinedGroup({
   );
 }
 
-/** Completed-turn process disclosure: the old process header without live state. */
+/** Completed-turn process disclosure without live state. */
 export function ReplyTurnProcess({
   tokenCount,
   requestDurationMs,

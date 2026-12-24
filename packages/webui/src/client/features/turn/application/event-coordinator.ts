@@ -1,16 +1,16 @@
 // The application event coordinator.
 //
 // It is the **sole consumer of the process-event channel** and the sole owner of
-// the two write paths that used to be spread across the shell, the composer and
-// both workspace panels:
+// the two write paths for process events across the shell, the composer and both
+// workspace panels:
 //
 //   * it routes each process event to the *existing* domain reducers — the
 //     activity reducer and the effect reducer are kept unchanged; what is
 //     unified is the ingress, the owned effect execution and the write
 //     authority, not the reducers themselves;
 //   * it runs the effect commands the effect reducer produces against the
-//     store's writers, so components no longer compute and apply business
-//     effects from a raw event callback;
+//     store's writers, so components never compute and apply business effects
+//     from a raw event callback;
 //   * live stream frames do not come through here at all. They arrive at the
 //     stream sink (`client/conversation/stream-loop.ts`), which owns the single
 //     lease fence; this coordinator handles process events only.
@@ -213,11 +213,8 @@ export function reduceWebuiSessionStatePatch<T extends WebuiSessionStateWritable
  * Reduce one process event against a session's latest state and run the
  * commands it produces.
  *
- * This is the per-session half of `handleEvent`, extracted so the channel
- * consumer and the tests drive the same function. It used to be a factory that
- * returned the callback — with nobody calling it: `handleEvent` spelled the
- * same four lines out inline, so the extraction existed twice and only the
- * inline copy ran.
+ * This is the per-session half of `handleEvent`, shared so the channel
+ * consumer and the tests drive the same function.
  */
 export function applyWebuiEventToSession(
   sessionId: string,
@@ -445,9 +442,9 @@ export function createWebuiEventCoordinator(
     // Session lifecycle facts are catalogue facts, not turn effects: this page's
     // rail names sessions that another client or the CLI created, renamed,
     // re-modelled or hid, and it must agree with them without waiting for a
-    // reload. They arrive on the same envelope as everything else and were
-    // previously dropped by the default branch, which is why the rail went stale
-    // whenever another window changed anything.
+    // reload. They arrive on the same envelope as everything else and must be
+    // applied rather than left to the default branch, or the rail goes stale
+    // whenever another window changes anything.
     const fact = readWebuiSessionFact(event, sessionId);
     if (fact) {
       deps.routes.sessionFact(fact);

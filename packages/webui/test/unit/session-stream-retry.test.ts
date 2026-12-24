@@ -111,9 +111,9 @@ describe("the turn coordinator's manual retry", () => {
     void application.turns.retry(sessionId);
 
     const stream = store.readSession(sessionId).stream;
-    // The attach loop's synchronous prefix: the lease is claimed and the
-    // phase is `streaming` by the time the click handler returns, and the
-    // old refusal is gone rather than lingering under the new attempt.
+    // The attach loop's synchronous prefix: the lease is claimed and the phase
+    // is `streaming` by the time the click handler returns, and the new attempt
+    // carries no refusal from the previous one.
     expect(stream.phase).toBe("streaming");
     expect(stream.refusal).toBeUndefined();
     expect(stream.transcriptIncomplete).toBe(false);

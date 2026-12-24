@@ -25,10 +25,10 @@ export interface WebuiComposerSubmitArgs {
   readonly deps: WebuiDeliveryDeps;
   readonly enqueueMessage?: WebuiClientMessageEnqueuer;
   /**
-   * The task use case the submission creates through. It replaced a raw `createSession`: creation
-   * is single-flight per home incarnation, it transfers the home record under the destination-wins
-   * and purge guards, and it is what reports whether the created session may be selected. Absent
-   * means the host cannot create, which the submission reports as `unsupported`.
+   * The task use case the submission creates through: creation is single-flight per home
+   * incarnation, it transfers the home record under the destination-wins and purge guards, and it
+   * is what reports whether the created session may be selected. Absent means the host cannot
+   * create, which the submission reports as `unsupported`.
    */
   readonly submitTask?: WebuiTaskSessionSubmitter;
   readonly homeAgentName?: string;

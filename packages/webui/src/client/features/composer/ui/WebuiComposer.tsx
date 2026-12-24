@@ -290,9 +290,8 @@ export function WebuiComposer({
   readonly teamModeOff: boolean;
   /**
    * What is installed, and what the agent can run, answered by the plugins
-   * business. The composer used to hold `pluginManagement` and `listSkills`
-   * itself and dispatch a raw wire verb from an effect; it now asks a question
-   * and receives rows it already recognises.
+   * business. The composer asks a question and receives rows it already
+   * recognises.
    */
   readonly workspaceDir?: string;
   readonly onOpenPluginManagement?: (area: "plugins" | "skills") => void;
@@ -460,9 +459,8 @@ export function WebuiComposer({
   const queueSends = useWebuiSessionQueueSends(sessionId);
   const queueItems = queueState.items.filter((item) => !queueSends?.some((entry) => entry.itemId === item.itemId));
   const queuePaused = queueState.paused;
-  // The model catalogue is the models owner's cached read:
-  // the composer used to hold a second copy fed by its own 2s poll of the raw
-  // `listModels` port method.
+  // The model catalogue is the models owner's cached read, not a copy polled by
+  // the composer.
   const modelsWorkflows = useWebuiModelsWorkflows();
   // The subscription, not the value: the models owner publishes on every
   // catalogue commit, and this component reads its own session's entry below.
@@ -471,12 +469,8 @@ export function WebuiComposer({
   /**
    * The catalogue of the session on screen.
    *
-   * It used to be the owner's SELECTED catalogue, gated on a scope the composer
-   * kept of its own — two facts that had to agree, and when they did not, the
-   * list came out empty: the chip fell back to the literal "Model" and the
-   * trigger went inert until a reload. Asking the owner for THIS session's
-   * entry removes the agreement: the entry is keyed by the session, so one
-   * session's models can never be rendered as another's, and the last good
+   * The owner is asked for THIS session's entry: it is keyed by the session, so
+   * one session's models can never be rendered as another's, and the last good
    * answer stands in while the next read is in flight.
    */
   const models: readonly WebuiModelEntry[] =
@@ -577,15 +571,10 @@ export function WebuiComposer({
   //   - the HISTORY's reading — the transcript page's context snapshot. It is
   //     what a reloaded session has, and the transcript's own record of it.
   //
-  // The readout reads both and writes neither. It used to read the history and
-  // WRITE it into the live turn's record, and that copy was the bug: a turn
-  // starting again reset the record and took the reading with it; a page read
-  // that lost its race with a refresh left nothing to write and nothing to
-  // retry it, so the ring stayed blank for the rest of the session's life with
-  // no error anywhere; and the write replaced the live snapshot's breakdown
-  // with the history's plainer one. Reading the owners has no copy to lose —
-  // the ring follows the live turn while one runs, and the page whenever the
-  // transcript commits it.
+  // The readout reads both and writes neither. Reading the owners instead of
+  // copying the history into the live turn's record means there is no copy to
+  // lose: the ring follows the live turn while one runs, and the page whenever
+  // the transcript commits it.
   const historyContextUsage = readContextUsageFromPage(transcriptPage);
   const contextUsage = liveContextUsage ?? historyContextUsage;
 

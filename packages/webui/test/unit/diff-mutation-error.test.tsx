@@ -53,11 +53,12 @@ const loaded = (view: WebuiTurnDiffView = activeView) =>
   reduceWebuiDiffState(initialWebuiDiffState, { type: "loaded", view });
 
 describe("a failed revert/reapply is reported, not relabelled as a missing capability", () => {
-  /* The defect this file exists for: `mutation-failed` used to reduce to
-   * `unsupported: true`, which renders "当前运行时未提供 session diff 能力。"
-   * The runtime DID answer — it declined the operation. The card then also
-   * became permanently dead, because `buildWebuiDiffMutationRequest` refuses
-   * every request once `unsupported` is set and nothing ever resets it. */
+  /* `mutation-failed` reduces to a reported failure, not to
+   * `unsupported: true` (which renders "当前运行时未提供 session diff 能力。") —
+   * the runtime DID answer; it declined the operation. Treating it as
+   * `unsupported` would also make the card permanently dead, because
+   * `buildWebuiDiffMutationRequest` refuses every request once `unsupported` is
+   * set and nothing ever resets it. */
   it("does not claim the runtime lacks the capability when the operation merely failed", () => {
     const failed = reduceWebuiDiffState(loaded(), {
       type: "mutation-failed",
@@ -152,13 +153,14 @@ describe("a failed revert/reapply is reported, not relabelled as a missing capab
     ).toBeUndefined();
   });
 
-  /* A genuinely unavailable capability keeps its old meaning. Without this,
-   * the fix would be "never say unsupported again", which is a different bug.
+  /* A genuinely unavailable capability keeps its documented meaning. Without
+   * this, the transition would mean "never say unsupported again", which is a
+   * different bug.
    *
-   * It has to start from a state that actually carries a failure reason: the
-   * first draft of this assertion reduced `unsupported` from a freshly loaded
-   * card, whose `mutationError` was already `undefined`, so it passed whether
-   * or not the transition cleared anything. */
+   * It has to start from a state that actually carries a failure reason:
+   * reducing `unsupported` from a freshly loaded card, whose `mutationError`
+   * is already `undefined`, passes whether or not the transition clears
+   * anything. */
   it("still reports a genuinely unavailable capability as unsupported, and drops any stale failure", () => {
     const failed = reduceWebuiDiffState(loaded(), { type: "mutation-failed", error: "boom" });
     expect(failed.mutationError).toBe("boom");

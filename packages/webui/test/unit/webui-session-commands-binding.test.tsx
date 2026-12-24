@@ -8,11 +8,10 @@
 // live stream read behind the attach guard, the store-backed sink, the
 // absent-capability refusals, and the home slot.
 //
-// The hook used to build its own context: it chose the record key, built the
-// store writer, cut the transports out of the capability slice and assembled the
-// two view objects. The behaviour cases below are kept, because the behaviour has
-// to survive the move; what changed is who constructs it, and the first two cases
-// pin that.
+// The hook reads the application's command set instead of building a context of
+// its own — record key, store writer, sliced transports and view objects are the
+// application's construction. The first two cases pin that the hook hands out the
+// application's one command set.
 //
 // The package has no DOM and no `react-test-renderer`, but it does not need either:
 // `useMemo` runs during SSR, so a probe component rendered inside the providers

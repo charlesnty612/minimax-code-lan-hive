@@ -10,7 +10,7 @@ import { toWebuiPendingPermissions } from "../../src/runtime/harness/result-conv
 import type { WebuiPendingPermission } from "../../src/shared/contracts/interactions.js";
 
 /**
- * S4/S6 render regressions the plan names explicitly:
+ * Render regressions pinned here:
  *
  * - a failed PTC program with no child row keeps its own row and shows the
  *   cleaned `<ptc_error>` text, never the raw tag;

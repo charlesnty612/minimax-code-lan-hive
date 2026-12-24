@@ -2,14 +2,13 @@
 //
 // Two findings are pinned here.
 //
-//   1. **A renamed setter is not a narrowed capability.** The application
-//      command surface used to hand components `updateStream((current) => next)`
-//      plus `updatePermissions` / `updateQuestionnaire`, so a component could
-//      rewrite any field of the slice and walk around the generation fence the
-//      owner applies. The un-narrowed updaters are gone, and so is the sink
-//      factory: the lease is minted inside the binding that owns the store
-//      writer, which composes it into the attach/send intents a component
-//      submits.
+//   1. **A narrow capability, not a renamed setter.** The command surface hands
+//      components named writes rather than `updateStream((current) => next)` /
+//      `updatePermissions` / `updateQuestionnaire` updaters, so a component
+//      cannot rewrite any field of the slice or walk around the generation
+//      fence the owner applies. The lease is minted inside the binding that owns
+//      the store writer, which composes it into the attach/send intents a
+//      component submits.
 //
 //   2. **A delete left state behind.** Removing a session dropped its catalog
 //      entity and nothing else: the session record, its activity entry (busy
@@ -635,9 +634,9 @@ describe("R7 · the command surface carries no raw writer", () => {
       setGoal: () => undefined,
     });
 
-    // The three writes the finding named are gone. `updateStream` is the one a
-    // component used to reach through four call sites; the two interaction
-    // updaters were unreachable but still exported.
+    // None of the three un-narrowed writes is on a public surface:
+    // `updateStream`, `updatePermissions` and `updateQuestionnaire` are not
+    // exported.
     expect(Object.keys(lifecycle)).not.toContain("updateStream");
     expect(Object.keys(interaction)).not.toContain("updatePermissions");
     expect(Object.keys(interaction)).not.toContain("updateQuestionnaire");
@@ -710,10 +709,9 @@ describe("R7 · the command surface carries no raw writer", () => {
     const currentGeneration = current.claim("recovered");
     expect(cell.get().lastClaimedGeneration).toBe(currentGeneration);
 
-    // A second claim must not mint a newer generation. It used to: the sink
-    // wrote a fresh number as `lastClaimedGeneration`, made itself the newest
-    // claimant again and could then stamp `refused` over the turn that had
-    // replaced it.
+    // A second claim must not mint a newer generation: rewriting
+    // `lastClaimedGeneration` would make the sink the newest claimant again and
+    // let it stamp `refused` over the turn that replaced it.
     expect(stale.claim("local-send")).toBe(staleGeneration);
     expect(cell.get().lastClaimedGeneration).toBe(currentGeneration);
     stale.fail({ origin: "transport", reason: "stale failure", acceptedFrames: 0 });

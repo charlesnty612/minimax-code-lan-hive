@@ -260,9 +260,9 @@ export interface WebuiSendTurnArgs {
    * The composer draft this submission consumes.
    *
    * A link the **application** installs, not a setter a caller passes per send.
-   * It is the one write the submission genuinely has to make — everything else it
-   * used to ask the caller for is now a fact in the completion — and routing it
-   * through the composition root is what keeps the public intent free of them.
+   * It is the one write the submission genuinely has to make — every other fact
+   * comes from the completion — and routing it through the composition root
+   * keeps the public intent free of them.
    */
   /**
    * The task use case, so a first message's creation goes through the one owner.
@@ -316,10 +316,10 @@ export interface WebuiSendTurnArgs {
 /**
  * The public send intent, read as one of the submission's kinds.
  *
- * This is the mapping the intent union bought: a surface says *what it wants*
- * (`goal`, a named `command`, prose) and the qualifiers it used to thread — a
- * `clientIntent` string, a `planMode` flag — stop crossing the boundary at all.
- * A new kind is a new case here, not a new optional field on four contracts.
+ * A surface says *what it wants* (`goal`, a named `command`, prose); the
+ * details — a `clientIntent` string, a `planMode` flag — are read here rather
+ * than threaded through the boundary. A new kind is a new case here, not a new
+ * optional field on four contracts.
  */
 function toSubmissionIntent(intent: WebuiTurnSendIntent): WebuiSubmissionIntent {
   if (intent.clientIntent !== undefined) {
@@ -452,12 +452,11 @@ export interface WebuiTurnCommandContext {
  * The turn commands a surface invokes, with the application's own construction
  * behind them.
  *
- * A binding used to choose the record key, build the writer, mint the sink and
- * cut the transports out of the capability slice — four decisions about
- * application state, made in a React hook. They are made once here instead, so a
- * binding is a subscription plus an invocation, and a second surface (or a
- * headless caller) gets the same key choice, the same sink and the same
- * absent-capability refusal without repeating any of it.
+ * The record key, the writer, the sink and the sliced transports — four
+ * decisions about application state — are made once here, so a binding is a
+ * subscription plus an invocation, and a second surface (or a headless caller)
+ * gets the same key choice, the same sink and the same absent-capability
+ * refusal without repeating any of it.
  *
  * The record key is `sessionId ?? WEBUI_HOME_SESSION_KEY`: a first message may
  * create the session it is sent to, and the writer's own `migrateToSession`
@@ -482,10 +481,9 @@ export function createWebuiConversationTurnCommands(
     createWebuiTurnCommands(storeWriterFor(), context.replaceHistory, context.frameScheduler);
 
   /**
-   * The published views, bound to a writer of this owner's own. A
-   * surface used to build these — and the writer behind them — itself, which made
-   * every binding a second construction of the same two objects; they are built
-   * here instead and handed out through the contract.
+   * The published views, bound to a writer of this owner's own. They are built
+   * here and handed out through the contract, so no binding constructs the same
+   * two objects again.
    */
   const viewWriter = storeWriterFor();
   const phase = createWebuiStreamPhaseCommands({ setStream: viewWriter.setStream });

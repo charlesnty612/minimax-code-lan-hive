@@ -2,9 +2,9 @@
 //
 // Two surfaces render a diff — the transcript's card on an assistant message and
 // the review page over a whole change set — and the machine, the failure copy and
-// the mutation decisions used to be filed in the first of them. They live in
-// `features/review/projection/review-state.ts` now, and this file asserts both
-// halves: one machine, two readers, and no private copy in either.
+// the mutation decisions live in
+// `features/review/projection/review-state.ts`. This file asserts both halves:
+// one machine, two readers, and no private copy in either.
 
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
@@ -38,9 +38,9 @@ function modulesUnder(prefix: string): string[] {
 
 describe("the diff machine has one owner", () => {
   it("is declared in the review module and nowhere else", () => {
-    // Both homes are scanned: the transcript's projections moved to
-    // `features/transcript/projection/`, and a scan of the old home alone would
-    // find nothing and pass for the wrong reason.
+    // Both homes are scanned: transcript projections live under
+    // `features/transcript/projection/`, so scanning one home alone would miss
+    // a duplicate.
     const declarers = [
       ...modulesUnder("shell/"),
       ...modulesUnder("ui/"),
@@ -104,8 +104,8 @@ describe("the two readers share it", () => {
   });
 
   it("still decides the same things the card used to decide itself", () => {
-    // The move is move-only: these are the decisions the component used to own,
-    // asserted against the owner so a relocation that changes one fails here.
+    // These are the decisions the card's owner makes; asserting them against
+    // the owner makes any change to them fail here.
     const loaded = reduceWebuiDiffState(initialWebuiDiffState, {
       type: "loaded",
       view: { changeSetId: "c1", status: "active", canUndo: true, canReapply: false, fileChanges: [] },

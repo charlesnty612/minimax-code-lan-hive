@@ -223,13 +223,12 @@ function declarationsForTargeting(
 
 beforeAll(() => {
   indexCss = readFileSync(path.join(stylesDir, "index.css"), "utf8");
-  // The rules under test are the shell's own population: the feature
-  // rules moved out of `shell.css` into their own business files, so reading
-  // that file alone would now assert over the shared remainder only. The
-  // sources are that file plus the business files carved out of it — taken from
-  // the entry's import list so this stays in step with the next move — and
-  // deliberately *not* the two files that were already independent of it
-  // (`tokens.css`, the single token authority and the pre-existing
+  // The rules under test are the shell's own population: the feature rules
+  // live in their own business files rather than `shell.css`, so reading that
+  // file alone would assert over the shared remainder only. The sources are
+  // that file plus the business files — taken from the entry's import list so
+  // this stays in step — and deliberately *not* the singleton files
+  // (`tokens.css`, the single token authority, and
   // `transcript-widgets.css` / `plan-mode.css`), which would add rules the
   // assertions below never counted.
   const carved = new Set([
@@ -437,9 +436,9 @@ describe("W0 · stylesheet composition", () => {
     const imports = [...indexCss.matchAll(/@import\s+"([^"]+)"/gu)].map(
       (match) => match[1],
     );
-    // The shell's rules were split into per-business files; the composition
-    // order below is the documented one, and the layered order is what makes
-    // the split harmless (every file wraps its rules in `@layer components`).
+    // The shell's rules live in per-business files; the composition order below
+    // is the documented one, and the layered order is what keeps the split
+    // harmless (every file wraps its rules in `@layer components`).
     expect(imports).toEqual([
       "./tokens.css",
       // The wordmark's own font, carried by the client so the mark is drawn

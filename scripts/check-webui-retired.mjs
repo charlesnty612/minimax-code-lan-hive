@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Zero-hit guard for the retired reply-stream implementation.
 //
-// Slice S4 deleted the old transcript/turn-stream pipeline and replaced it with
-// the reply-stream, markdown and turn-stream modules. Deleting the files is not
-// enough on its own: a later change could import a retired path again or
-// reintroduce one of its unique exports in parallel with the new contract. This
-// check closes both doors and reads tracked files plus non-ignored untracked
-// files, so a new file is guarded before its first commit while ignored build
-// output (dist-webui, dist-webui-npm) can never satisfy or fail it.
+// The reply-stream implementation lives in the reply-stream, markdown and
+// turn-stream modules. Deleting a file is not enough on its own: a later change
+// could import a retired path again or reintroduce one of its unique exports in
+// parallel with the current contract. This check closes both doors and reads
+// tracked files plus non-ignored untracked files, so a new file is guarded
+// before its first commit while ignored build output (dist-webui,
+// dist-webui-npm) can never satisfy or fail it.
 //
 // Two layers, matching the design's §9.3:
 //   1. Path guard (primary): every retired path is gone from the tree, and no
@@ -31,14 +31,14 @@ const CLIENT_ROOT = "packages/webui/src/client";
 /**
  * Retired implementation paths, relative to the repository root.
  *
- * The first block is the 21 file-level retirements from the S4 scope table;
- * the second block holds the two files relocated to features/markdown; the
- * third holds three dead files removed with the same slice (Transcript.tsx was
- * a 13-line wrapper inlined into the shell, and the two instrumentation/loop
- * contracts had no remaining importer).
+ * The first block lists the 21 retired transcript/turn-stream paths; the
+ * second holds the two files relocated to features/markdown; the third holds
+ * three retired dead modules (Transcript.tsx was a 13-line wrapper inlined into
+ * the shell, and the two instrumentation/loop contracts had no remaining
+ * importer).
  */
 const RETIRED_PATHS = [
-  // 21 old transcript/turn-stream files.
+  // 21 retired transcript/turn-stream files.
   `${CLIENT_ROOT}/features/transcript/ui/markdown.public.tsx`,
   `${CLIENT_ROOT}/features/transcript/ui/SessionTranscript.tsx`,
   `${CLIENT_ROOT}/features/transcript/ui/MessageItem.tsx`,
@@ -60,10 +60,10 @@ const RETIRED_PATHS = [
   `${CLIENT_ROOT}/features/turn/contracts/stream-state.ts`,
   `${CLIENT_ROOT}/features/turn/application/stream-loop-sink.ts`,
   `${CLIENT_ROOT}/features/turn/application/stream-state-bundle.ts`,
-  // Migrated out of transcript into features/markdown.
+  // Relocated out of transcript into features/markdown.
   `${CLIENT_ROOT}/features/transcript/ui/webui-mermaid.tsx`,
   `${CLIENT_ROOT}/features/transcript/projection/message-file-reference.ts`,
-  // Dead files deleted in the same slice.
+  // Retired dead modules.
   `${CLIENT_ROOT}/features/transcript/ui/Transcript.tsx`,
   `${CLIENT_ROOT}/conversation/stream-instrumentation.ts`,
   `${CLIENT_ROOT}/features/turn/contracts/stream-loop.ts`,
@@ -75,16 +75,16 @@ const IMPORT_SCAN_EXTENSIONS = /\.(?:ts|tsx|mts|cts|mjs|js|cjs)$/u;
 
 /**
  * Frozen fixtures and documentation pages that may name retired paths as data
- * without importing them. path-metadata-f00.json keeps the full pre-refactor
- * oracle so the dependency classifier can be judged against history; it is JSON
- * and lies outside the TS/TSX/MJS import scan. Kept explicit so any future
- * exception is a reviewed line in this list, not a silent skip.
+ * without importing them. path-metadata-f00.json keeps the full path-metadata
+ * oracle the dependency classifier is judged against; it is JSON and lies
+ * outside the TS/TSX/MJS import scan. Kept explicit so any future exception is
+ * a reviewed line in this list, not a silent skip.
  */
 const PATH_ALLOWLIST = new Set([
   "packages/webui/test/gates/fixtures/path-metadata-f00.json",
 ]);
 
-/** Unique old export names; generic component names are deliberately absent. */
+/** Unique retired export names; generic component names are deliberately absent. */
 const RETIRED_SYMBOLS = [
   "upsertMessage",
   "blockSignature",

@@ -45,8 +45,8 @@ const SESSION_ID = "session-under-test";
 
 /**
  * The loop's own classifier is the one these turns need, so no case here has to
- * restate it. Nothing else is injected: the mechanism no longer takes bundles of
- * the record's transforms, because it no longer knows what a frame means.
+ * restate it. Nothing else is injected: the mechanism takes only a classifier,
+ * not bundles of the record's transforms.
  */
 const loopWithProjection = (
   deps: WebuiDeliveryDeps,

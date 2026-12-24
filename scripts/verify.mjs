@@ -77,19 +77,16 @@ const steps = [
   { name: "build", script: "build", windows: true },
   { name: "check:standalone", script: "check:standalone", windows: true, needs: ["build"] },
   { name: "typecheck:webui", sourceOnly: true, script: "typecheck:webui" },
-  // There is deliberately no second WebUI typecheck program. There used to be
-  // one — a `test-full` config that held the whole test tree and the client
-  // sources under `strict` while the ordinary `typecheck:test` named four test
-  // files — and having the complete one behind a separate name meant the gate an
-  // author ran locally did not see most of the package. `tsconfig.test.json` now
-  // carries the full program, so this one step checks every source and every
-  // test file on every platform.
+  // There is deliberately no separate full-test WebUI typecheck program:
+  // `tsconfig.test.json` carries the full program, so this step checks every
+  // source and every test file on every platform. Hiding the complete program
+  // behind a different name would let a local gate miss most of the package.
   //
   // Source-level direction check: it must surface before the build and the
   // metafile check, because `import type` edges never reach build output.
   { name: "check:webui-dependency", sourceOnly: true, script: "check:webui-dependency" },
-  // Zero-hit guard for the retired reply-stream implementation: old paths stay
-  // deleted and neither their import specifiers nor their unique exports may
+  // Zero-hit guard for the retired reply-stream implementation: retired paths
+  // stay absent and neither their import specifiers nor their unique exports may
   // reappear. Needs git to enumerate tracked files, and reads only those.
   {
     name: "check:webui-retired",

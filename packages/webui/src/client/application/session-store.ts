@@ -16,9 +16,8 @@
 //     other subscribers from being notified: one broken component cannot freeze
 //     every other component's view of the application.
 //
-// The React hook that used to live beside the module-level store is split out
-// into `client/bindings/use-session-state.ts`; it reads this store's snapshot and
-// creates no second map.
+// The React hook lives in `client/bindings/use-session-state.ts`; it reads this
+// store's snapshot and creates no second map.
 
 import type {
   WebuiSessionActivity,

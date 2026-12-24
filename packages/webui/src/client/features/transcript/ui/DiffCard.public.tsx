@@ -154,8 +154,8 @@ export function WebuiDiffCard({
             <span className="webui-diff-header-stats" data-webui-diff-stats="true">
               <span className="webui-diff-add">{`+${totalAdded}`}</span>
               {/* The diff card hides the deletion badge when no lines
-               * were removed from the change set — keeping the row additions-only
-               * avoids the misleading "+{n}-0" stat the WebUI used to render. */}
+               * were removed from the change set — keeping the row
+               * additions-only avoids a misleading "+{n}-0" stat. */}
               {totalDeleted > 0 ? <span className="webui-diff-del">{`-${totalDeleted}`}</span> : null}
             </span>
           </span>

@@ -1,7 +1,7 @@
 // The **stream-phase** view: the phase field, and nothing else.
 //
-// The old command bag was split into three views so a consumer handed one cannot
-// reach another's commands; this is the narrowest of them. It carries no
+// This is one of three narrow views, so a consumer handed one cannot reach
+// another's commands; it is the narrowest of them. It carries no
 // `sending` write, because `sending` is the submit's lifecycle flag rather than
 // part of the phase, and that flag belongs to the lifecycle view next door.
 //

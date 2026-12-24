@@ -4,11 +4,9 @@
 // code: the preview renders the `SKILL.md` body as Markdown and the code tab shows
 // the same file verbatim. Both read one string, so the two cannot drift.
 //
-// Where that string comes from is the part that used to be wrong: a skill whose
-// body the caller already has (a plugin's own skill, or a marketplace row that
-// carried `content`) is shown immediately, and only a skill with no body and a
-// package URL is downloaded. Downloading first and ignoring what was already in
-// hand is what made the body look permanently missing.
+// Where that string comes from: a skill whose body the caller already has (a
+// plugin's own skill, or a marketplace row that carried `content`) is shown
+// immediately, and only a skill with no body and a package URL is downloaded.
 //
 // A missing body triggers a package read when a URL is available. The dialog
 // reports its state and retains a retry action if the read fails.

@@ -136,9 +136,9 @@ import type { WebuiWorkspaceGitChangedSignal } from "../features/workspace/proje
 import { ConnectionStatus } from "./ConnectionStatus.js";
 import { deriveConversationUsageNotice } from "../features/reply-stream/projection/reply-usage.public.js";
 
-// The hash plumbing moved to `client/bindings/navigation.ts`. Both
-// symbols stay re-exported here: `main.tsx` re-exports `subscribeToSessionHash`
-// from this module, and the SSR snapshot reads `readSessionIdFromHash` through it.
+// The hash plumbing lives in `client/bindings/navigation.ts`. Both symbols are
+// re-exported here: `main.tsx` re-exports `subscribeToSessionHash` from this
+// module, and the SSR snapshot reads `readSessionIdFromHash` through it.
 import {
   readSessionIdFromHash,
   subscribeToSessionHash,
@@ -280,9 +280,8 @@ export function WebuiClientFoundationApp(
   // Composer store declared before sessionWorkflows so the delete-success purge
   // can hand the workflows the same instance.
   const composerStore = application.composer;
-  // The session workflows: the loads and mutations the shell used to call
-  // through `transport` and then patch onto two structures by hand. The shell
-  // submits a workflow and holds no transport call for session entities.
+  // The session workflows: the shell submits a workflow and holds no transport
+  // call for session entities.
   const sessionWorkflows = application.sessionWorkflows;
   // The retained drafts an externally deleted session left behind: the notice below
   // reads them until the user copies, transfers or discards one.
@@ -337,9 +336,7 @@ export function WebuiClientFoundationApp(
   // other when one of them reloads.
   // The usage quota is an `AccountPort` method, so it is read through the
   // account owner that already caches it for the user menu and the settings
-  // dialog. The shell used to hold its own copy, fetched independently, with
-  // its own `cancelled` flag and its own error handling — so the banner and the
-  // menu could disagree about the same answer.
+  // dialog. One owner keeps the banner and the menu on the same answer.
   const accountState = useSyncExternalStore(
     accountWorkflows.subscribe,
     accountWorkflows.getSnapshot,
@@ -364,13 +361,10 @@ export function WebuiClientFoundationApp(
    * Selecting a session is ONE action.
    *
    * The page's route and the application's selection are two records of the
-   * same fact, and the second one used to be written by a module that had
-   * nothing to do with selection — the activity wiring, which owned the rail's
-   * row animations. The model catalogue follows "the session the application has
-   * selected", so a selection that did not reach the application left the
-   * composer reading a catalogue for a session that was not the one on screen,
-   * and the picker came up empty. The route decides here, and the application
-   * is told; every path that changes the route passes through here.
+   * same fact. The model catalogue follows "the session the application has
+   * selected", so the route decides here and the application is told; every
+   * path that changes the route passes through here, which keeps the composer
+   * reading the catalogue for the session on screen.
    */
   const selectSession = useCallback((sessionId: string | undefined) => {
     commitWebuiSessionNavigation(sessionId, setSelectedSessionId, application.select);
@@ -493,8 +487,7 @@ export function WebuiClientFoundationApp(
   // reads rather than by importing the assembly's selectors.
   // Which slot "nothing selected" names — the home slot the first turn streams
   // into — is the assembly's own mapping, so the shell asks for the selection
-  // and holds no sentinel. The subscription is the application's, which is the
-  // same store subscription the shell used to take directly.
+  // and holds no sentinel. The subscription is the application's own.
   const selectedProgress = useSyncExternalStore(
     application.subscribe,
     () => application.reads.stream(selectedSessionId).workspaceProgress,
@@ -502,12 +495,10 @@ export function WebuiClientFoundationApp(
   );
   // The workspace-progress backfill, derived rather than fetched.
   //
-  // The shell used to call `transport.loadMessages` itself and keep the answer
-  // in local state, with its own `cancelled` flag — a second reader of an RPC
-  // the transcript history owner (`client/conversation/transcript-history.ts`) already
-  // owns, fetches and commits into the session store. It now projects the
-  // owner's committed page, so the RPC, its request fence and its error state
-  // have one owner and one caller. `WebuiReplyTranscript` still drives the load
+  // The transcript history owner (`client/conversation/transcript-history.ts`)
+  // owns, fetches and commits the page into the session store; the shell
+  // projects that committed page, so the RPC, its request fence and its error
+  // state have one owner and one caller. `WebuiReplyTranscript` drives the load
   // when the transcript is mounted; when it is not, there is no history to
   // project and the projection is the initial state.
   const transcriptPage = useSyncExternalStore(
@@ -563,9 +554,9 @@ export function WebuiClientFoundationApp(
       parentSessionId: selectedSessionId,
     }));
   }, [selectedSessionId, treePage.sessions]);
-  // One pure derivation over the three labelled progress inputs. The shell no
-  // longer merges by hand — the precedence, including the snapshot-gated todo
-  // choice, lives in the domain selector.
+  // One pure derivation over the three labelled progress inputs: the
+  // precedence, including the snapshot-gated todo choice, lives in the domain
+  // selector.
   const progress = useMemo(
     () =>
       selectWebuiWorkspaceProgress({

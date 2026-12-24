@@ -2,11 +2,9 @@
 //
 // The `goal` and `interactions` kinds live in **one** enumeration, and the
 // property asserted is deliberately not "adding a kind is now a one-line edit":
-// it is that **the second site cannot exist**. A kind used to be known in three
-// places — `event-parsers.ts` tested a literal prefix, `goal-state.ts` listed
-// three literal types, and the effect reducer names them in its `case` labels —
-// so parse and render sites are permitted only alongside the one registry, and
-// the reducer keeps its own switch.
+// it is that **the second site cannot exist**. Parse and render sites are
+// permitted only alongside the one registry, and the reducer keeps its own
+// switch.
 //
 // So this file asserts both halves: the registry answers for the kinds it owns,
 // and no parse or render site restates one. The source-level half is the
@@ -103,10 +101,9 @@ describe("no second enumeration site can exist", () => {
   });
 
   it("the parse and render sites restate none of them", () => {
-    // The same claim in its literal form: these two files used to know the kinds.
-    // Neither may hold a literal again — the parser asks the registry whether an
-    // event is a goal event, and the projector asks it which types carry an
-    // objective.
+    // The same claim in its literal form: neither file may hold a literal kind —
+    // the parser asks the registry whether an event is a goal event, and the
+    // projector asks it which types carry an objective.
     const literal = /"(?:thread_goal|permission|questionnaire)\.[a-z_.]+"/u;
     for (const file of ["projection/common/event-parsers.ts", "features/goal/projection/goal-state.ts"]) {
       expect(squashWhitespace(readWebuiSource(file))).not.toMatch(literal);

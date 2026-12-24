@@ -348,13 +348,10 @@ describe("message parts projection", () => {
  * non-string that survives normalization raises a `TypeError` from inside the
  * transcript render.
  *
- * The trap this pins: the seam used to guard each field with a conditional
- * spread that could only *add* a normalized value. Rebuilding from `...message`
- * meant a field that was already malformed on the input passed straight through,
- * because the false branch contributed nothing and therefore removed nothing.
- * The number/object/array cases below all arrived on the top-level camelCase
- * field, which is why the snake_case and `rawJson` shapes looked safe and this
- * one did not.
+ * The trap this pins: a conditional spread can only *add* a normalized value,
+ * so rebuilding from `...message` lets a malformed input field pass straight
+ * through unless it is stripped first. The number/object/array cases below all
+ * arrive on the top-level camelCase field, which is where the guard has to hold.
  */
 describe("wire message normalization drops a non-string content field", () => {
   const malformed = [

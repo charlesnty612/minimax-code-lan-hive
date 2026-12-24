@@ -91,8 +91,8 @@ describe("prohibition 1 — a business may not hold a writer for another busines
 
 describe("prohibition 2 — a rule may not be filed under a module that does not own its concept", () => {
   it("interactions: the answers→phase rule lives with the flow that knows the outcome", () => {
-    // The composer's wiring computed this; the transition's policy is the
-    // interaction flow's, so both moved into the owner.
+    // The transition's policy belongs to the interaction flow's owner, not the
+    // composer's wiring.
     const composer = flat(read("features/composer/ui/WebuiComposer.tsx"));
     expect(composer).not.toContain("webuiAnswersEndTurn");
     expect(flat(read("features/interactions/application/interaction-coordinator.ts"))).toContain(
@@ -119,9 +119,8 @@ describe("prohibition 2 — a rule may not be filed under a module that does not
   });
 
   it("goal: no component holds a goal fence or a goal read of its own", () => {
-    // The composer used to keep a second copy of the capture/compare guard while
-    // the owner held the same logic. Neither the fence nor the read may be filed
-    // in a component again.
+    // The composer holds neither the capture/compare guard nor the goal read:
+    // both live in the owner, and neither may be filed in a component.
     const composer = flat(read("features/composer/ui/WebuiComposer.tsx"));
     expect(composer).not.toContain("goalVersionRef.current ==");
     expect(composer).not.toContain("goalVersionRef.current +=");

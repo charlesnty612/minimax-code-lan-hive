@@ -925,10 +925,8 @@ describe("W2 · trace 8 · questionnaire.dismiss/superseded only resumes the sho
 
 describe("W2 · trace 9 · progress is ALWAYS the first command when the guard passes", () => {
   it("cross-session event: guard rejects, zero commands, same state", () => {
-    // Cross-session events no longer touch progress. The previous
-    // design wrote the progress slice first; this rewrite enforces the
-    // original closure's order (guard first, state never touched on
-    // mismatch). The trace asserts that.
+    // Cross-session events never touch progress: the guard runs first and the
+    // state is untouched on mismatch. The trace asserts that.
     const before = makeState({
       stream: { ...initialTurnStreamState, phase: "streaming" },
     });
@@ -1181,9 +1179,8 @@ describe("W2.9 · executor · applyWebuiEffectCommands walks commands in order",
       refreshPending: record("refreshPending"),
       refreshQueue: record("refreshQueue"),
       refreshGoal: record("refreshGoal"),
-      // One call per event, carrying the event's patches in order. The order the
-      // executor used to prove by counting setter calls is now the order inside
-      // this array — and the single call is itself the property under test.
+      // One call per event, carrying the event's patches in order — the order is
+      // inside this array, and the single call is itself the property under test.
       applyPatches: (patches) => {
         calls.push({ type: "applyPatches", payload: patches.map((p) => p.type) });
       },

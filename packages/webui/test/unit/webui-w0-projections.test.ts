@@ -300,10 +300,10 @@ describe("W0 · workspace progress · history projection", () => {
   });
 
   it("rebuilds todos from a todowrite call whose arguments are still a JSON string", () => {
-    // The shared reader now serves both the history rebuild and the live
-    // stream. History used to expect an already-parsed `input`, so a stored
-    // call that still carries the wire shape contributed nothing; pin the
-    // widened behaviour so it is a decision rather than an accident.
+    // The shared reader serves both the history rebuild and the live stream, so
+    // a stored call that still carries the wire shape (a JSON string `input`)
+    // contributes just as a parsed one does; pin that behaviour so it is a
+    // decision rather than an accident.
     const state = projectWebuiWorkspaceHistory(
       [
         message({

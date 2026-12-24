@@ -18,10 +18,9 @@ import { WebuiSessionStoreProvider } from "../../src/client/bindings/application
 import type { TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 
 /**
- * One application store for this suite. It replaces the module-level runtime
- * map the component used to read: a case seeds the session key it claims, then
- * the local `ConnectionStatus` renders the real component inside the provider
- * so the binding reads that store.
+ * One application store for this suite: a case seeds the session key it claims,
+ * then the local `ConnectionStatus` renders the real component inside the
+ * provider so the binding reads that store.
  */
 const store = createWebuiSessionStore();
 

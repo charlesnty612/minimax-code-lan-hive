@@ -1,7 +1,7 @@
 // Static process blocks for a settled reply: tool rows, tool results, thinking
-// blocks, and activity groups. They render the same DOM contract as the old
-// transcript primitives without streaming timers, live indicators, or reveal
-// state; collapsed details mount on first open.
+// blocks, and activity groups. They render the process DOM contract without
+// streaming timers, live indicators, or reveal state; collapsed details mount
+// on first open.
 
 import { memo, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ReplyStreamMarkdown, ReplyRevealText, type ReplyRevealAllocator } from "./ReplyStreamMarkdown.js";

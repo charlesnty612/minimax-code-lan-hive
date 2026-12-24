@@ -173,101 +173,29 @@ export const ALLOWED_EDGES = Object.freeze({
  * counted, but the CLI reports every violation that touches one of them so a
  * reviewer can see the provisional judgement instead of a silent pass.
  *
- * The list is currently **empty**: every file that was listed here has either
- * been split or was re-read and found not to mix. The mechanism is kept — a
- * future file can be listed again, and `collectProvisionalJudgements` plus the
- * CLI's provisional section keep working for whoever adds it — but today no
- * entry reports.
+ * The list is currently **empty**. The mechanism is kept so a future mixed file
+ * can be listed, and `collectProvisionalJudgements` plus the CLI's provisional
+ * section keep working for whoever adds one.
  *
- * Every removal below records, in a comment, where that file actually mixed (or
- * why it never did). The judgement is **path-level** — a file is ambiguous or it
- * is not, and every violation touching one is surfaced. The **symbol-level**
- * ownership check §7.5 asks for still does not exist: nothing here can tell
- * which of a mixed file's symbols owns a given edge. An empty list is not that
- * capability having been built; it is there being nothing left to judge. If a
- * genuinely two-layer file appears, add it here *and* implement symbol-level
- * ownership — the list alone only surfaces the violation, it does not decide it.
+ * The judgement is **path-level** — a file is ambiguous or it is not, and every
+ * violation touching one is surfaced. The **symbol-level** ownership check
+ * §7.5 asks for does not exist: nothing here can tell which of a mixed file's
+ * symbols owns a given edge. An empty list is not that capability having been
+ * built; it is there being nothing left to judge. If a genuinely two-layer file
+ * appears, add it here *and* implement symbol-level ownership — the list alone
+ * only surfaces the violation, it does not decide it.
  *
  * `client/features/turn/projection/turn-stream.ts` is a pure `view`
  * projection: `classifyLayers` gives it exactly `view`, its imports are shared
  * contracts, the leaf `client/features/turn/contracts/turn-stream.ts`
- * declarations and the `workspace/contracts/progress.ts` reducer. It replaced
- * the former retired stream-state projection, which had already become pure
- * `view` before it was removed.
- *
- * `client/contracts.ts` used to be listed here. The stage-1 contracts split
- * replaced it with leaf `client/contracts/*.ts` capability/view modules, so
- * the path no longer exists to be judged and the entry was removed rather than
- * left pointing at a missing file.
- *
- * `client/session-runtime-store.ts` used to be listed here too. It had no
- * remaining importer, so the ticket-#45 slice deleted it and the entry was
- * removed for the same reason: there is no file left to judge.
- *
- * `client/connection-health.ts` and `server/session-transfer.ts` were the two
- * entries that outlived their files: `connection-health.ts` moved to
- * `client/infrastructure/` and `server/session-transfer.ts` became
- * `runtime/session-transfer.ts`. `client/conversation/stream-instrumentation.ts`
- * was test-only instrumentation with no remaining importer, so the retired
- * reply-stream slice deleted it; its entry is obsolete too. All three are
- * removed here rather than left pointing at paths that no longer exist.
- *
- * The same rule applied to `CLIENT_FILE_PROVENANCE`, now deleted along with
- * `PROJECTION_SPLIT`: an entry for a file that no longer sits at that path is
- * deleted, so a re-created file at the old path classifies as `unknown` and is
- * reported instead of silently inheriting a stale layer.
- *
- * `runtime/port.ts` used to be listed here. The entry claimed the module "pulls
- * the shared plugin-management / canvas / model contract shapes into the same
- * module", which is not what it does: every one of those shapes is imported
- * with `import type` from `shared/`, and the DTOs already live in `shared/` —
- * the port only *names* them. The only thing standing between the port and a
- * single-layer judgement was a four-line `export type { ... } from
- * "../shared/plugin-management.js"` forwarding shell, which was deleted; its one
- * consumer (`runtime/harness/host-contract.ts`) now names the shared module in
- * its inline type query. A type-only re-export is not a second layer either, so
- * the entry asserted a mixture that did not exist.
- *
- * `client/components/composer/slash-palette.ts` used to be listed here, and this one *was* a real
- * mixture: the module re-exported the leaf `contracts/slash-command.js` symbols
- * and imported React icon components in the same file, so it was simultaneously
- * a contract barrel and a presentation module. The two forwarding `export { }`
- * / `export type { }` blocks were deleted and every consumer now names
- * `contracts/slash-command.js` directly — one module, one path, no barrel. What
- * stays is presentation: `SlashCommandEntry`, the three display data pools
- * (`WEBUI_BUILTIN_COMMANDS`, `WEBUI_PLUGIN_REGISTRY`, `WEBUI_SKILL_FIXTURES`),
- * `slashSkillSummaryToEntry` and the icons.
- *
- * `server/envelope.ts` used to be listed here. The entry's stated worry was a
- * "server-path module holding frame-validation behaviour that the runtime is
- * meant to reach without depending on server code", but that is a forward-looking
- * concern about an edge that does not exist: no module under `runtime/` imports
- * `server/envelope.js` at all. The declarations (frame shape, protocol version,
- * error codes) live in `shared/envelope.ts` and the only thing here is the
- * `isWebuiFrame` validator, whose two importers are `server/index.ts` and
- * `server/operation/operation-dispatch.ts`. Both are server-path, both are legal,
- * so the path hides no edge.
- *
- * `server/service.ts` used to be listed here too. Re-read line by line, it holds
- * only what plan §7.1 leaves it — HTTP/WS assembly plus `start`/`close` — plus
- * composition-root work: it constructs the operation registry, projects the
- * harness port's methods into it, injects `WebuiTerminalManager` and the HTTP
- * listener / WebSocket server constructors, and shuts down in order. The
- * network lifecycle itself already lives in `http-server.ts`,
- * `websocket-server.ts`, `frame-handler.ts` and `access-policy.ts`. OAuth,
- * broker and browser-provider work is *named* but never implemented here: the
- * OAuth-shaped members (`getCodexOAuthStatus`, `startCodexOAuthLogin`,
- * `cancelCodexOAuthLogin`, …) are one-line forwards into `this.port`, so no
- * resource state machine is inlined. A composition root is the one place
- * §7.5 explicitly permits, and it is classified `server` by path, so the entry
- * asserted a mixture that the file does not have.
+ * declarations and the `workspace/contracts/progress.ts` reducer.
  */
 export const KNOWN_AMBIGUOUS_FILES = Object.freeze([]);
 
 /**
- * Baseline categories, each keyed to a migration stage from plan §7.7 (the
- * stage by which the exception must be gone). `stage` and `reason` are copied
- * into every baseline entry so a later slice is forced to delete it.
+ * Baseline categories, the kind of direction violation each records. `stage`
+ * and `reason` are copied into every baseline entry so the exception is
+ * self-describing.
  */
 export const CATEGORIES = Object.freeze({
   "client-to-server-port": Object.freeze({
@@ -321,28 +249,14 @@ export const CATEGORIES = Object.freeze({
 // Provenance: current path -> target layer(s)
 // ---------------------------------------------------------------------------
 
-// The provenance tables this section used to declare are gone (Phase 4, C-fin).
-// Every entry of `CLIENT_FILE_PROVENANCE` had left `client/` root by the time it
-// was deleted, and each of those files now classifies identically from its own
-// prefix: `team-mode`/`no-project` under `client/infrastructure/`,
-// `value-readers` under `client/contracts/`, `paths`/`rail-buckets`/`router`
-// under `client/projection/` (a basename lookup that still finds them `view`),
-// and `slash-palette`/`markdown`/`icons`/`ConnectionStatus` under
-// `client/components/`. The two files that stay at the client root by plan §6.1
-// carry an explicit path rule above instead. `PROJECTION_SPLIT` is gone for the
-// same reason: `composer-history` and `effect-reducer` moved under
-// `client/application/`, `transcript-request-ownership` with them, and the
-// turn-stream projection is `view` under its own business path.
-
 // `client/projection/*` classification, from plan §2's "Required module
 // classification" table. Files not listed here are pure view projections.
-// `session-activity` is the relocated pure activity rules (plan §7.3, ticket
-// #49): it moved from `client/session-activity.ts` (classified `domain`) to
-// `client/features/sessions/projection/session-activity.ts`, keeping that layer.
-// `context-usage` and `event-parsers` are gone from the list: the first is now
+// `session-activity` carries the pure activity rules (plan §7.3, ticket #49):
+// it lives at `client/features/sessions/projection/session-activity.ts` and
+// keeps the `domain` layer. `context-usage` lives at
 // `client/features/composer/contracts/context-usage.ts`, which the contracts
-// branch decides before any basename lookup, and the second was re-homed to
-// `client/projection/common/` by T21 and decodes the shared wire contracts into
+// branch decides before any basename lookup. `event-parsers` lives at
+// `client/projection/common/` and decodes the shared wire contracts into
 // shared view models with no business policy in it, so the view rule holds.
 const PROJECTION_DOMAIN = new Set([
   "action-requests",
@@ -358,9 +272,8 @@ const PROJECTION_DOMAIN = new Set([
   "worktree-state",
 ]);
 
-// (No `server/*` provenance table remains: every file whose destination was
-// `runtime/` has moved there, so what is left under `server/` is the loopback
-// network layer and the path alone decides it.)
+// (`server/*` needs no provenance table: what lives under `server/` is the
+// loopback network layer and the path alone decides it.)
 
 function basenameWithoutExtension(relative) {
   return path.basename(relative).replace(/\.(d\.ts|tsx|ts)$/u, "");
@@ -368,9 +281,8 @@ function basenameWithoutExtension(relative) {
 
 /**
  * Maps a source path (relative to `packages/webui/src`) to one or more target
- * layers. Both the current layout (via the provenance table above) and the
- * post-migration target layout (via directory) are recognised, so the same
- * checker works before, during and after the migration.
+ * layers. Both the current technical homes and the business-first feature homes
+ * are recognised, and the path's directory and basename decide the layer.
  *
  * @param {string} relative
  * @returns {string[]}
@@ -380,18 +292,15 @@ export function classifyLayers(relative) {
 
   // Composition root (browser) — explicit exception per plan §7.5. `main.tsx`
   // and `global.d.ts` are the two files plan §6.1 keeps at the client root, so
-  // their layer has to be stated here; `global.d.ts` used to get it from
-  // `CLIENT_FILE_PROVENANCE`, which C-fin deleted.
+  // their layer is stated here.
   if (normalized === "client/main.tsx") return ["root"];
   if (normalized === "client/global.d.ts") return ["root"];
 
-  // Target layout (post-migration, and the layout fixtures use).
-  //
-  // The business-first homes (plan §5.1) carry the same layers their current
-  // technical homes do, so a file keeps its layer when it moves and a direction
-  // rule is not re-spelled. Without these the moved paths would classify
+  // Business-first feature homes (plan §5.1), which carry the same layers the
+  // current technical homes do, so a file keeps its layer and a direction rule
+  // is not re-spelled per home. Without these the paths would classify
   // `unknown`, which reports rather than constrains — the gate would look green
-  // while enforcing less than it did before the move.
+  // while enforcing less.
   if (normalized.startsWith("client/features/")) {
     const [business, ...tail] = normalized.slice("client/features/".length).split("/");
     if (!business) return ["unknown"];
@@ -437,7 +346,7 @@ export function classifyLayers(relative) {
   }
   // No provenance table remains for `client/` root files, so anything still
   // sitting at the root classifies `unknown` and is reported rather than
-  // inheriting a layer a deleted entry used to assert.
+  // inheriting a layer no rule asserts.
   if (normalized.startsWith("client/")) return ["unknown"];
   return ["unknown"];
 }
@@ -493,19 +402,11 @@ export const ROLES = Object.freeze([
   "outside",
 ]);
 
-/** Which home a path sits in, so a rule can be scoped to the migrated part. */
+/** Which home a path sits in, so a rule can be scoped to that home. */
 export const HOMES = Object.freeze(["current", "target", "outside"]);
 
 /**
  * One table for what a feature's role directory means.
- *
- * This used to be three tables plus a switch. `FEATURE_ROLE_DIRECTORIES` mapped
- * a directory name to a role; `CURRENT_HOME_ROLES` and `TARGET_HOME_ROLES`
- * mapped a path prefix to a role; and `classifyLayers` then re-derived the layer
- * from the directory name in a fourth place, with `if (role === "contracts") …
- * else if (role === "projection") …`. Four spellings of the same five
- * directories is how a table ends up disagreeing with itself the first time one
- * of them gains an entry.
  *
  * Each directory names one role, and the role names one layer. The layer is
  * derived here rather than written out per arm, so a new role directory is one
@@ -570,8 +471,8 @@ const CURRENT_HOME_ROLES = Object.freeze([
  * Maps a source path (relative to `packages/webui/src`) to its role: the
  * behaviour it owns, the business that owns it (or `null`) and the home it sits
  * in. Both the current technical homes and the target business-first homes are
- * recognised, so one role rule holds before, during and after the migration —
- * a defect is not re-spelled when the file moves.
+ * recognised, so one role rule covers every home — a defect is not re-spelled
+ * when the file moves.
  *
  * @param {string} relative
  * @returns {{ readonly role: string, readonly business: string | null, readonly home: string }}
@@ -1712,8 +1613,8 @@ function nonLiteralDynamicRule(graph) {
 // event reconnection), root (composition) and infrastructure (browser IO). Local
 // parameters with the same name are still filtered by the AST ambient check.
 // `document`/`localStorage`/`sessionStorage` are restricted to a narrow IO
-// owner list — they are what the lead flagged as application/projection
-// violations and what the storage injection refactor removed from bindings.
+// owner list — bindings reach storage through the injected capability rather
+// than these globals.
 //
 // These entries are consulted per *name*, and a restricted member is judged by
 // its own entry wherever it is read from: allowing `window` for bindings does
@@ -1816,12 +1717,10 @@ const FORBIDDEN_RECEIVER_INTERFACES = new Map([
   // [declaredReceiverName, forbiddenMethodNames]
   ["WebuiSessionStore", new Set(["createSessionWriter", "createInteractionWriter"])],
   ["WebuiTransport", null], // any method call is a business RPC; null = wildcard
-  // The capability ports. The names are the ones the port re-file produced
-  // (plan §9, ticket #59): `ExecutionPort` no longer exists, and the interfaces
-  // it and `settings-port`/`session-port`/`interaction-port` were split into
-  // each carry their own members now. A name missing here is silent lost
-  // coverage — the rule falls through to the receiver-type lookup, which has no
-  // entry for a slice alias — so the list has to track the declarations.
+  // The capability ports (plan §9, ticket #59): each interface carries its own
+  // members. A name missing here is silent lost coverage — the rule falls
+  // through to the receiver-type lookup, which has no entry for a slice alias —
+  // so the list has to track the declarations.
   ["SessionPort", null],
   ["TranscriptPort", null],
   ["TurnExecutionPort", null],
@@ -1956,7 +1855,7 @@ const FEATURE_PRIVATE_ROLES = new Set([
 ]);
 
 /**
- * Destination roles a migrated source role may not import at all — no peer
+ * Destination roles a source role may not import at all — no peer
  * approval can grant these, because the defect is the kind of thing being
  * reached for, not which business owns it.
  *
@@ -1995,12 +1894,11 @@ export function validateExceptionLedger(entries, required) {
  *
  * 1. **Duplicate live owner.** One business may have one authoritative home per
  *    role. A business holding the same role in both a current technical home and
- *    its target feature home is two live owners, which is what the migration is
- *    supposed to remove atomically (plan §9 W6, Spec decision 20). This one
- *    applies to every home, because it is the rule that makes the *other* two
- *    enforceable during the migration.
- * 2. **Forbidden by kind.** A migrated source role reaching a role it never
- *    owns (`ROLE_FORBIDDEN_TARGETS`, plus `client/ui/` reaching any business at
+ *    its target feature home is two live owners (plan §9 W6, Spec decision 20).
+ *    This one applies to every home, because it is the rule that makes the
+ *    *other* two enforceable in either home.
+ * 2. **Forbidden by kind.** A source role reaching a role it never owns
+ *    (`ROLE_FORBIDDEN_TARGETS`, plus `client/ui/` reaching any business at
  *    all).
  * 3. **Private peer import.** A feature reaching another business's private
  *    role. Contracts need nothing; everything else has to be published first,
@@ -2299,8 +2197,8 @@ export function pairKey(from, to) {
 /**
  * Compares measured direction violations against the frozen baseline. A
  * violation absent from the baseline is a *new* violation; a baseline entry no
- * longer violated is *stale*. Both fail the check — a stale entry is what
- * forces each migration slice to delete the exception it removed.
+ * longer violated is *stale*. Both fail the check — a stale entry has to be
+ * deleted together with the edge it recorded.
  *
  * @param {Array<object>} violations direction violations
  * @param {Array<object>} entries baseline entries

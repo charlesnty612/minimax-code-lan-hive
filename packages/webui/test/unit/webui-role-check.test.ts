@@ -203,7 +203,7 @@ describe("the duplicate-owner rule", () => {
   it("reports a target home for a business that never had a current home", () => {
     // The rule is symmetric: a duplicate is two homes, whichever one arrived
     // second. A business whose target home appears while its current home still
-    // exists is the migration leftover this gate is for.
+    // exists is the duplicate this gate rejects.
     const graph = buildFixture({
       "client/features/transcript/projection/timestamps.ts": leaf,
       // The same business and role still sitting in its current home: that is the
@@ -377,8 +377,8 @@ describe("cross-business imports", () => {
   });
 
   it("reports a private peer import that names a file that no longer exists", () => {
-    // With the list gone, an edge to a renamed-away module is simply a private
-    // import of a module the graph does not contain — reported, not excused.
+    // An edge to a renamed-away module is simply a private import of a module
+    // the graph does not contain — reported, not excused.
     const graph = buildFixture({
       "client/features/composer/application/submit.ts": leaf,
     });

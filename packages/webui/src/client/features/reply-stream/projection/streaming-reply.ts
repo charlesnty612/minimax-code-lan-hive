@@ -1,6 +1,5 @@
 // Fold one stream frame's reply content into the reply slice's observed
-// records: the pure accumulation the control-plane reducer no longer does.
-// Only content moves here; phase, lease and cursor stay in features/turn.
+// records. Only content moves here; phase, lease and cursor stay in features/turn.
 
 import type { WebuiStreamFrame } from "../../../../shared/contracts/stream.js";
 import { recordValue } from "../../../contracts/value-readers.js";

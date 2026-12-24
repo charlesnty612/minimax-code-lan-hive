@@ -425,8 +425,8 @@ describe("composer interaction contracts", () => {
   });
 
   it("opens the slash palette from any slash, not just the first character", () => {
-    // The palette used to be anchored to the start of the draft, so only a
-    // leading "/" opened it. `帮我 /pl` is 6 UTF-16 units, not 8.
+    // The palette opens from any slash in the draft, not only a leading one.
+    // `帮我 /pl` is 6 UTF-16 units, not 8.
     expect(findWebuiSlashRange("/pl", 3)).toEqual({ start: 0, end: 3, query: "pl" });
     expect(findWebuiSlashRange("/", 1)).toEqual({ start: 0, end: 1, query: "" });
     expect(findWebuiSlashRange("帮我 /pl", 6)).toEqual({
@@ -465,9 +465,8 @@ describe("composer interaction contracts", () => {
   });
 
   it("keeps an earlier slash token when the second one is chosen", () => {
-    // The reported bug: "/pptx /deep" + picking a skill from the second
-    // token's palette used to rewrite the whole draft, so the "/pptx" the
-    // user had already committed was wiped.
+    // Picking a skill from the second token's palette replaces only that token,
+    // leaving an earlier committed token such as "/pptx" intact.
     const value = "/pptx /deep";
     const range = findWebuiSlashRange(value, 11)!;
     expect(range).toEqual({ start: 6, end: 11, query: "deep" });

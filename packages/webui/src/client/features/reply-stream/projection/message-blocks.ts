@@ -1,7 +1,4 @@
 // Reply message block projection into the ordered `parts[]` of one reply.
-//
-// Ported into the reply-stream static model (S2). The old transcript
-// projection keeps the live path until S3 switches it and S4 deletes it.
 
 import {
   booleanValue,
@@ -343,7 +340,7 @@ export function projectReplyMessageParts(
       } else if (type === "text" && content.trim()) {
         // Persisted messages may already have an ordered parts array,
         // while still carrying renderer-only XML inside a text part. Apply
-        // the same special-message projection as the legacy msgContent path.
+        // the same special-message projection as the string `msgContent` path.
         const assetProjection = projectReplyDeliveredAssets(content, `${message.msgId}-${id}`);
         const thinkingProjection = projectReplyMavisThinking(assetProjection.content, `${message.msgId}-${id}`);
         const strippedContent = stripReplyQuestionnaireResponse(

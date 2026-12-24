@@ -235,12 +235,11 @@ describe("layer matrix", () => {
   });
 
   it("classifies the business-first homes by the layers their files carry", () => {
-    // The target homes carry the same layers as the technical homes
-    // the files come from, so a direction rule is not re-spelled when a file
-    // moves. Without these mappings a moved path would classify `unknown`, which
-    // is reported rather than constrained: the gate would look green while
-    // enforcing less than it did before the move. These assertions fail if the
-    // mapping is dropped.
+    // The target homes carry the same layers as the technical homes, so a
+    // direction rule is not re-spelled per home. Without these mappings the
+    // paths would classify `unknown`, which is reported rather than constrained:
+    // the gate would look green while enforcing less. These assertions fail if
+    // the mapping is dropped.
     expect(classifyLayers("client/features/transcript/contracts/message-view.ts")).toEqual([
       "contracts",
     ]);
@@ -263,18 +262,16 @@ describe("layer matrix", () => {
   });
 
   it("classifies the two client-root files by path rule alone", () => {
-    // These are the only two files at the client root. Their
-    // `root` layer used to come from `CLIENT_FILE_PROVENANCE`, which was
-    // deleted, so it is now stated as a path rule — and these assertions exist
-    // to fail if that rule is ever dropped.
+    // These are the only two files at the client root. Their `root` layer is
+    // stated as a path rule, and these assertions exist to fail if that rule is
+    // ever dropped.
     expect(classifyLayers("client/main.tsx")).toEqual(["root"]);
     expect(classifyLayers("client/global.d.ts")).toEqual(["root"]);
   });
 
   it("classifies every relocated module from its own path", () => {
-    // Each former client-root module now sits under a layer directory. None
-    // of these has a provenance entry any more; each is decided by its prefix,
-    // or — under `client/projection/` — by its basename.
+    // Each relocated module sits under a layer directory. Each is decided by
+    // its prefix, or — under `client/projection/` — by its basename.
     expect(classifyLayers("client/platform/team-mode.ts")).toEqual(["infrastructure"]);
     expect(classifyLayers("client/platform/no-project.ts")).toEqual(["infrastructure"]);
     expect(classifyLayers("client/contracts/value-readers.ts")).toEqual(["contracts"]);
@@ -287,19 +284,17 @@ describe("layer matrix", () => {
   });
 
   it("classifies the two re-filed projections as application by prefix", () => {
-    // `composer-history` and `effect-reducer` were the only two modules the gate
-    // classified `application` while they sat in `client/projection/`. They
-    // moved under `client/application/`, so the prefix rule now carries that
-    // verdict and `PROJECTION_SPLIT` is gone.
+    // `composer-history` and `effect-reducer` sit under `client/application/`,
+    // so the prefix rule carries the `application` verdict.
     expect(classifyLayers("client/application/composer/composer-history.ts")).toEqual(["application"]);
     expect(classifyLayers("client/features/turn/application/effect-reducer.ts")).toEqual(["application"]);
     expect(classifyLayers("client/application/transcript/transcript-request-ownership.ts")).toEqual(["application"]);
   });
 
   it("classifies a client-root file with no rule as unknown", () => {
-    // With the provenance table deleted, a file re-created at an old client-root
-    // path classifies `unknown` — whose allowed-edge set is empty — instead of
-    // silently inheriting a layer its deleted entry used to assert.
+    // A file at an old client-root path classifies `unknown` — whose
+    // allowed-edge set is empty — instead of silently inheriting a layer no rule
+    // asserts.
     expect(classifyLayers("client/team-mode.ts")).toEqual(["unknown"]);
     expect(classifyLayers("client/projection/nothing-here.ts")).toEqual(["view"]);
   });
@@ -313,24 +308,22 @@ describe("layer matrix", () => {
   });
 
   it("keeps the plan section 7.5 mixed-file list empty", () => {
-    // The list is empty because each of the four entries was resolved, not
-    // because the check was relaxed: `runtime/port.ts` and `client/slash-palette.ts`
-    // lost their contract re-export shells, and `server/envelope.ts` /
-    // `server/service.ts` were re-read and hold a single layer. The reasoning is
-    // recorded on `KNOWN_AMBIGUOUS_FILES` in `scripts/lib/webui-dependency-rules.mjs`.
+    // The list is empty because each of the four entries holds a single layer,
+    // not because the check was relaxed. The reasoning is recorded on
+    // `KNOWN_AMBIGUOUS_FILES` in `scripts/lib/webui-dependency-rules.mjs`.
     // The symbol-level ownership check is still not implemented — an empty list
     // means nothing left to judge, not that judgement is automatic.
     expect(KNOWN_AMBIGUOUS_FILES).toEqual([]);
-    // The four resolved entries must not come back: each is now judged by its
-    // path, and listing it again would assert a mixture that no longer exists.
+    // The four entries must not come back: each is judged by its path, and
+    // listing it again would assert a mixture that does not exist.
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain("runtime/port.ts");
-    // Both names are asserted: the path the file used to sit at, and the one it
-    // occupies now. A relocated entry must not come back under either spelling.
+    // Both names are asserted: the old client-root path and the relocated path
+    // the file occupies now. An entry must not come back under either spelling.
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain("client/slash-palette.ts");
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain("client/ui/composer/slash-palette.ts");
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain("server/envelope.ts");
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain("server/service.ts");
-    // Entries removed earlier stay removed.
+    // Resolved entries stay absent.
     expect(KNOWN_AMBIGUOUS_FILES).not.toContain(
       "client/features/turn/projection/turn-stream.ts",
     );
@@ -354,7 +347,8 @@ describe("layer matrix", () => {
 
   // Every entry the list retains must still be a file the checker recognises
   // and classifies, and each must genuinely be path-ambiguous: if the matrix
-  // gives it one clean layer, the entry is asserting a mixture that is gone.
+  // gives it one clean layer, the entry would assert a mixture that does not
+  // exist.
   it("retains only files the matrix classifies", () => {
     // Vacuously satisfied while the list is empty, and kept deliberately: the
     // moment someone adds an entry, this is the loop that has to start holding
@@ -377,11 +371,11 @@ describe("provisional judgements for plan section 7.5 mixed files", () => {
   });
 
   // The real `KNOWN_AMBIGUOUS_FILES` is empty, so these drive the collector with
-  // a fixture list. The paths are the ones the list used to hold — keeping them
-  // means these assertions still describe the real rule, and if the collector
-  // regressed they would still fail. The collector's default argument is what
-  // the CLI uses; "the empty real list reports nothing" is asserted separately
-  // in the block above.
+  // a fixture list. The fixture paths exercise the collector's ambiguous-file
+  // handling — keeping them means these assertions still describe the real
+  // rule, and if the collector regressed they would still fail. The collector's
+  // default argument is what the CLI uses; "the empty real list reports nothing"
+  // is asserted separately in the block above.
   const FIXTURE_AMBIGUOUS_FILES = ["runtime/port.ts", "server/envelope.ts"];
 
   it("reports a violation whose source is an ambiguous file", () => {
@@ -456,12 +450,12 @@ describe("provisional judgements for plan section 7.5 mixed files", () => {
   });
 
   it("does not report a violation merely because the removed file was ambiguous", () => {
-    // The blind spot this fixes: an ambiguous entry would make every one of its
-    // edges look provisional. This projection is a plain `view` file, so its
-    // violations (if any) are ordinary judgements.
+    // An ambiguous entry would make every one of its edges look provisional.
+    // This projection is a plain `view` file, so its violations (if any) are
+    // ordinary judgements.
     expect(touchesAmbiguousFile("client/features/turn/projection/turn-stream.ts", "client/y.ts"))
       .toBe(false);
-    // Same for the four entries resolved by this refactor: with the real list
+    // The same holds for the removed ambiguous entries: with the real list
     // empty, none of them makes an edge provisional.
     expect(touchesAmbiguousFile("client/ui/composer/slash-palette.ts", "server/service.ts"))
       .toBe(false);
@@ -625,9 +619,9 @@ describe("direction fixtures", () => {
   });
 
   it("catches ambient window and globalThis accesses in application and projection", () => {
-    // Bidirectional fixture set: globals on `window`/`globalThis` previously
-    // slipped past the property-name filter; ambient resolution via the
-    // TypeScript program confirms each hit. The local-`document` parameter
+    // Bidirectional fixture set: globals on `window`/`globalThis` exercise the
+    // property-name filter, and ambient resolution via the TypeScript program
+    // confirms each hit. The local-`document` parameter
     // is *not* a violation because its declaration is in the same file, not
     // in a TypeScript lib `*.d.ts`.
     const { result } = evaluateFixture({
@@ -1035,10 +1029,10 @@ describe("baseline comparison", () => {
   });
 
   it("counts a pair's occurrences from a definite base, so the entry survives a JSON round trip", () => {
-    // The count used to accumulate onto an absent field: `undefined + 1` is
-    // NaN, every later occurrence kept it NaN, and `JSON.stringify(NaN)` writes
-    // `null` — so a persisted entry never round-tripped, and any equality-based
-    // reader saw a field that kept changing.
+    // The count starts from a definite base: `undefined + 1` is NaN, every
+    // later occurrence keeps it NaN, and `JSON.stringify(NaN)` writes `null` —
+    // so a persisted entry would never round-trip and any equality-based reader
+    // would see a field that kept changing.
     const violation = (line: number) => ({
       kind: "direction" as const,
       from: "client/application/app.ts",
@@ -1371,9 +1365,9 @@ describe("the capability-call rule", () => {
   });
 
   it("judges a chained capability call once, not once per enclosing call", () => {
-    // The duplicate-candidate symptom of the same defect: the inner call and
-    // the chain that wraps it used to both resolve to the outer node, so the
-    // site was recorded twice.
+    // The duplicate-candidate symptom: the inner call and the chain that wraps
+    // it must not both resolve to the outer node, which would record the site
+    // twice.
     const { graph } = evaluateFixture({
       "client/contracts/transport.ts": transportContract,
       "client/ui/Widget.tsx": caller(
@@ -1691,12 +1685,11 @@ describe("V42 · the path metadata refactor changed no verdict", () => {
     "ui",
     "contracts",
   ]);
-  // The consolidation replaced three tables and a switch with one table the
-  // classifiers derive from. The only way to know it preserved behaviour is to
-  // compare verdicts, and comparing file lists is not enough: a refactor that
-  // dropped one business's rows would still pass a grep over the files that
-  // happen to exist today. So the corpus includes representative *future* paths
-  // — directories and business names the package has not grown yet — because
+  // One table drives the classifiers. Comparing verdicts rather than file lists
+  // is what proves the mapping holds, because a rule that dropped one
+  // business's rows would still pass a grep over the files that happen to
+  // exist today. So the corpus includes representative *future* paths —
+  // directories and business names the package has not grown yet — because
   // those are exactly what a per-directory switch forgets.
   const currentPaths = [
     "client/features/composer/application/composer-controller.ts",

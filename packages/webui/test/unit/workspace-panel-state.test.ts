@@ -333,7 +333,8 @@ describe("right workspace panel navigation", () => {
     let state = initialWorkspacePanelState;
     state = reduceWorkspacePanelState(state, { type: "open-workspace-review", sessionId: "s1", workspaceDir: "/repo" });
     state = reduceWorkspacePanelState(state, { type: "open-turn-review", sessionId: "s1", workspaceDir: "/repo", messageId: "group-1", assistantMessageId: "assistant-9", turnId: "turn-3", changeSetId: "change-7", files: [{ file: "a.ts", additions: 1, deletions: 0, diff: "+a" }] });
-    // The two used to derive the same id, so opening one replaced the other.
+    // The workspace review and the turn review derive different tab ids, so
+    // both can be open at once.
     expect(state.tabs.map((tab) => tab.content.kind)).toEqual(["review", "review"]);
     expect(state.tabs.map((tab) => (tab.content.kind === "review" ? tab.content.source : undefined))).toEqual(["workspace", "turn"]);
     expect(state.tabs[1]?.content).toMatchObject({ source: "turn", messageId: "group-1", assistantMessageId: "assistant-9", turnId: "turn-3", changeSetId: "change-7" });

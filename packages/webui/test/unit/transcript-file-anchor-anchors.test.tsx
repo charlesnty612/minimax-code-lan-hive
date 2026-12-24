@@ -146,13 +146,9 @@ describe("SPEC-C C-5 transcript file/line anchors", () => {
   });
 
   // ---------------------------------------------------------------------
-  // Two real defects found while verifying C-5. Both lived in the markdown
-  // renderer. They were first pinned with `it.fails` so the suite stayed green
-  // while the bugs were live; both are now fixed, so the assertions below run
-  // as ordinary tests and guard the fix.
-  //
-  // Covered in depth by `markdown-autolink-double-anchor.test.tsx`, which
-  // owns the regression coverage for both.
+  // Two markdown renderer regressions, pinned as ordinary tests. Covered in
+  // depth by `markdown-autolink-double-anchor.test.tsx`, which owns the
+  // regression coverage for both.
   // ---------------------------------------------------------------------
 
   // MarkdownDocument — the bare-text scanner's lookbehind `(?<![\w/:])` did not

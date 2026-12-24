@@ -1,11 +1,7 @@
 // The turn coordinator.
 //
 // It owns one command: the **manual retry**, the arm the connection banner's
-// "重试连接" button runs. It takes over the session-stream retry helper's
-// behaviour, and that helper's tests are rewired to `retry()` rather than
-// deleted.
-//
-// The command preserves every property the old helper pinned:
+// "重试连接" button runs. Its invariants:
 //
 //   * the standing refusal is cleared *synchronously*, before the attempt opens
 //     — a banner that still says 连接失败 over an attempt already streaming is a

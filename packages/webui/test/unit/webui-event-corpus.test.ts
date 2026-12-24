@@ -5,10 +5,7 @@
 // projection outcome the recording client expected, and its README asks every
 // client to keep its own reducer covered against the same corpus.
 //
-// The corpus's WebUI consumer used to be `server/projections/index.ts`'s
-// session-stream projection. That projection is gone — it attached a
-// per-session snapshot to every stream frame and nothing on the client read it
-// — so this file re-points the corpus at the module that actually renders:
+// The corpus's WebUI consumer is the module that actually renders:
 // `client/features/turn/application/effect-reducer.ts` through
 // `client/features/interactions/projection/event-parsers.ts`.
 //
@@ -152,9 +149,9 @@ describe("the shared event corpus reaches the live WebUI reducer", () => {
   });
 
   it("reduces a compaction.completed fixture without inventing interaction state", () => {
-    // `expected.compaction` was the removed server projection's output; no
-    // client surface reads a compaction *event*. What a live consumer still
-    // honours is the session id (asserted above) and the reducer leaving the
+    // `expected.compaction` is the corpus's projection field; no client
+    // surface reads a compaction *event*. What a live consumer still honours
+    // is the session id (asserted above) and the reducer leaving the
     // interaction state untouched.
     const state = reduceFixture(initial(), fixture("compaction.completed"));
     expect(state.permissions).toEqual([]);

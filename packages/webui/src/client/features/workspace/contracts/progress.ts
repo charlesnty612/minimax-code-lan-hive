@@ -1,8 +1,8 @@
 // The workspace-progress contract and reducer the workspace business publishes.
 //
 // The progress *types* are declared here, not in Turn: the stream state carries
-// `workspaceProgress`, so Turn reads this contract and Workspace no longer
-// depends on Turn. The reducers fold `todo_updated` / `session.spawned` /
+// `workspaceProgress`, so Turn reads this contract rather than Workspace
+// importing Turn. The reducers fold `todo_updated` / `session.spawned` /
 // `session.status_updated` events into that slice; the consolidated view
 // selector and history rebuild stay in `projection/workspace-progress.ts`.
 

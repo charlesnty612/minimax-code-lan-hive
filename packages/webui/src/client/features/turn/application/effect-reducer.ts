@@ -283,9 +283,8 @@ export function reduceWebuiEffect(
           patch: (current) => ({ ...current, phase: "waiting" }),
         });
       }
-      // When the payload is malformed the closure used to be a no-op
-      // for the permission+stream writes — only the progress command
-      // remains. The trace 4 assertion now expects this exactly.
+      // With a malformed payload the permission and stream writes are skipped;
+      // only the progress command remains. The trace 4 assertion expects this.
       break;
     }
     case "permission.resolved": {
@@ -331,8 +330,7 @@ export function reduceWebuiEffect(
     case "thread_goal.objective_updated_steering": {
       // Steering announces that the objective moved on, but it carries only
       // `{ sessionId, goalId }` — no goal object — so there is nothing here to
-      // project. The published name also did not match any case above, which
-      // is why the old handler never fired for it at all.
+      // project; the published event name matches no case above.
       //
       // Re-read the goal instead of guessing a patch: steering is rare and the
       // read is authoritative. Publishing the full goal on this event would be

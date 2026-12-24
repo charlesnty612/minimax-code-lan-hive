@@ -41,7 +41,7 @@ export interface WebuiPlanCardChrome {
 /**
  * The failure a plan card carries.
  *
- * Several callers render this atom, so the notice is migrated once, here: the
+ * Several callers render this atom, so the notice lives once, here: the
  * card keeps its shape and the failure is said once instead of drawn in it.
  */
 function PlanCardError({ error }: { readonly error?: string }): null {

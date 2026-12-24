@@ -1,23 +1,19 @@
-// The writer-command regroup.
+// The writer-command views.
 //
-// `session-commands.ts` used to publish one `WebuiSessionCommands` bag of eleven
-// members plus a separate four-member `WebuiInteractionCommands`. The regroup
-// makes the three views — **stream phase**, **turn lifecycle** and
+// The write surface is three views — **stream phase**, **turn lifecycle** and
 // **interaction** — three separate objects, each with its own factory and its
 // own injected write targets, so a consumer handed one view cannot reach
 // another's commands.
 //
 // This file is the disposition record in executable form. `DISPOSITION` below
-// is the complete enumeration of the writer commands that existed before the
-// regroup, each assigned to exactly one view — including `clearStream` — and
-// the assertions check that the published views are exactly that partition:
-// nothing dropped, nothing duplicated, and no member reachable from a view it
-// does not belong to.
+// is the complete enumeration of the writer commands, each assigned to exactly
+// one view — including `clearStream` — and the assertions check that the
+// published views are exactly that partition: nothing dropped, nothing
+// duplicated, and no member reachable from a view it does not belong to.
 //
-// `RETIRED` records the one command that was later withdrawn from a view, and
-// why. It is checked too: a command that was retired on purpose must stay
-// retired, and its return has to be a deliberate act rather than a copy that
-// found its way back.
+// `RETIRED` records one command withdrawn from a view, and why. It is checked
+// too: a command that was retired on purpose must stay retired, and its return
+// has to be a deliberate act rather than a copy that found its way back.
 //
 // Interface *counts* are deliberately not asserted: what matters is that each
 // member has one home and that the homes are disjoint.

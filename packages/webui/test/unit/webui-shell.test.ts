@@ -108,10 +108,8 @@ import { initialReplyStreamState, type ReplyStreamState } from "../../src/client
 import { classifyStreamFrame } from "../../src/client/features/turn/application/stream-frame-classify.js";
 
 /**
- * The phase each lifecycle callback would produce, so a test that used to watch
- * a `setPhase(phase)` recorder can keep reading the same phase names. The loop
- * no longer names phases — it names the moment — and the adapter is what turns
- * a moment into one.
+ * The phase each lifecycle callback produces, so tests can read phase names
+ * while the loop names the moment; the adapter turns a moment into a phase.
  */
 const LIFECYCLE_PHASES = {
   begin: "streaming",
@@ -148,7 +146,7 @@ const inertDeliverySink = (
  * on passing after production changed what the reset writes, so the seam tests
  * drive `createWebuiTurnLifecycleCommands` instead. The sink is built the way the
  * writer builds it (`buildTurnStreamSink` over the same `setStream` and reply
- * port): the command surface no longer hands out a factory — minting a lease is
+ * port): the command surface does not hand out a factory — minting a lease is
  * the binding's, not a component's, to do.
  */
 const composerHandlerWrites = (
@@ -256,8 +254,8 @@ describe("WebUI shell", () => {
     expect(markup).toContain("Design");
     expect(markup).toContain("终端");
     expect(markup).not.toContain('data-webui-progress-panel="true"');
-    // The browser tool tab is gone: the panel's tabs are web tabs now, and a
-    // web tab is opened by typing a URL rather than from a launcher tile.
+    // The panel's tabs are web tabs, and a web tab is opened by typing a URL
+    // rather than from a launcher tile.
     expect(markup).not.toContain("浏览器");
     expect(markup).not.toContain("Mini App");
 
@@ -373,9 +371,8 @@ describe("WebUI shell", () => {
     // rather than a tooltip: `aria-label` is what a screen reader reads, and a
     // `title` would only add a hover affordance the glyph already carries.
     expect(controls).not.toContain('title="浏览器"');
-    // The control's glyph is the tabler browser icon. It used to be a globe
-    // drawn by hand, so the assertion names the icon rather than the shape it
-    // happens to be made of.
+    // The control's glyph is the tabler browser icon, so the assertion names the
+    // icon rather than the shape it happens to be made of.
     expect(controls).toContain("tabler-icon-browser");
     expect(controls).toContain('aria-label="环境信息与进度"');
   });
@@ -1149,8 +1146,8 @@ describe("WebUI shell layout", () => {
     const html = renderShell();
 
     // 240px fixed, one step off the main surface, and no border between the two.
-    // The width is declared once, in the stylesheet: the markup used to carry
-    // `w-[240px]` as well, so the two copies had to keep agreeing (ADR 0025).
+    // The width is declared once, in the stylesheet; the markup carries no copy
+    // that could disagree with it (ADR 0025).
     expect(html).toMatch(/data-webui-rail-width="240"/u);
     expect(html).not.toMatch(/w-\[240px\]/u);
     expect(html).toMatch(/webui-rail-scroll/u);
@@ -1237,11 +1234,10 @@ describe("WebUI shell layout", () => {
     expect(html).toMatch(/text-icon_default_tertiary/u);
     expect(html).toMatch(/border-border_default/u);
 
-    // The rail's own small text and its secondary surfaces are classes now
-    // rather than pairs of utilities -- the meta row carries its own layout,
-    // and the rail moved out of the shell into the sessions business -- so
-    // the scale and the secondary colour are checked on the stylesheet that
-    // carries them. What the assertion is about is unchanged: the shell takes
+    // The rail's own small text and its secondary surfaces are classes rather
+    // than pairs of utilities -- the meta row carries its own layout, and the
+    // rail lives in the sessions business -- so the scale and the secondary
+    // colour are checked on the stylesheet that carries them. The shell takes
     // its colours and its small type from the token ramp rather than from
     // literals, and a rule that hardcodes either is the failure it guards.
     const styles = readFileSync(
@@ -1281,12 +1277,11 @@ describe("WebUI shell layout", () => {
   it("nests the project row inside the scrim container, not beside it", () => {
     const html = renderShell();
 
-    // The seam the row used to have came from being a SIBLING of the scrim
-    // container: the card, the container's own `pb-2` and the row's separate
-    // fill met along one line and read as two stacked boxes. Sharing the
-    // container's box is what makes the card and the band one surface, so
-    // document order is the cheap structural proxy — the row must come after
-    // the scrim opens and before the composer form ends.
+    // As a SIBLING of the scrim container, the card, the container's own `pb-2`
+    // and the row's separate fill would meet along one line and read as two
+    // stacked boxes. Sharing the container's box makes the card and the band one
+    // surface, so document order is the cheap structural proxy — the row comes
+    // after the scrim opens and before the composer form ends.
     const scrim = html.indexOf("message-input-home-container");
     const form = html.indexOf('data-webui-composer="true"');
     const bar = html.indexOf("webui-workspace-bar");
@@ -1356,15 +1351,12 @@ describe("WebUI shell layout", () => {
         !/(?:^|\s)disabled(?:=|\s|>)/u.test(tag) &&
         !/aria-disabled="true"/u.test(tag),
     );
-    // The model chip joined them when the picker became one panel: it opens
-    // the panel that names the model in use and sets its thinking level. It
-    // used to go INERT whenever the catalogue was momentarily empty, which is
-    // what left a user staring at a chip that would not open -- and a reload
-    // was the only thing that brought it back.
-    // The 应用 launcher joined the ledger when it replaced the inert 网站 row.
+    // The model chip is in the ledger: it opens the panel that names the model
+    // in use and sets its thinking level, and stays operable even while the
+    // catalogue is momentarily empty.
+    // The 应用 launcher carries the Launchpad controls.
     // Native Design opens its authenticated standalone browser page. The
-    // 资料空间 row opens the Space page over the runtime Space service, and
-    // 应用 includes the former Launchpad controls.
+    // 资料空间 row opens the Space page over the runtime Space service.
     expect(operable).toHaveLength(16);
     expect(html).toMatch(/data-webui-nav-item="资料空间"/u);
     expect(html).toMatch(/data-webui-nav-item="Design"/u);
@@ -1429,7 +1421,7 @@ describe("WebUI shell layout", () => {
     // The hero column keeps its 743px width, and the home surface centres what
     // it holds vertically: one full-bleed flex spacer above the column and one
     // below take the free height between them, so the block sits in the middle
-    // of the surface instead of below the fixed 240px lead it used to have.
+    // of the surface.
     expect(html).toMatch(/max-w-\[743px\]/u);
     const spacers = [...html.matchAll(/<div aria-hidden="true" class="([^"]*)"><\/div>/gu)];
     expect(spacers, "home needs a spacer above and below the column").toHaveLength(2);
@@ -1519,13 +1511,13 @@ describe("WebUI shell layout", () => {
       }),
     );
     // The transcript's empty state is the shared feedback family's: its type
-    // scale is `webui-feedback-title`'s, so the call site no longer carries a
+    // scale is `webui-feedback-title`'s, so the call site carries no
     // `text-size_*` / `leading-line_height_*` utility pair of its own.
     expect(transcript).toMatch(/webui-feedback--empty/u);
     expect(transcript).not.toMatch(/text-size_[0-9]/u);
-    // Spacing in the transcript is the layout primitives' now: the call site
-    // states a named step and the primitive emits the class, so the utility
-    // form of the same token no longer appears there.
+    // Spacing in the transcript is the layout primitives': the call site states
+    // a named step and the primitive emits the class, so the utility form of
+    // the same token does not appear there.
     expect(transcript).toMatch(/webui-(stack|inline)--gap-/u);
     // `webui-button-secondary` belongs to the "Load older" control, which only
     // renders once a second page is known to exist; that the class reaches the
@@ -1832,11 +1824,9 @@ describe("WebUI composer send/resume loop", () => {
   });
 
   it("contains sink callback failures — the loop never rejects even if the sink throws", async () => {
-    // The documented "never rejects" guarantee was false when a sink
-    // callback throws. The fix wraps every sink callback in a try/catch;
-    // the outer loop must resolve regardless. The transport mocks here all
-    // resolve cleanly so the only failures come from the sink itself; we
-    // then assert the loop resolved.
+    // Every sink callback is wrapped in a try/catch, so the outer loop resolves
+    // even when a sink callback throws. The transport mocks here all resolve
+    // cleanly so the only failures come from the sink itself.
     const sendMessage: WebuiClientMessageSender = vi.fn(
       async (_req, onFrame) => {
         onFrame({ dataJson: '{"type":10}' });
@@ -1868,13 +1858,11 @@ describe("WebUI composer send/resume loop", () => {
 });
 
 describe("WebUI composer sink binding", () => {
-  // The previous shell tests called `runWebuiStreamLoop`
-  // directly with their own sinks, so a misrouted or dropped callback
-  // in the production binding (the inline object literal the composer
-  // used to build) would not fail a test. The fix extracts
-  // the binding into `buildTurnStreamSink` over the reply frame port,
-  // which the production shell now uses. This describe block exercises
-  // that helper with a recording store so that:
+  // The production shell binds its stream callbacks through
+  // `buildTurnStreamSink` over the reply frame port, so a misrouted or
+  // dropped callback there would escape tests that call
+  // `runWebuiStreamLoop` directly with their own sinks. This describe block
+  // exercises that helper with a recording store so that:
   //  - `accept` routes the frame to both the Turn reducer and the reply
   //    port — dropping either binding leaves the slice out of the loop;
   //  - `recovering` updates `state.phase` only — confusing it with
@@ -2569,20 +2557,15 @@ describe("WebUI composer app-to-helper seam", () => {
   });
 });
 
-// Sink failure must change the outcome. The callback guard used to be a
-// defensive try/catch that did nothing with the failure: when `accept`
-// threw, the loop still committed `phase: "done"`. The guard records the
-// first failure, disables further callbacks, blocks the normal `done`
-// commit, and surfaces the failure through a direct `fail` call (with a
-// `console.error` fallback when every callback is broken). These tests pin
-// that contract.
+// Sink failure must change the outcome. The callback guard records the first
+// failure, disables further callbacks, blocks the normal `done` commit, and
+// surfaces the failure through a direct `fail` call (with a `console.error`
+// fallback when every callback is broken). These tests pin that contract.
 describe("WebUI composer sink-failure semantics", () => {
   it("skips the normal done commit when accept throws and emits a refusal", async () => {
-    // Reproduction: `accept` throws, the stream continues to emit
-    // `[DONE]`, and the loop would previously commit `phase: "done"` with no
-    // refusal. The fixed loop records the failure, blocks the done commit, and
-    // calls `sink.fail` with a reason that names the failing
-    // callback.
+    // Reproduction: `accept` throws, the stream continues to emit `[DONE]`.
+    // The loop records the failure, blocks the done commit, and calls
+    // `sink.fail` with a reason that names the failing callback.
     const events: string[] = [];
     const sink: WebuiDeliverySink = {
       claim: () => undefined,
@@ -2677,13 +2660,9 @@ describe("WebUI composer sink-failure semantics", () => {
 
   it("routes the no-cursor-during-drop early return through the finalization helper", async () => {
     // The case where `sendMessage` rejects before any cursor was observed:
-    // the loop's send-error branch used to return after the wrapped
-    // refuse recorded the failure, never finalising it. With a sink
-    // that only fails the raw refuse, the loop resolved with no refusal
-    // and no console diagnostic. With
-    // `finalizeOnExit`, the early-return path now calls the raw
-    // refuse through `guarded.reportSinkFailure`; that call also
-    // throws here, so the fallback `console.error` runs and the
+    // `finalizeOnExit` makes the early-return path call the raw refuse through
+    // `guarded.reportSinkFailure`; that call also throws here, so the fallback
+    // `console.error` runs and the
     // promise still resolves. The original buggy code resolved
     // without either observable.
     const errorSpy = vi
@@ -2722,10 +2701,8 @@ describe("WebUI composer sink-failure semantics", () => {
 
   it("routes the loadHistory-rejection early return through the finalization helper", async () => {
     // The case where the resume_overflow path runs `loadHistory`, which
-    // rejects; the early-return inside that try/catch used to skip
-    // the failure report. With `finalizeOnExit`, the rejection
-    // reason is finalised through `sink.fail` before returning.
-    // The reproduction mirrors the
+    // rejects: `finalizeOnExit` finalises the rejection reason through
+    // `sink.fail` before returning. The reproduction mirrors the
     // "load-rejects-with-sink-throws" scenario in a recoverable
     // form: a sink that records the failure but still accepts the
     // raw refuse.
@@ -3111,10 +3088,6 @@ describe("WebUI composer transcriptIncomplete", () => {
     // second pending renderer — covered by the next test, which feeds that
     // frame and reads `role`.
     //
-    // This assertion used to be `expect(final.pendingUser).toBeUndefined()`.
-    // `pendingUser` no longer exists anywhere in `src/`, so that read could
-    // never fail and pinned nothing. Deleted rather than cast away; the test
-    // keeps the real `processingStartedAtMs` assertion below it.
     expect(typeof final.processingStartedAtMs).toBe("number");
   });
 
@@ -3710,8 +3683,9 @@ describe("WebUI stream loop · superseded loop fencing", () => {
   });
 
   it("resolves rather than rejects when the attach claim throws", async () => {
-    // The claim sits at the top of the loop; a throw there used to escape
-    // the promise and break the never-reject contract callers depend on.
+    // The claim sits at the top of the loop; a throw there is caught so it
+    // cannot escape the promise and break the never-reject contract callers
+    // depend on.
     const resolveSession = vi.fn(async () => undefined);
     await expect(
       loopWithProjection(

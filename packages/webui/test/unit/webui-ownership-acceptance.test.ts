@@ -1,7 +1,8 @@
-// Acceptance rows for the ownership refactor that no other suite names
-// directly: V30 (publication replaced the ledger), V41 (the delivery mechanism
-// imports nothing from Turn) and V43 (composer's input policy is auditable in
-// its controller and store, and separable from shell layout).
+// Acceptance rows for the ownership boundaries that no other suite names
+// directly: V30 (publication is the only way to reach a peer's symbol), V41
+// (the delivery mechanism imports nothing from Turn) and V43 (composer's input
+// policy is auditable in its controller and store, and separable from shell
+// layout).
 //
 // They are gathered here rather than added to the suite that happens to sit
 // nearby, because what each row asserts is about the *boundary* — which module
@@ -35,10 +36,9 @@ function importSpecifiers(source: string): string[] {
 
 describe("V30 · publication replaced the ledger, and nothing excuses a private import", () => {
   it("the approval ledger is gone from the tree and from the rules module", () => {
-    // The baseline recorded which cross-business private imports were tolerated.
-    // Every one of them has a published module to read instead, so the list had
-    // nothing left to excuse — and leaving it would have meant a new entry could
-    // always be added to make a new private import pass.
+    // No baseline lists tolerated cross-business private imports: every peer
+    // edge goes through a published module, so there is no entry that could make
+    // a new private import pass.
     const ledger = new URL("../../../../scripts/lib/webui-peer-imports.json", import.meta.url);
     expect(existsSync(ledger)).toBe(false);
     // And the rule module must not quietly retain a way to read one.
@@ -53,10 +53,9 @@ describe("V30 · publication replaced the ledger, and nothing excuses a private 
   });
 
   it("every business that a peer reads publishes the symbol it publishes", () => {
-    // The ledger is gone, so the only thing keeping a cross-business edge legal
-    // is that its target carries the marker. This asserts the marker is a
-    // property of real files rather than of a list the gate trusts: if a
-    // published module is renamed, this case stops passing.
+    // The only thing keeping a cross-business edge legal is that its target
+    // carries the marker. This asserts the marker is a property of real files:
+    // if a published module is renamed, this case stops passing.
     const published = [
       "features/sessions/application/session-catalog.public.ts",
       "features/sessions/projection/action-requests.public.ts",
@@ -133,13 +132,11 @@ describe("V41 · the delivery mechanism imports nothing from Turn", () => {
 
 describe("V30 · the two lifetime composition seams are dependencies, not constructions", () => {
   it("Workspace composes the review resource it is handed instead of building one", () => {
-    // The peer-import plan's entry 13 said "construct at the lifetime site and
-    // hand Workspace a semantic interface". The corrective slice here is the
-    // difference between importing a peer's *factory* (a second construction site
-    // for one owner) and importing its *interface* (a resource to compose).
+    // Workspace receives a semantic interface to compose; importing a peer's
+    // *factory* would make it a second construction site for one owner.
     const source = read("features/workspace/application/workspace-queries.ts");
     // The interface may be reached — it is the published surface — but the
-    // factory may not: a value import of it is what made Workspace a second
+    // factory may not: a value import of it would make Workspace a second
     // construction site for the review owner.
     expect(source).toMatch(/import type \{ WebuiWorkspaceReviewOwner \}/u);
     expect(source).not.toMatch(/import\s*\{[^}]*createWebuiWorkspaceReviewOwner/u);

@@ -213,8 +213,8 @@ describe("application-owned transcript history", () => {
   it("lets only the newest request for one session commit", async () => {
     // The other side of the same fence: two loads for ONE session, the earlier
     // one resolving last. The superseded page must not land. Pinned here
-    // because the request-ownership coordinator that used to carry its own copy
-    // of this rule had no production caller and was removed.
+    // against the transcript-history owner, the single production carrier of
+    // this rule.
     const pending: Array<(page: WebuiClientMessagePage) => void> = [];
     const store = createWebuiSessionStore();
     const owner = createWebuiTranscriptHistoryOwner({
@@ -243,9 +243,8 @@ describe("application-owned transcript history", () => {
 
 describe("application-owned runtime facts", () => {
   it("reads the usage quota through the account owner, with a superseded answer dropped", async () => {
-    // The shell used to hold its own `usageQuota` state and call
-    // `transport.getUsageQuota` with its own `cancelled` flag, so the banner
-    // and the user menu could disagree about one answer.
+    // The account owner holds `usageQuota` and drops a superseded answer, so
+    // the banner and the user menu share one answer.
     const pending: Array<(result: WebuiUsageQuotaResult) => void> = [];
     const getUsageQuota = vi.fn(
       (): Promise<WebuiUsageQuotaResult> =>
@@ -419,9 +418,8 @@ describe("the assembled composer controller", () => {
     app.start();
 
     // No selected session and no `createSession` capability: the submission cannot open a turn, and
-    // the outcome says so rather than leaving the caller to infer it from a missing callback. The
-    // draft stays where the user left it; this used to be read off a settle flag that the submission
-    // wrote back through `onNeedsSession`.
+    // the outcome reports `needs-session` directly rather than through a settle flag the submission
+    // wrote back. The draft stays where the user left it.
     await expect(
       app.composerController.submit({
         draft: "needs a session",

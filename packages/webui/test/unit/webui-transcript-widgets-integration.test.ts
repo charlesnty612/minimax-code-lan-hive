@@ -232,7 +232,7 @@ describe("WebUI transcript widget wiring", () => {
     // The notice is an event, not a state: it is said once through the shared
     // toast (ADR 0030), which is raised in an effect and drawn over the
     // client, so a server render never shows it. What this render proves is
-    // that the old inline banner no longer takes room in the conversation.
+    // that no inline usage banner takes room in the conversation.
     expect(html).not.toContain('data-testid="conversation-usage-banner"');
   });
 
@@ -409,9 +409,8 @@ describe("WebUI transcript widget wiring", () => {
   });
 
   it("says nothing while reconnecting", () => {
-    // The transcript used to show 重连中… here. A reconnect is the loop
-    // retrying on its own, so the turn area stays as it was instead of
-    // announcing a state the reader cannot act on.
+    // A reconnect is the loop retrying on its own, so the turn area stays as it
+    // was instead of announcing a state the reader cannot act on.
     const html = sessionShell({ streamingPhase: "reconnecting" });
     expect(html).not.toContain("重连");
     expect(html).not.toMatch(/data-testid="message-passive-loading-(placeholder|status)"/);

@@ -1,9 +1,6 @@
 // Tool call block projection — derive the user-facing labels and stats from
 // the raw tool-call records the wire hands the reply block.
 //
-// Ported with the reply static model (S2); the old transcript projection still
-// owns the live path until S3 switches it and S4 deletes the old file.
-//
 // The wire shape is loose: the runtime uses both camelCase and snake_case
 // keys, and either `result` / `output` / `error` may carry the rendered
 // output. These readers normalise the variety so the React layer can just

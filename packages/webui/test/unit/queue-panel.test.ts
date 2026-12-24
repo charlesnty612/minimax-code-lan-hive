@@ -86,7 +86,7 @@ describe("WebuiQueuePanel", () => {
   it("offers removal on a button that is actually operable", () => {
     // A `disabled` remove button satisfies every other assertion here: the
     // data attribute is still there and the label still reads. What the reader
-    // gets is a control that looks like the one they used to be able to use.
+    // gets is a control that looks usable but cannot be used.
     const html = render([item({ itemId: "q1" })], { onRemove: () => undefined });
     const tag = html.match(/<button[^>]*data-webui-remove-queue-item[^>]*>/u)?.[0] ?? "";
     expect(tag).not.toBe("");

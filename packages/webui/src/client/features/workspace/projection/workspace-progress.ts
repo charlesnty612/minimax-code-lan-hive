@@ -1,11 +1,11 @@
 // The workspace-progress view the panels and the shell read.
 //
-// What is left here: the consolidated view selector and the history rebuild,
+// This module holds the consolidated view selector and the history rebuild,
 // both consumed by surfaces (the shell, the workspace panels). The reducers and
-// their event-name tables moved to `features/workspace/contracts/progress.ts`
+// their event-name tables live in `features/workspace/contracts/progress.ts`
 // because the conversation substrate folds stream-frame events into the progress
 // slice and may not import another business's private projection; they are
-// imported back above.
+// imported above.
 //
 // The progress *types* are declared by the local contract and re-exported here
 // so a reader of this module keeps one import for the view's shape.
@@ -38,8 +38,7 @@ import {
  * Progress keeps **distinct source inputs, not multiple writable final
  * values**: the history baseline, the tree's child metadata and the live
  * overlay stay separate, and this one pure selector derives what the panel
- * renders. It is the shell's former inline merge moved into a testable domain
- * function, and it preserves the current precedence exactly:
+ * renders. It preserves the current precedence exactly:
  *
  *   * Todos are a *choice*, not a merge. A live todo snapshot overrides the
  *     history baseline — including an empty live snapshot, which still wins

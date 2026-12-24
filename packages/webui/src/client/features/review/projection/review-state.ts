@@ -341,10 +341,9 @@ function trimmedOrUndefined(value: string | undefined): string | undefined {
  * the name: `normalizeCapturePath` *accepts* a path resolving outside the
  * workspace (returning it absolute), and returns `undefined` for in-workspace
  * paths the capture layer filters (`.git/`, `node_modules/`, the root itself).
- * The mutation now resolves and validates every target in a full precheck
- * before the first write — the checks used to sit inside the write loop, which
- * left a refused run half-applied — so the copy below can say plainly that
- * nothing was touched. `conflict` in particular does not say that the files
+ * The mutation resolves and validates every target in a full precheck before
+ * the first write, so a refused run leaves nothing half-applied and the copy
+ * below can say plainly that nothing was touched. `conflict` in particular does not say that the files
  * changed *after* the turn, which is the part that matters.
  *
  * A reason not in this table is passed through unchanged. That is deliberate:

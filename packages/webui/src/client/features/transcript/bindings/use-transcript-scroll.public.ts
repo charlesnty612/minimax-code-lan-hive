@@ -1,19 +1,15 @@
 // The transcript's scroll binding: the one auto-follow policy, its viewport, and
 // the pin that keeps the last message in view.
 //
-// This was two `useLayoutEffect`s and three module helpers inside
-// the transcript container (`ReplyTranscript.public.tsx`). The component renders; this owns the viewport.
-//
-// The policy, which the component's comments used to carry:
+// The transcript container (`ReplyTranscript.public.tsx`) renders; this binding
+// owns the viewport. The policy lives here:
 //
 // One follower for the whole transcript, not one per way of arriving at it.
 // Auto-follow is armed on a session change and when a turn goes live; a gesture
 // releases it only when the viewport can answer that gesture; and the reader
-// re-arms it by walking back to the end. A non-live session used to have a
-// second follower that released on any wheel or touchmove wherever the viewport
-// sat and then never re-armed, so content arriving after such a gesture stayed
-// below the fold — and a wheel at the bottom, which is recorded as
-// `wheel-intent:ignored-boundary`, was enough to trigger it.
+// re-arms it by walking back to the end. A wheel at the bottom, recorded as
+// `wheel-intent:ignored-boundary`, is not such a gesture and does not release
+// the follower.
 //
 // The release has to happen inside the gesture handler, not in the scroll event
 // that follows it. The browser applies the gesture's scroll in the frame's input

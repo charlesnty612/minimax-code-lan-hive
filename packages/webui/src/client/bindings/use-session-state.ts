@@ -142,17 +142,16 @@ export function useWebuiSessionContextUsage(sessionId: string | undefined) {
  * The conversation command set for one session (or the home slot), read from the
  * application.
  *
- * A binding used to choose the record key, build the store writer, mint the
- * attempt's sink, cut the transports out of the capability slice and assemble the
- * two view objects — five decisions about application state, made in a React hook,
- * and a second construction of what the application's own routes already drive.
- * It reads the application's one owner, so a component invokes a command and
- * receives no writer, no sink factory and no capability.
+ * The record key, the store writer, the attempt's sink, the sliced transports
+ * and the two view objects are all decisions about application state, so they
+ * are made once by the application's owner rather than by each React binding.
+ * This hook reads that owner, so a component invokes a command and receives no
+ * writer, no sink factory and no capability.
  *
  * `undefined` means this host has no application at all (SSR, a store-only
  * render), so there is no execution owner to invoke. That is the honest answer:
- * a second owner built here to keep a fixture working would be exactly the
- * duplicate construction this hook removes.
+ * a second owner built here to keep a fixture working would duplicate the
+ * application's own construction.
  */
 export function useWebuiSessionCommands(
   sessionId: string | undefined,

@@ -8,11 +8,9 @@
 // exposes.
 //
 // This module is the live process-event ingress. The composition root creates
-// one application through it, and all four former `watchEvents` call sites (the
-// shell, the composer and both workspace panels) moved onto it in one delivery
-// unit, because a migration period where the shell used the new ingress while
-// the composer still opened its own connection would make the migration itself
-// a source of duplicated state.
+// one application through it; the shell, the composer and both workspace panels
+// consume the same instance and the one process-event channel it opens, so no
+// surface opens a connection of its own.
 
 import { createWebuiPortSlices, type WebuiPortSlices } from "./port-slices.js";
 import { createWebuiMiniAppPresenterCoordinator } from "./miniapp-presenter.js";
@@ -255,8 +253,7 @@ export interface WebuiApplicationDeps {
    * The per-business port slices. The composition root cuts them once and hands
    * them in; the application builds every business owner from them, so no view
    * builds an owner to reach a capability. Absent on a host with nothing wired:
-   * the slices then cut from the turn capability, which is the same degradation
-   * the shell used to perform.
+   * the slices are cut from whatever the turn capability holds.
    */
   readonly slices?: WebuiPortSlices;
   /**
@@ -937,8 +934,8 @@ export function createWebuiApplication(
    * The goal capability one target session offers, read when the submission asks
    * for it rather than captured up front: a session this submission just created
    * holds no goal, and that is what makes its objective a create rather than a
-   * patch. The create-or-patch choice used to be the assembly's inline
-   * `usesPatch`/`resolveGoal` pair.
+   * patch. The create-or-patch choice is made per target session from that
+   * session's current goal.
    */
   const goalCapabilityFor = (sessionId: string): WebuiGoalOwnerCapability => {
     const owner = goals.owner(sessionId);
@@ -1163,11 +1160,11 @@ export function createWebuiApplication(
   // separate read model from `pluginWorkflows` on purpose, so neither overwrites
   // the other when one reloads.
   /**
-   * The task/session use case. The workspace policy it owns used to be the
-   * shell's: which directory a fresh home starts in, what the auto-fill may do to
-   * it, and what an explicit pick means. It is constructed here because it needs
-   * the canonical store, the composer store and the session catalogue; the host
-   * injects only the persisted preference.
+   * The task/session use case. It owns the workspace policy: which directory a
+   * fresh home starts in, what the auto-fill may do to it, and what an explicit
+   * pick means. It is constructed here because it needs the canonical store,
+   * the composer store and the session catalogue; the host injects only the
+   * persisted preference.
    */
   const taskSessionWorkflows = createWebuiTaskSessionWorkflows({
     store,
@@ -1175,9 +1172,9 @@ export function createWebuiApplication(
     onAccountConflict: notifyAccountConflict,
     // Creation goes to the runtime through the turn capability the host wired; nothing else may
     // create, which is what makes the reservation single-flight.
-    // Creating a session is the sessions capability's (`port-slices.ts`'s table), which is where the
-    // goal path read it before this became the one owner. `WebuiTransport` satisfies both slices, so
-    // production has one source; a host that wires only one of them still creates here.
+    // Creating a session is the sessions capability's (`port-slices.ts`'s table). `WebuiTransport`
+    // satisfies both the goal and sessions slices, so production has one source; a host that wires
+    // only one of them still creates here.
     ...(slices.sessions.createSession ? { createSession: slices.sessions.createSession } : {}),
     // The remembered mode reaches session creation through the host: the
     // preference is browser storage, which this layer may not read itself.

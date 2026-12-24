@@ -3,10 +3,10 @@
 // The runtime emits hook failures (the lark plugin's SessionStart hook is the
 // reported case) as an ordinary `MsgType.SystemEvent` whose `msg_content` is
 // the JSON envelope `buildRuntimeWarningEvent` serializes
-// (`agent-core/src/event-bridge/runtime-warning.ts`). The transcript used to
-// project that string like any other assistant text, so the conversation
-// showed `{"eventType":"runtime.warning","category":"system-message",…}` —
-// machine data where a human sentence belongs.
+// (`agent-core/src/event-bridge/runtime-warning.ts`). Projecting that string
+// like any other assistant text would show
+// `{"eventType":"runtime.warning","category":"system-message",…}` — machine
+// data where a human sentence belongs.
 //
 // The wire contract is unchanged: eventType / message / source / category /
 // code / pluginName / hookEvent still ship exactly as before. Only the WebUI

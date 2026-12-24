@@ -1,12 +1,7 @@
 // Which phrase the activity indicator shows, and when it starts.
 //
-// Carved out of the old transcript activity indicator (now `features/reply-stream/ui/ReplyActivityIndicator.public.tsx`) by Phase 4b: the derivation moves to the
-// layer that already owns the concept instead of riding along in the
-// component that renders it. What moves is
-// **7 declarations**, 4 functions, 3 types and constants they close over.
-//
-// The text below is the declaration as it stood in the source module — no
-// behaviour change.
+// The phrase derivation lives here so `ReplyActivityIndicator` renders the
+// activity state without carrying the phrase-selection logic.
 
 export interface ThinkingPhraseSet {
   basic: readonly string[];

@@ -47,14 +47,10 @@ export function readContextUsageSnapshot(
  * half: the server's context snapshot (which names the window the runtime
  * billed against) and, failing that, the newest message that reported usage.
  *
- * This is a READ of the transcript's own record, and it stays one. The reading
- * used to be copied out of the page and into the live turn's record, which made
- * the live record hold two things it did not own — a turn's own snapshot and a
- * history's reading — and the copy was the one that could be lost: a turn
- * starting again reset the record, and a page read that lost its race with a
- * refresh left the ring blank for the rest of the session's life, with no
- * error anywhere to point at it. A reading read from its owner has no copy to
- * lose, and it arrives whenever the owner commits it.
+ * This is a READ of the transcript's own record, and it stays one. No copy of
+ * the reading is written into the live turn's record, so there is nothing to
+ * lose when a turn starts again or a page read loses its race with a refresh;
+ * the reading arrives whenever the owner commits it.
  */
 export function readContextUsageFromPage(
   page: WebuiClientMessagePage | undefined,

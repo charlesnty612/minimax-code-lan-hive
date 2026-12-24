@@ -48,12 +48,12 @@ export const retiredSourceRoots = [
   "packages/local-runtime-v2/src/service/prompt-config/storage/prompt-crypto.ts",
   "packages/local-runtime-v2/src/service/prompt-config/storage/read-context.ts",
   "packages/tui/src/update/service.ts",
-  // The reply stream was rebuilt around features/markdown, features/reply-stream
-  // and the turn-stream contracts. The old transcript/turn pipeline below is a
-  // retired host implementation, not a fallback: check:source rejects a file at
-  // any of these paths, and check:standalone keeps them out of the bundle. The
-  // guard in scripts/check-webui-retired.mjs additionally rejects imports and
-  // unique export names from the same implementation.
+  // The reply stream lives in features/markdown, features/reply-stream and the
+  // turn-stream contracts. The retired transcript/turn paths below are not a
+  // fallback: check:source rejects a file at any of these paths, and
+  // check:standalone keeps them out of the bundle. The guard in
+  // scripts/check-webui-retired.mjs additionally rejects imports and unique
+  // export names from the same retired modules.
   "packages/webui/src/client/features/transcript/ui/markdown.public.tsx",
   "packages/webui/src/client/features/transcript/ui/SessionTranscript.tsx",
   "packages/webui/src/client/features/transcript/ui/MessageItem.tsx",

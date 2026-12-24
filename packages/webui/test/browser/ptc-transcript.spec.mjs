@@ -9,9 +9,9 @@
 //
 // 1. A reload (`getMessages`) hands back the normalised history shape, where
 //    calls are named `toolCallId` and a child points at its program with
-//    `parentToolCallId`. The earlier projection read only `id`, so this path
-//    used to render the outer row and the child independently — the exact
-//    regression the first test exists to catch.
+//    `parentToolCallId`. The projection reads those names, so the outer row is
+//    hidden and only the child renders — the exact regression the first test
+//    exists to catch.
 // 2. A live turn carries `parts[]` on `agent_message`, with the runtime's
 //    snake_case names. A running program has no completed child yet and its
 //    own row is hidden, so the transcript owes the reader a running row; if it

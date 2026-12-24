@@ -307,12 +307,12 @@ function WebuiClientRoot({
 }
 
 if (!rootElement || !config) {
-  // Boot failures before this point used to be bare `throw`s, and the error
-  // boundary cannot catch them: it lives inside the render that never
-  // started, so a missing mount node or a missing runtime config left a
-  // white page. Render the startup surface instead — into #webui-root when
-  // the node exists (missing config), or a fresh node on body when even the
-  // mount point is gone (torn-down or tampered document).
+  // Boot failures before this point are outside any error boundary: it lives
+  // inside the render that never started, so a missing mount node or a missing
+  // runtime config would leave a white page. Render the startup surface
+  // instead — into #webui-root when the node exists (missing config), or a
+  // fresh node on body when even the mount point is gone (torn-down or tampered
+  // document).
   const host =
     rootElement ?? document.body.appendChild(document.createElement("div"));
   createRoot(host).render(
@@ -352,9 +352,8 @@ const browserCapabilities = {
 const currentRoute = route(location.pathname);
 const standalone = currentRoute === "miniapp" ? miniAppDeepLink(location.search) : undefined;
 // Pass the transport ONCE here so the React effect dependency
-// identity is stable across renders. Each method is still optional
-// on `WebuiTransport`, so the panel branches continue to gate on
-// `transport?.X` just like they used to gate on `X`.
+// identity is stable across renders. Each method is optional on
+// `WebuiTransport`, so the panel branches gate on `transport?.X`.
 //
 // The transport is the module-scope instance; the application, its store and
 // the port slices are built by the root below, once per mount, and provided to

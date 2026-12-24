@@ -432,9 +432,7 @@ describe("WebUI transcript page merging", () => {
 
 describe("W0 · SSR · LeftRail", () => {
   // The frame's whole contract: the landmark and the `contents` display, with
-  // the rail's own markup passed through. It used to carry a second body that
-  // rendered only when no children were passed, and the one call site always
-  // passes them.
+  // the rail's own markup passed through.
   const markup = renderToStaticMarkup(
     createElement(LeftRail, null, createElement("span", { "data-testid": "rail-child" })),
   );
