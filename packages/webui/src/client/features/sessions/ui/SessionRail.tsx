@@ -73,6 +73,7 @@ import {
 import type { WebuiSidebarSectionsState } from "../../../../shared/contracts/session.js";
 import {
   webuiRailMenuFor,
+  webuiRailMenuVisibleFor,
   type WebuiRailMenuEntry,
   type WebuiRailMenuSubject,
 } from "../projection/rail-menu.js";
@@ -652,7 +653,7 @@ function WebuiProjectListView({
         ...(entry.submenu ? { submenu: entry.submenu.map(render) } : {}),
       };
     };
-    return webuiRailMenuFor(subject, {
+    return webuiRailMenuVisibleFor(subject, {
       pinned: handlers.pinned,
       archived: handlers.archived,
     }).map(render);
