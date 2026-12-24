@@ -12,14 +12,14 @@ import type { WebuiClientMessagePage } from "../../transcript/contracts/message-
 interface WebuiTurnWriterTarget {
   readonly kind: "session" | "home";
   readonly sessionId?: string;
-  readonly readStream?: () => TurnStreamState;
+  readonly readStream: () => TurnStreamState;
   readonly setStream: (update: (current: TurnStreamState) => TurnStreamState) => void;
   readonly setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void;
   readonly setSending: (sending: boolean) => void;
   readonly migrateToSession?: (sessionId: string) => {
     readonly kind: "session";
     readonly sessionId?: string;
-    readonly readStream?: () => TurnStreamState;
+    readonly readStream: () => TurnStreamState;
     readonly setStream: (update: (current: TurnStreamState) => TurnStreamState) => void;
     readonly setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void;
     readonly setSending: (sending: boolean) => void;
@@ -38,23 +38,18 @@ export function createWebuiTurnCommands(
   });
   return {
     kind: writer.kind,
-    createSink: (options) => buildTurnStreamSink(
-      writer.setStream,
-      undefined,
-      undefined,
-      {
-        ...options,
-        frameHost: {
-          setReply: writer.setReply,
-          ...(frameScheduler ? { scheduler: frameScheduler } : {}),
-          ...(writer.readStream ? { readStream: writer.readStream } : {}),
-        },
-        ...(replaceHistory ? { onHistoryReplacement: (page: WebuiClientMessagePage) => {
-          if (!writer.sessionId) throw new Error("A history replacement requires the session writer identity");
-          replaceHistory(writer.sessionId, page);
-        } } : {}),
+    createSink: (options) => buildTurnStreamSink(writer.setStream, {
+      ...options,
+      frameHost: {
+        setReply: writer.setReply,
+        ...(frameScheduler ? { scheduler: frameScheduler } : {}),
+        readStream: writer.readStream,
       },
-    ),
+      ...(replaceHistory ? { onHistoryReplacement: (page: WebuiClientMessagePage) => {
+        if (!writer.sessionId) throw new Error("A history replacement requires the session writer identity");
+        replaceHistory(writer.sessionId, page);
+      } } : {}),
+    }),
     resetStreamForTurn: lifecycle.resetStreamForTurn,
     setStreamRefusal: lifecycle.setStreamRefusal,
     setTurnSending: lifecycle.setTurnSending,

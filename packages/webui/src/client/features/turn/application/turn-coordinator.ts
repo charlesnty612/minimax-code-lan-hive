@@ -90,7 +90,7 @@ export function createWebuiTurnCoordinator(
         // retry path and the composer's submit path must translate a frame into
         // the record the same way, or a retried turn would seed itself
         // differently from a submitted one.
-        buildTurnStreamSink(writer.setStream, undefined, undefined, {
+        buildTurnStreamSink(writer.setStream, {
           frameHost: {
             setReply: writer.setReply,
             ...(deps.frameScheduler ? { scheduler: deps.frameScheduler } : {}),

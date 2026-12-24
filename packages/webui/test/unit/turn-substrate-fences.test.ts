@@ -36,7 +36,6 @@ import { buildTurnStreamSink } from "../../src/client/features/turn/application/
 import { createWebuiTurnCommands } from "../../src/client/features/turn/application/turn-command-writer.js";
 import { createWebuiTurnLifecycleCommands } from "../../src/client/features/turn/application/turn-lifecycle-commands.js";
 import { classifyStreamFrame } from "../../src/client/features/turn/application/stream-frame-classify.js";
-import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
 import { createWebuiQueueSendWorkflow } from "../../src/client/features/composer/application/queue-send-workflow.js";
 import type { ReplyFrameScheduler } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
 import {
@@ -60,7 +59,9 @@ function harness(sessionId = SESSION_ID) {
     store,
     writer,
     newSink: (): WebuiDeliverySink =>
-      buildTurnStreamSink(writer.setStream, createReplyStreamFramePort(writer.setReply)),
+      buildTurnStreamSink(writer.setStream, {
+        frameHost: { setReply: writer.setReply, readStream: writer.readStream },
+      }),
     stream: () => store.readSession(sessionId).stream,
     reply: () => store.readSession(sessionId).reply,
   };

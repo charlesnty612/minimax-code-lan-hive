@@ -114,7 +114,7 @@ describe("reply stream frame port", () => {
     let state = initialReplyStreamState;
     const port = createReplyStreamFramePort((update) => {
       state = update(state);
-    });
+    }, undefined, () => true);
     port.accept(frame({
       type: "agent_message_chunk",
       agent_message_chunk: { msg_id: "m1", msg_content: "hi" },
@@ -132,7 +132,7 @@ describe("reply stream frame port", () => {
     const port = createReplyStreamFramePort((update) => {
       state = update(state);
       commits += 1;
-    }, harness.scheduler);
+    }, harness.scheduler, () => true);
     for (let index = 0; index < 50; index += 1) {
       port.accept(frame({
         type: "agent_message_chunk",
@@ -154,7 +154,7 @@ describe("reply stream frame port", () => {
     const port = createReplyStreamFramePort((update) => {
       state = update(state);
       commits += 1;
-    }, harness.scheduler);
+    }, harness.scheduler, () => true);
     for (let index = 0; index < 49; index += 1) {
       port.accept(frame({
         type: "agent_message_chunk",
@@ -174,7 +174,7 @@ describe("reply stream frame port", () => {
     const port = createReplyStreamFramePort((update) => {
       state = update(state);
       commits += 1;
-    }, harness.scheduler);
+    }, harness.scheduler, () => true);
     port.accept(frame({
       type: "agent_message_chunk",
       agent_message_chunk: { msg_id: "m1", msg_content: "a" },
@@ -205,7 +205,7 @@ describe("reply stream frame port", () => {
     let state = initialReplyStreamState;
     const port = createReplyStreamFramePort((update) => {
       state = update(state);
-    }, harness.scheduler);
+    }, harness.scheduler, () => true);
     port.accept(frame({
       type: "agent_message_chunk",
       agent_message_chunk: { msg_id: "m1", msg_content: "x" },

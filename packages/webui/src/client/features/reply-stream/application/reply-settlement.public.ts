@@ -32,8 +32,8 @@ export function createWebuiReplySettlementOwner(deps: {
 
 export function createReplyStreamFramePort(
   setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void,
-  scheduler?: ReplyFrameScheduler,
-  isCurrent?: () => boolean,
+  scheduler: ReplyFrameScheduler | undefined,
+  isCurrent: () => boolean,
 ): ReplyStreamFramePort {
   return createReplyStreamFramePortImpl(setReply, scheduler, isCurrent);
 }

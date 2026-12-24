@@ -91,7 +91,6 @@ export function ReplyTurnProcess({
   summaryPrefix,
   active = false,
   startedAtMs,
-  interrupted = false,
 }: {
   readonly tokenCount?: number;
   readonly requestDurationMs?: number;
@@ -104,22 +103,18 @@ export function ReplyTurnProcess({
   readonly summaryPrefix?: string;
   readonly active?: boolean;
   readonly startedAtMs?: number;
-  readonly interrupted?: boolean;
 }): ReactElement {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const [readerChoice, setReaderChoice] = useState<boolean | undefined>(undefined);
   const disclosureId = useId();
   const wasActive = useRef(active);
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
     if (wasActive.current && !active) {
-      const collapse = () => { setExpanded(false); setReaderChoice(undefined); };
-      if (interrupted) collapse();
-      else timer = setTimeout(collapse, 250);
+      setExpanded(false);
+      setReaderChoice(undefined);
     }
     wasActive.current = active;
-    return () => { if (timer !== undefined) clearTimeout(timer); };
-  }, [active, interrupted]);
+  }, [active]);
   const [, forceTick] = useState(0);
   useEffect(() => {
     if (!active) return undefined;

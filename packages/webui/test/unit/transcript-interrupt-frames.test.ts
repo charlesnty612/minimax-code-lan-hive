@@ -29,7 +29,6 @@ import {
   type TurnStreamState,
 } from "../../src/client/features/turn/projection/turn-stream.js";
 import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
-import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
 import { runWebuiStreamLoop as runStreamLoop } from "../../src/client/conversation/stream-loop.js";
 import type {
   WebuiDeliveryArgs,
@@ -80,7 +79,9 @@ function createShell() {
     setStream,
     setReply,
     newSink: (): WebuiDeliverySink =>
-      buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
+      buildTurnStreamSink(setStream, {
+        frameHost: { setReply, readStream: () => current },
+      }),
     // The stop command's settle write, taken from the real command surface so
     // this suite covers the command the button actually submits.
     settleStoppedStream: createWebuiStreamPhaseCommands({ setStream }).settleStoppedStream,

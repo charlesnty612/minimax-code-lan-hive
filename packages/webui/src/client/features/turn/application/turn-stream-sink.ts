@@ -32,18 +32,6 @@ import { turnStreamBundle } from "./turn-stream-bundle.js";
 
 export function buildTurnStreamSink(
   setStream: (update: (current: TurnStreamState) => TurnStreamState) => void,
-  replyPort?: ReplyStreamFramePort,
-  bundle: {
-    readonly nextSubscriptionGeneration: () => number;
-    readonly reduceFrame: (
-      state: TurnStreamState,
-      frame: WebuiStreamFrame,
-    ) => TurnStreamState;
-    readonly releaseSubscription: (
-      state: TurnStreamState,
-      scope?: TurnStreamReleaseScope,
-    ) => TurnStreamState;
-  } = turnStreamBundle,
   options: {
     readonly clearRefusalOnAnchor?: boolean;
     readonly onHistoryReplacement?: (page: WebuiClientMessagePage) => void;
@@ -53,31 +41,40 @@ export function buildTurnStreamSink(
      * batch that is still queued when the stream is cleared or superseded is
      * dropped instead of resurrecting the records that clear removed.
      */
-    readonly frameHost?: {
+    readonly frameHost: {
       readonly setReply: (
         update: (current: ReplyStreamState) => ReplyStreamState,
       ) => void;
       readonly scheduler?: ReplyFrameScheduler;
-      readonly readStream?: () => TurnStreamState;
+      readonly readStream: () => TurnStreamState;
     };
-  } = {},
+    /** Record transforms; production always uses the default turn stream bundle. */
+    readonly bundle?: {
+      readonly nextSubscriptionGeneration: () => number;
+      readonly reduceFrame: (
+        state: TurnStreamState,
+        frame: WebuiStreamFrame,
+      ) => TurnStreamState;
+      readonly releaseSubscription: (
+        state: TurnStreamState,
+        scope?: TurnStreamReleaseScope,
+      ) => TurnStreamState;
+    };
+  },
 ): WebuiDeliverySink {
   const clearRefusalOnAnchor = options.clearRefusalOnAnchor ?? true;
+  const bundle = options.bundle ?? turnStreamBundle;
   let generation: number | undefined;
   // "Am I still the newest claimer": a completion releases the lease mid-attempt,
   // so ownership visibility is not the fence — the last claimed generation is.
   const mine = (current: TurnStreamState): boolean =>
     isWebuiLeaseGenerationCurrent(current, generation);
-  const frameHost = options.frameHost;
-  const port: ReplyStreamFramePort | undefined = replyPort ?? (frameHost
-    ? createReplyStreamFramePort(
-        frameHost.setReply,
-        frameHost.scheduler,
-        frameHost.readStream
-          ? () => mine(frameHost.readStream!())
-          : undefined,
-      )
-    : undefined);
+  const { frameHost } = options;
+  const port: ReplyStreamFramePort = createReplyStreamFramePort(
+    frameHost.setReply,
+    frameHost.scheduler,
+    () => mine(frameHost.readStream()),
+  );
 
   const refuse = (reason: string, transcriptIncomplete: boolean): void =>
     setStream((current) =>
@@ -111,7 +108,7 @@ export function buildTurnStreamSink(
         accepted = true;
         return bundle.reduceFrame(current, frame);
       });
-      if (accepted) port?.accept(frame);
+      if (accepted) port.accept(frame);
     },
 
     begin: () =>
@@ -142,7 +139,7 @@ export function buildTurnStreamSink(
           ...(clearRefusalOnAnchor ? { refusal: undefined } : {}),
         };
       });
-      if (accepted) port?.replaceRecords(seed.records);
+      if (accepted) port.replaceRecords(seed.records);
     },
 
     // A mid-turn resync after the server said the view fell too far behind: no
@@ -160,7 +157,7 @@ export function buildTurnStreamSink(
         };
       });
       if (!accepted) return;
-      port?.replaceRecords(records);
+      port.replaceRecords(records);
       options.onHistoryReplacement?.(page as WebuiClientMessagePage);
     },
 

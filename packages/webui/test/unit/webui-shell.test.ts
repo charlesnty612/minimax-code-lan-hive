@@ -105,7 +105,6 @@ import type {
 import { buildTurnStreamSink } from "../../src/client/features/turn/application/turn-stream-sink.js";
 import { initialTurnStreamState, type TurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
-import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
 import { classifyStreamFrame } from "../../src/client/features/turn/application/stream-frame-classify.js";
 
 /**
@@ -155,10 +154,11 @@ const inertDeliverySink = (
 const composerHandlerWrites = (
   setStream: (update: (current: TurnStreamState) => TurnStreamState) => void,
   setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void,
+  readStream: () => TurnStreamState,
 ): Pick<WebuiComposerSubmitHandlers, "createSink" | "resetStreamForTurn" | "setRefusal"> => {
   const lifecycle = createWebuiTurnLifecycleCommands({ setStream, setReply, setSending: () => undefined });
   return {
-    createSink: () => buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
+    createSink: () => buildTurnStreamSink(setStream, { frameHost: { setReply, readStream } }),
     resetStreamForTurn: lifecycle.resetStreamForTurn,
     setRefusal: lifecycle.setStreamRefusal,
   };
@@ -1782,7 +1782,9 @@ describe("WebUI composer send/resume loop", () => {
     await loopWithProjection(
       { sendMessage, resumeSession, loadHistory },
       { sessionId: "session-resync", message: "prompt" },
-      buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
+      buildTurnStreamSink(setStream, {
+        frameHost: { setReply, readStream: () => state },
+      }),
     );
 
     const resyncedMessages = reply.records;
@@ -1893,7 +1895,9 @@ describe("WebUI composer sink binding", () => {
   it("binds the composer sink to the React state reducers correctly", () => {
     const streamStore = createRecordingStore(initialTurnStreamState);
     const replyStore = createRecordingStore(initialReplyStreamState);
-    const sink = buildTurnStreamSink(streamStore.set, createReplyStreamFramePort(replyStore.set));
+    const sink = buildTurnStreamSink(streamStore.set, {
+      frameHost: { setReply: replyStore.set, readStream: streamStore.get },
+    });
 
     // `accept` must reduce both the Turn state and the reply records.
     sink.accept({
@@ -1958,7 +1962,9 @@ describe("WebUI composer sink binding", () => {
         reply = update(reply);
       };
       return {
-        sink: () => buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
+        sink: () => buildTurnStreamSink(setStream, {
+          frameHost: { setReply, readStream: () => state },
+        }),
         getState: () => state,
         getReply: () => reply,
       };
@@ -2101,7 +2107,7 @@ describe("WebUI composer app-to-helper seam", () => {
     return {
       getState: () => state,
       getReply: () => reply,
-      handlerWrites: composerHandlerWrites(setStream, setReply),
+      handlerWrites: composerHandlerWrites(setStream, setReply, () => state),
     };
   }
 
@@ -3077,7 +3083,7 @@ describe("WebUI composer transcriptIncomplete", () => {
       reply = typeof value === "function" ? value(reply) : value;
     };
     const getState = () => state;
-    const handlerWrites = composerHandlerWrites(setStream, setReply);
+    const handlerWrites = composerHandlerWrites(setStream, setReply, getState);
     const sendMessage: WebuiClientMessageSender = vi.fn(
       async (_req, onFrame) => {
         onFrame({ dataJson: "[DONE]" });
@@ -3541,8 +3547,12 @@ describe("WebUI stream loop · subscription lease discipline", () => {
 
   it("seeds the live turn state from history when attaching", async () => {
     let state = initialTurnStreamState;
+    let reply: ReplyStreamState = initialReplyStreamState;
     const setStream = (update: (current: TurnStreamState) => TurnStreamState): void => {
       state = update(state);
+    };
+    const setReply = (update: (current: ReplyStreamState) => ReplyStreamState): void => {
+      reply = update(reply);
     };
     const loadHistory = vi.fn(async () => ({
       messages: [
@@ -3562,7 +3572,9 @@ describe("WebUI stream loop · subscription lease discipline", () => {
     const run = loopWithProjection(
       { resumeSession: parked.resumer, loadHistory },
       { sessionId: "lease-5", attachId: "turn-11" },
-      buildTurnStreamSink(setStream),
+      buildTurnStreamSink(setStream, {
+        frameHost: { setReply, readStream: () => state },
+      }),
     );
     for (let tick = 0; tick < 8 && state.processingStartedAtMs === undefined; tick += 1)
       await Promise.resolve();
@@ -3599,7 +3611,9 @@ describe("WebUI stream loop · superseded loop fencing", () => {
       reply = update(reply);
     };
     return {
-      sink: () => buildTurnStreamSink(setStream, createReplyStreamFramePort(setReply)),
+      sink: () => buildTurnStreamSink(setStream, {
+        frameHost: { setReply, readStream: () => state },
+      }),
       getState: () => state,
       getReply: () => reply,
     };

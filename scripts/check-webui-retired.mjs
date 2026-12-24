@@ -117,11 +117,14 @@ const RETIRED_SYMBOLS = [
 ];
 
 /**
- * Frozen data fixtures or docs that may quote a retired symbol. None are
- * needed today: the whole scanned tree is already clean. The guard script
- * itself lists the names as string literals, so it is the one excluded file.
+ * Frozen data fixtures or docs that may quote a retired symbol by design. The
+ * guard script itself lists the names as string literals, and the reply-stream
+ * rebuild design v2 records the retired API surface it replaces.
  */
-const SYMBOL_ALLOWLIST = new Set(["scripts/check-webui-retired.mjs"]);
+const SYMBOL_ALLOWLIST = new Set([
+  "scripts/check-webui-retired.mjs",
+  "packages/webui/docs/design/reply-stream-rebuild-design-v2.md",
+]);
 
 const failures = [];
 

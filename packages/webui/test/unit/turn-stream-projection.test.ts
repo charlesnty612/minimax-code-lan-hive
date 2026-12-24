@@ -25,7 +25,10 @@ import {
   claimTurnLease,
   releaseTurnSubscription,
 } from "../../src/client/features/turn/application/stream-lease.js";
-import type { ReplyObservedRecord } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
+import {
+  initialReplyStreamState,
+  type ReplyStreamState,
+} from "../../src/client/features/reply-stream/contracts/reply-stream.js";
 
 function frame(payload: unknown, cursor?: string) {
   return {
@@ -198,26 +201,25 @@ let sinkGeneration = 0;
 
 function makeSinkHarness(options?: { clearRefusalOnAnchor?: boolean; onHistoryReplacement?: (page: unknown) => void }) {
   let stream = initialTurnStreamState;
-  const accepted: unknown[] = [];
-  const replaced: Array<readonly ReplyObservedRecord[]> = [];
-  const replyPort = {
-    accept: (value: unknown) => accepted.push(value),
-    replaceRecords: (records: readonly ReplyObservedRecord[]) => replaced.push(records),
-  };
+  let reply: ReplyStreamState = initialReplyStreamState;
+  const written: ReplyStreamState[] = [];
   const setStream = (update: (current: TurnStreamState) => TurnStreamState) => {
     stream = update(stream);
   };
-  const sink = buildTurnStreamSink(
-    setStream,
-    replyPort,
-    {
+  const setReply = (update: (current: ReplyStreamState) => ReplyStreamState) => {
+    reply = update(reply);
+    written.push(reply);
+  };
+  const sink = buildTurnStreamSink(setStream, {
+    bundle: {
       nextSubscriptionGeneration: () => (sinkGeneration += 1),
       reduceFrame: (current, nextFrame) => reduceTurnStreamFrame(current, nextFrame),
       releaseSubscription: (current, scope) => releaseTurnSubscription(current, scope),
     },
-    options,
-  );
-  return { sink, accepted, replaced, read: () => stream, setStream: (next: TurnStreamState) => { stream = next; } };
+    ...options,
+    frameHost: { setReply, readStream: () => stream },
+  });
+  return { sink, written, read: () => stream, setStream: (next: TurnStreamState) => { stream = next; } };
 }
 
 describe("turn stream sink", () => {
@@ -229,7 +231,7 @@ describe("turn stream sink", () => {
 
     harness.sink.accept(frame({ type: 10 }));
     expect(harness.read().phase).toBe("streaming");
-    expect(harness.accepted).toHaveLength(1);
+    expect(harness.written).toHaveLength(1);
 
     // A newer claim fences the superseded attempt out of both stream and reply.
     const newer = makeSinkHarness();
@@ -237,7 +239,7 @@ describe("turn stream sink", () => {
     const superseding = newer.sink.claim("recovered", "turn-2");
     harness.setStream(newer.read());
     harness.sink.accept(frame({ type: 10 }));
-    expect(harness.accepted).toHaveLength(1);
+    expect(harness.written).toHaveLength(1);
     expect(harness.read().subscription?.generation).toBe(superseding);
   });
 
@@ -253,12 +255,12 @@ describe("turn stream sink", () => {
     });
     expect(harness.read().messageSource).toBe("history");
     expect(harness.read().processingStartedAtMs).toBe(50);
-    expect(harness.replaced[0]?.map((record) => record.id)).toEqual(["msg-user-1", "a1"]);
+    expect(harness.written[0]?.records.map((record) => record.id)).toEqual(["msg-user-1", "a1"]);
 
     const page = { messages: [{ msgId: "m1", msgContent: "only" }] };
     harness.sink.replace(page);
     expect(harness.read().historyReplacement).toBe(1);
-    expect(harness.replaced[1]?.map((record) => record.id)).toEqual(["m1"]);
+    expect(harness.written[1]?.records.map((record) => record.id)).toEqual(["m1"]);
     expect(replacements).toEqual([page]);
   });
 

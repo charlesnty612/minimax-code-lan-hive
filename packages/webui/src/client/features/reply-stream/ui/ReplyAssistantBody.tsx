@@ -248,7 +248,6 @@ function ReplyAssistantBodyView({
           initiallyExpanded={expandProcessByDefault}
           active={liveActive}
           startedAtMs={live?.processingStartedAtMs}
-          interrupted={live?.interrupted === true}
           children={renderProcessContent}
           collapsedContent={(expanded) => !expanded && (primaryAnswerPart || deliveredEntries.length > 0)
             ? <WebuiStack gap="roomy">

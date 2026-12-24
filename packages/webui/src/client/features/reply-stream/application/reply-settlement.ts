@@ -251,17 +251,17 @@ export function createReplySettlementOwner(deps: {
  */
 export function createReplyStreamFramePort(
   setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void,
-  scheduler?: ReplyFrameScheduler,
-  isCurrent?: () => boolean,
+  scheduler: ReplyFrameScheduler | undefined,
+  isCurrent: () => boolean,
 ) {
   if (!scheduler) {
     return {
       accept: (frame: Parameters<typeof reduceReplyStreamFrame>[1]) => {
-        if (isCurrent && !isCurrent()) return;
+        if (!isCurrent()) return;
         setReply((current) => reduceReplyStreamFrame(current, frame));
       },
       replaceRecords: (records: readonly ReplyObservedRecord[]) => {
-        if (isCurrent && !isCurrent()) return;
+        if (!isCurrent()) return;
         setReply(() => ({ records }));
       },
     };
@@ -289,7 +289,7 @@ export function createReplyStreamFramePort(
     // attempt's lease was cleared or superseded before the frame arrived (a
     // rewind clearing the transcript, a new turn, a stop), the batch is stale:
     // committing it would resurrect records the clear just removed.
-    if (isCurrent && !isCurrent()) {
+    if (!isCurrent()) {
       pending = [];
       return;
     }
@@ -319,14 +319,14 @@ export function createReplyStreamFramePort(
 
   return {
     accept: (frame: Parameters<typeof reduceReplyStreamFrame>[1]) => {
-      if (isCurrent && !isCurrent()) return;
+      if (!isCurrent()) return;
       pending.push(frame);
       scheduleFlush();
     },
     replaceRecords: (records: readonly ReplyObservedRecord[]) => {
       pending = [];
       scheduled = false;
-      if (isCurrent && !isCurrent()) return;
+      if (!isCurrent()) return;
       seq += 1;
       setReply(() => ({ records, commit: { seq, frames: 1 } }));
     },

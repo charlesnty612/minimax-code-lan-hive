@@ -5369,6 +5369,7 @@
     "packages/webui/docs/client/transcript-rendering.md",
     "packages/webui/docs/design/design-language.md",
     "packages/webui/docs/design/motion-inventory.json",
+    "packages/webui/docs/design/reply-stream-rebuild-design-v2.md",
     "packages/webui/docs/known-gaps.md",
     "packages/webui/docs/open-questions.md",
     "packages/webui/docs/reference/plugin-action-inventory.md",

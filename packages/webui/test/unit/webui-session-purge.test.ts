@@ -41,7 +41,6 @@ import {
   type TurnStreamState,
 } from "../../src/client/features/turn/contracts/turn-stream.js";
 import { initialReplyStreamState, type ReplyStreamState } from "../../src/client/features/reply-stream/contracts/reply-stream.js";
-import { createReplyStreamFramePort } from "../../src/client/features/reply-stream/application/reply-settlement.public.js";
 import { buildTurnStreamSink } from "../../src/client/features/turn/application/turn-stream-sink.js";
 import type { WebuiSessionActivityMap } from "../../src/client/features/sessions/projection/session-activity.js";
 import type { WebuiClientSession } from "../../src/client/features/sessions/contracts/session-view.js";
@@ -86,7 +85,9 @@ function streamCell() {
  * — so the lease tests drive the mechanism over the same `setStream`.
  */
 function openSink(cell: ReturnType<typeof streamCell>) {
-  return buildTurnStreamSink(cell.setStream, createReplyStreamFramePort(cell.setReply));
+  return buildTurnStreamSink(cell.setStream, {
+    frameHost: { setReply: cell.setReply, readStream: cell.get },
+  });
 }
 
 const frame: WebuiStreamFrame = {
@@ -763,6 +764,7 @@ describe("R7 · the command surface carries no raw writer", () => {
     const cell = streamCell();
     const writer = createWebuiTurnCommands({
       kind: "session",
+      readStream: cell.get,
       setStream: cell.setStream,
       setReply: cell.setReply,
       setSending: () => undefined,
@@ -784,11 +786,13 @@ describe("R7 · the command surface carries no raw writer", () => {
     const sessionCell = streamCell();
     const writer = createWebuiTurnCommands({
       kind: "home",
+      readStream: home.get,
       setStream: home.setStream,
       setReply: home.setReply,
       setSending: () => undefined,
       migrateToSession: () => ({
         kind: "session" as const,
+        readStream: sessionCell.get,
         setStream: sessionCell.setStream,
         setReply: sessionCell.setReply,
         setSending: () => undefined,
