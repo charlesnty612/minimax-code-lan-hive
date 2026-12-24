@@ -6622,6 +6622,7 @@
     "packages/webui/test/integration/real-host-skill-catalog.test.ts",
     "packages/webui/test/integration/remote-resource-lifetime.test.ts",
     "packages/webui/test/integration/remove-real-host-data-dir.ts",
+    "packages/webui/test/integration/sidebar-pages-repro.test.ts",
     "packages/webui/test/integration/sidebar-state-real-host.test.ts",
     "packages/webui/test/integration/webui-mcode-tools-host-environment.test.ts",
     "packages/webui/test/integration/webui-multi-account-routing.test.ts",
