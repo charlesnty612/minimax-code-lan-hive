@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
 
 import { attachJsonEvidence, configureFixture, openApp, startTurn, switchSession, test } from "./harness.mjs";
 
@@ -1165,8 +1166,11 @@ test("ordered streamed thinking and quick asset reply stay soft across completio
   await page.evaluate(() => document.querySelector('[data-webui-assistant-body="synthetic-fade"] [data-webui-message-kind="assistant"] [data-webui-markdown-stream="new"]')?.getAnimations()[0]?.play());
   await page.waitForTimeout(240);
   const settled = await answer.screenshot({ animations: "allow" });
-  await test.info().attach("answer-early.png", { body: early, contentType: "image/png" });
-  await test.info().attach("answer-settled.png", { body: settled, contentType: "image/png" });
+  const earlyPath = test.info().outputPath("answer-early.png");
+  const settledPath = test.info().outputPath("answer-settled.png");
+  await Promise.all([writeFile(earlyPath, early), writeFile(settledPath, settled)]);
+  await test.info().attach("answer-early.png", { path: earlyPath, contentType: "image/png" });
+  await test.info().attach("answer-settled.png", { path: settledPath, contentType: "image/png" });
   const changedPixels = await page.evaluate(async ([a, b]) => {
     const decode = async (base64) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
     const [first, second] = await Promise.all([decode(a), decode(b)]);
