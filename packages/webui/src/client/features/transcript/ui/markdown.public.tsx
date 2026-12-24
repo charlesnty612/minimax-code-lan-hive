@@ -287,17 +287,128 @@ function fileReferenceAnchor(key: string, value: string, reference: NonNullable<
   return <Fragment key={key}><a className="webui-message-file-link" href={value} title={reference.path} data-webui-file-reference={reference.path} onClick={(event) => { event.preventDefault(); onOpenFile(reference); }}>{showIcon ? <span aria-hidden="true"><WebuiIconFileReference /></span> : null}<span>{name}</span></a><WebuiFileMedia path={reference.path} /></Fragment>;
 }
 
-function inline(tokens: readonly Token[] | undefined, onOpenFile?: (reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>) => void, workspaceDir?: string, lexBareText = true): ReactNode[] {
+interface WebuiStreamRevealRange {
+  readonly id: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+interface ActiveWebuiStreamRevealRange extends WebuiStreamRevealRange {
+  readonly expiresAt: number;
+}
+
+const NO_STREAM_REVEAL: readonly WebuiStreamRevealRange[] = [];
+
+/** How long a freshly appended range stays marked; the fade itself is 180ms. */
+const STREAM_REVEAL_CLEANUP_MS = 220;
+
+function normalizeMarkdownSource(source: string): string {
+  const fileBullet = /^(\s*(?:[-*+]\s+|\d+[.)]\s+)?[^\n]*?)\[([^\]\n]+)\]\s*\r?\n\s*\(((?:\/[^\r\n()]+)|(?:[A-Za-z]:[\\/][^\r\n()]+))\)[ \t]*(?:[—-][ \t]*([^\r\n]+)|\r?\n\s*[—-]\s*([^\r\n]+))?/gmu;
+  return source.replace(fileBullet, (_match, prefix: string, name: string, path: string, inlineCaption?: string, nextLineCaption?: string) => `${prefix}[${name}](${path.trim()})${inlineCaption || nextLineCaption ? ` — ${(inlineCaption ?? nextLineCaption)?.trim()}` : ""}`);
+}
+
+function tokenStartsInContainer(
+  tokens: readonly Token[] | undefined,
+  container: string | undefined,
+): number[] {
+  let cursor = 0;
+  return (tokens ?? []).map((token) => {
+    const raw = typeof token.raw === "string" ? token.raw : "";
+    const start = cursor;
+    if (!raw) return start;
+    if (container !== undefined) {
+      const found = container.indexOf(raw, cursor);
+      if (found >= 0) {
+        cursor = found + raw.length;
+        return found;
+      }
+    }
+    cursor += raw.length;
+    return start;
+  });
+}
+
+function revealWholeText(
+  text: string,
+  rawStart: number,
+  reveal: readonly WebuiStreamRevealRange[] | undefined,
+): ReactNode {
+  if (!reveal?.length || !text) return text;
+  const rawEnd = rawStart + text.length;
+  const range = reveal.find((item) => item.start < rawEnd && item.end > rawStart);
+  if (!range) return text;
+  return (
+    <span
+      key={`stream-${range.id}`}
+      className="webui-markdown-stream-new"
+      data-webui-markdown-stream="new"
+    >
+      {text}
+    </span>
+  );
+}
+
+function revealInlineText(
+  text: string,
+  rawText: string,
+  rawStart: number,
+  reveal: readonly WebuiStreamRevealRange[] | undefined,
+): ReactNode {
+  if (!reveal?.length || !text) return text;
+  if (rawText !== text) return revealWholeText(text, rawStart, reveal);
+  const rawEnd = rawStart + rawText.length;
+  const overlapping = reveal
+    .filter((range) => range.start < rawEnd && range.end > rawStart)
+    .sort((left, right) => left.start - right.start);
+  if (overlapping.length === 0) return text;
+  const parts: ReactNode[] = [];
+  let consumed = 0;
+  for (const range of overlapping) {
+    const from = Math.max(0, range.start - rawStart);
+    const to = Math.min(text.length, range.end - rawStart);
+    if (to <= consumed) continue;
+    const start = Math.max(consumed, from);
+    if (start > consumed) parts.push(text.slice(consumed, start));
+    parts.push(
+      <span
+        key={`stream-${range.id}`}
+        className="webui-markdown-stream-new"
+        data-webui-markdown-stream="new"
+      >
+        {text.slice(start, to)}
+      </span>,
+    );
+    consumed = to;
+  }
+  if (consumed === 0) return text;
+  if (consumed < text.length) parts.push(text.slice(consumed));
+  return parts;
+}
+
+function inline(
+  tokens: readonly Token[] | undefined,
+  onOpenFile?: (reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>) => void,
+  workspaceDir?: string,
+  lexBareText = true,
+  rawContainer?: string,
+  baseOffset = 0,
+  reveal?: readonly WebuiStreamRevealRange[],
+): ReactNode[] {
+  const starts = tokenStartsInContainer(tokens, rawContainer);
   return (tokens ?? []).map((token, index) => {
     const key = `${token.type}-${index}`;
+    const raw = typeof token.raw === "string" ? token.raw : "";
+    const tokenStart = baseOffset + (starts[index] ?? 0);
     if (token.type === "strong")
-      return <strong key={key}>{inline(token.tokens, onOpenFile, workspaceDir, lexBareText)}</strong>;
-    if (token.type === "em") return <em key={key}>{inline(token.tokens, onOpenFile, workspaceDir, lexBareText)}</em>;
+      return <strong key={key}>{inline(token.tokens, onOpenFile, workspaceDir, lexBareText, raw, tokenStart, reveal)}</strong>;
+    if (token.type === "em")
+      return <em key={key}>{inline(token.tokens, onOpenFile, workspaceDir, lexBareText, raw, tokenStart, reveal)}</em>;
     if (token.type === "codespan") {
       const reference = onOpenFile ? parseInlineFileReference(token.text, workspaceDir) : undefined;
+      const contentStart = raw ? Math.max(0, raw.indexOf(token.text)) : 0;
       return reference
         ? fileReferenceAnchor(key, token.text, reference, onOpenFile!)
-        : <code key={key}>{token.text}</code>;
+        : <code key={key}>{revealWholeText(token.text, tokenStart + contentStart, reveal)}</code>;
     }
     if (token.type === "webuiMath") {
       const math = token as Token & { readonly text: string; readonly display: boolean };
@@ -323,10 +434,10 @@ function inline(tokens: readonly Token[] | undefined, onOpenFile?: (reference: N
         fileReference ? fileReferenceAnchor(key, token.href, fileReference, onOpenFile!, !hasExistingIcon) : <a key={key} href={token.href} rel="noreferrer">
           {/* The label was tokenized by marked already. Re-lexing it here would
               re-emit an autolink inside this anchor — `<a>` inside `<a>`. */}
-          {inline(token.tokens, onOpenFile, workspaceDir, false)}
+          {inline(token.tokens, onOpenFile, workspaceDir, false, raw, tokenStart, reveal)}
         </a>
       ) : (
-        <Fragment key={key}>{inline(token.tokens, onOpenFile, workspaceDir, lexBareText)}</Fragment>
+        <Fragment key={key}>{inline(token.tokens, onOpenFile, workspaceDir, lexBareText, raw, tokenStart, reveal)}</Fragment>
       );
     }
     if (token.type === "image") {
@@ -344,7 +455,7 @@ function inline(tokens: readonly Token[] | undefined, onOpenFile?: (reference: N
     }
     if (token.type === "br") return <br key={key} />;
     if (token.type === "text") {
-      if (token.tokens) return <Fragment key={key}>{inline(token.tokens, onOpenFile, workspaceDir, lexBareText)}</Fragment>;
+      if (token.tokens) return <Fragment key={key}>{inline(token.tokens, onOpenFile, workspaceDir, lexBareText, raw || token.text, tokenStart, reveal)}</Fragment>;
       // `marked.lexer` leaves inline children un-tokenized inside some list
       // and blockquote shapes. Tokenize that text here so links, code spans,
       // emphasis, math and the file-reference extension render the
@@ -352,12 +463,13 @@ function inline(tokens: readonly Token[] | undefined, onOpenFile?: (reference: N
       if (lexBareText) {
         const parsedInline = marked.Lexer.lexInline(token.text, marked.defaults);
         if (parsedInline.length !== 1 || parsedInline[0]?.type !== "text" || parsedInline[0]?.raw !== (token.raw ?? token.text))
-          return <Fragment key={key}>{inline(parsedInline, onOpenFile, workspaceDir, false)}</Fragment>;
+          return <Fragment key={key}>{inline(parsedInline, onOpenFile, workspaceDir, false, token.text, tokenStart, reveal)}</Fragment>;
       }
       // Only explicit Markdown links and recognized inline
       // code spans to file references. Scanning prose here turns identifiers
       // such as SQL table names into false file links.
-      return token.text;
+      const revealed = revealInlineText(token.text, raw || token.text, tokenStart, reveal);
+      return revealed === token.text ? token.text : <Fragment key={key}>{revealed}</Fragment>;
     }
     return (
       <Fragment key={key}>
@@ -375,8 +487,19 @@ function inline(tokens: readonly Token[] | undefined, onOpenFile?: (reference: N
  * Two blocks with the same signature render to the same element, because the
  * renderer reads nothing else.
  */
-function blockSignature(token: Token): string {
-  return `${token.type}\u0000${token.raw ?? ""}`;
+function blockSignature(
+  token: Token,
+  start = 0,
+  reveal?: readonly WebuiStreamRevealRange[],
+): string {
+  const base = `${token.type}\u0000${token.raw ?? ""}`;
+  if (!reveal?.length) return base;
+  const end = start + (token.raw?.length ?? 0);
+  const hit = reveal.filter((range) => range.start < end && range.end > start);
+  if (hit.length === 0) return base;
+  return `${base}\u0000${hit
+    .map((range) => `${range.id}:${Math.max(range.start, start) - start}:${Math.min(range.end, end) - start}`)
+    .join(",")}`;
 }
 
 function blocks(
@@ -384,9 +507,15 @@ function blocks(
   onOpenFile?: (reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>) => void,
   workspaceDir?: string,
   reuse?: { readonly signatures: readonly string[]; readonly elements: readonly ReactNode[] },
+  reveal?: readonly WebuiStreamRevealRange[],
+  rawContainer?: string,
+  baseOffset = 0,
 ): ReactNode[] {
+  const starts = tokenStartsInContainer(tokens, rawContainer);
   return (tokens ?? []).map((token, index) => {
     const key = `${token.type}-${index}`;
+    const raw = typeof token.raw === "string" ? token.raw : "";
+    const tokenStart = baseOffset + (starts[index] ?? 0);
     // A block whose source text and kind are unchanged renders to the same
     // element, so the previous rendering is reused rather than rebuilt. The
     // reuse is what keeps a streamed answer affordable: the answer grows by
@@ -395,11 +524,11 @@ function blocks(
     // The kind is part of the comparison because the same source text can be
     // a different kind of block once the surrounding text moves.
     const reused = reuse?.elements[index];
-    if (reused !== undefined && reuse?.signatures[index] === blockSignature(token)) return reused;
+    if (reused !== undefined && reuse?.signatures[index] === blockSignature(token, tokenStart, reveal)) return reused;
     if (token.type === "paragraph")
-      return <p key={key}>{inline(token.tokens, onOpenFile, workspaceDir)}</p>;
+      return <p key={key}>{inline(token.tokens, onOpenFile, workspaceDir, true, raw, tokenStart, reveal)}</p>;
     if (token.type === "heading")
-      return createElement(`h${token.depth}`, { key }, ...inline(token.tokens, onOpenFile, workspaceDir));
+      return createElement(`h${token.depth}`, { key }, ...inline(token.tokens, onOpenFile, workspaceDir, true, raw, tokenStart, reveal));
     if (token.type === "code" && token.lang?.toLowerCase() === "math") {
       try {
         return (
@@ -490,28 +619,40 @@ function blocks(
       );
     }
     if (token.type === "blockquote")
-      return <blockquote key={key}>{blocks(token.tokens, onOpenFile, workspaceDir)}</blockquote>;
+      return <blockquote key={key}>{blocks(token.tokens, onOpenFile, workspaceDir, undefined, reveal, raw, tokenStart)}</blockquote>;
     if (token.type === "list") {
-      const items = token.items as Array<{ tokens: Token[] }>;
+      const items = token.items as Array<{ raw?: string; tokens: Token[] }>;
+      let itemCursor = 0;
+      const listItems = items.map((item, itemIndex) => {
+        const itemRaw = item.raw ?? "";
+        let itemLocalStart = itemCursor;
+        if (itemRaw) {
+          const found = raw.indexOf(itemRaw, itemCursor);
+          if (found >= 0) {
+            itemLocalStart = found;
+            itemCursor = found + itemRaw.length;
+          } else {
+            itemCursor += itemRaw.length;
+          }
+        }
+        const itemStart = tokenStart + itemLocalStart;
+        return (
+          <li key={itemIndex}>
+            {blocks(item.tokens, onOpenFile, workspaceDir, undefined, reveal, itemRaw, itemStart)}
+          </li>
+        );
+      });
       return token.ordered ? (
-        <ol key={key}>
-          {items.map((item, i) => (
-            <li key={i}>{blocks(item.tokens, onOpenFile, workspaceDir)}</li>
-          ))}
-        </ol>
+        <ol key={key}>{listItems}</ol>
       ) : (
-        <ul key={key}>
-          {items.map((item, i) => (
-            <li key={i}>{blocks(item.tokens, onOpenFile, workspaceDir)}</li>
-          ))}
-        </ul>
+        <ul key={key}>{listItems}</ul>
       );
     }
     if (token.type === "hr") return <hr key={key} />;
     if (token.type === "space") return <br key={key} />;
     if (token.type === "text") {
       const inlineTokens = token.tokens ?? marked.Lexer.lexInline(token.text, marked.defaults);
-      return <p key={key}>{inline(inlineTokens, onOpenFile, workspaceDir)}</p>;
+      return <p key={key}>{inline(inlineTokens, onOpenFile, workspaceDir, true, raw || token.text, tokenStart, reveal)}</p>;
     }
     return (
       <p key={key}>
@@ -531,27 +672,37 @@ function blocks(
  * that leaves the transcript must take its elements with it.
  */
 interface WebuiMarkdownBlockCache {
-  readonly onOpenFile: WebuiMarkdownViewProps["onOpenFile"];
+  readonly onOpenFile: WebuiMarkdownContentProps["onOpenFile"];
   readonly workspaceDir: string | undefined;
   readonly signatures: readonly string[];
   readonly elements: readonly ReactNode[];
 }
 
-interface WebuiMarkdownViewProps {
+interface WebuiMarkdownContentProps {
   readonly source: string;
-  readonly streaming?: boolean;
   readonly onOpenFile?: (reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>) => void;
   readonly workspaceDir?: string;
+  readonly reveal?: readonly WebuiStreamRevealRange[];
 }
 
-function WebuiMarkdownView({ source, onOpenFile, workspaceDir }: WebuiMarkdownViewProps): ReactElement {
+interface WebuiMarkdownViewProps extends WebuiMarkdownContentProps {
+  readonly streaming?: boolean;
+}
+
+function WebuiMarkdownView({
+  source,
+  onOpenFile,
+  workspaceDir,
+  reveal = NO_STREAM_REVEAL,
+}: WebuiMarkdownContentProps): ReactElement {
   const cacheRef = useRef<WebuiMarkdownBlockCache>();
   let tokens: Token[];
+  let normalizedSource: string;
   try {
-    const fileBullet = /^(\s*(?:[-*+]\s+|\d+[.)]\s+)?[^\n]*?)\[([^\]\n]+)\]\s*\r?\n\s*\(((?:\/[^\r\n()]+)|(?:[A-Za-z]:[\\/][^\r\n()]+))\)[ \t]*(?:[—-][ \t]*([^\r\n]+)|\r?\n\s*[—-]\s*([^\r\n]+))?/gmu;
-    const normalizedSource = source.replace(fileBullet, (_match, prefix: string, name: string, path: string, inlineCaption?: string, nextLineCaption?: string) => `${prefix}[${name}](${path.trim()})${inlineCaption || nextLineCaption ? ` — ${(inlineCaption ?? nextLineCaption)?.trim()}` : ""}`);
+    normalizedSource = normalizeMarkdownSource(source);
     tokens = marked.lexer(normalizedSource);
   } catch {
+    normalizedSource = source;
     tokens = [{ type: "text", raw: source, text: source }];
   }
   // The cache only applies to the same reader: a different file-reference
@@ -561,8 +712,11 @@ function WebuiMarkdownView({ source, onOpenFile, workspaceDir }: WebuiMarkdownVi
     cache && cache.onOpenFile === onOpenFile && cache.workspaceDir === workspaceDir
       ? cache
       : undefined;
-  const signatures = tokens.map(blockSignature);
-  const elements = blocks(tokens, onOpenFile, workspaceDir, reusable);
+  const starts = tokenStartsInContainer(tokens, normalizedSource);
+  const signatures = tokens.map((token, index) =>
+    blockSignature(token, starts[index] ?? 0, reveal),
+  );
+  const elements = blocks(tokens, onOpenFile, workspaceDir, reusable, reveal, normalizedSource);
   cacheRef.current = { onOpenFile, workspaceDir, signatures, elements };
   return (
     <div data-webui-markdown="true" className="matrix-markdown webui-markdown">
@@ -576,32 +730,112 @@ const WebuiMarkdownContent = memo(
   (previous, next) =>
     previous.source === next.source &&
     previous.workspaceDir === next.workspaceDir &&
-    previous.onOpenFile === next.onOpenFile,
+    previous.onOpenFile === next.onOpenFile &&
+    previous.reveal === next.reveal,
 );
 
 export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ...props }: WebuiMarkdownViewProps): ReactElement {
   const [paintedSource, setPaintedSource] = useState(props.source);
+  const [revealRanges, setRevealRanges] =
+    useState<readonly WebuiStreamRevealRange[]>(NO_STREAM_REVEAL);
+  const paintedSourceRef = useRef(props.source);
+  const revealRangesRef = useRef<readonly ActiveWebuiStreamRevealRange[]>([]);
   const latestSource = useRef(props.source);
   const pendingFrame = useRef<number>();
+  const revealCleanupTimer = useRef<ReturnType<typeof setTimeout>>();
+  const nextRevealId = useRef(0);
   latestSource.current = props.source;
+
+  function clearReveal(): void {
+    if (revealCleanupTimer.current !== undefined) {
+      clearTimeout(revealCleanupTimer.current);
+      revealCleanupTimer.current = undefined;
+    }
+    if (revealRangesRef.current.length > 0) {
+      revealRangesRef.current = [];
+      setRevealRanges(NO_STREAM_REVEAL);
+    }
+  }
+
+  function scheduleRevealCleanup(): void {
+    if (revealCleanupTimer.current !== undefined) {
+      clearTimeout(revealCleanupTimer.current);
+      revealCleanupTimer.current = undefined;
+    }
+    if (revealRangesRef.current.length === 0) return;
+    const nextExpiry = Math.min(
+      ...revealRangesRef.current.map((range) => range.expiresAt),
+    );
+    revealCleanupTimer.current = setTimeout(() => {
+      revealCleanupTimer.current = undefined;
+      pruneExpiredReveal();
+    }, Math.max(0, nextExpiry - Date.now()) + 20);
+  }
+
+  function pruneExpiredReveal(): void {
+    const remaining = revealRangesRef.current.filter(
+      (range) => range.expiresAt > Date.now(),
+    );
+    if (remaining.length === revealRangesRef.current.length) return;
+    revealRangesRef.current = remaining;
+    setRevealRanges(remaining.length > 0 ? remaining : NO_STREAM_REVEAL);
+    scheduleRevealCleanup();
+  }
+
+  function commitSource(next: string, isStreaming: boolean): void {
+    const previous = paintedSourceRef.current;
+    paintedSourceRef.current = next;
+    setPaintedSource(next);
+    if (!isStreaming) {
+      clearReveal();
+      return;
+    }
+    const previousNormalized = normalizeMarkdownSource(previous);
+    const nextNormalized = normalizeMarkdownSource(next);
+    if (
+      !nextNormalized.startsWith(previousNormalized) ||
+      nextNormalized.length <= previousNormalized.length
+    ) {
+      clearReveal();
+      return;
+    }
+    const now = Date.now();
+    const nextRanges: readonly ActiveWebuiStreamRevealRange[] = [
+      ...revealRangesRef.current.filter((range) => range.expiresAt > now),
+      {
+        id: (nextRevealId.current += 1),
+        start: previousNormalized.length,
+        end: nextNormalized.length,
+        expiresAt: now + STREAM_REVEAL_CLEANUP_MS,
+      },
+    ];
+    revealRangesRef.current = nextRanges;
+    setRevealRanges(nextRanges);
+    scheduleRevealCleanup();
+  }
+
   useEffect(() => {
     if (!streaming) {
       if (pendingFrame.current !== undefined) cancelAnimationFrame(pendingFrame.current);
       pendingFrame.current = undefined;
-      setPaintedSource(props.source);
+      commitSource(props.source, false);
     } else if (pendingFrame.current === undefined) {
       // 同一绘制机会内合并网络分片；新分片不重置待执行帧，持续输出也不会饿死渲染。
       pendingFrame.current = requestAnimationFrame(() => {
         pendingFrame.current = undefined;
-        setPaintedSource(latestSource.current);
+        commitSource(latestSource.current, true);
       });
     }
   }, [props.source, streaming]);
   useEffect(() => () => {
     if (pendingFrame.current !== undefined) cancelAnimationFrame(pendingFrame.current);
     pendingFrame.current = undefined;
+    if (revealCleanupTimer.current !== undefined) clearTimeout(revealCleanupTimer.current);
+    revealCleanupTimer.current = undefined;
   }, []);
   // 完成、替换和截断立即显示权威文本，不等待下一次绘制。
   const source = streaming && props.source.startsWith(paintedSource) ? paintedSource : props.source;
-  return <WebuiMarkdownContent {...props} source={source} />;
+  const reveal =
+    streaming && props.source.startsWith(paintedSource) ? revealRanges : NO_STREAM_REVEAL;
+  return <WebuiMarkdownContent {...props} source={source} reveal={reveal} />;
 });

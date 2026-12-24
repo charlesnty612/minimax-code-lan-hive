@@ -64,6 +64,12 @@
       ],
       "keyframes": []
     },
+    "styles/markdown.css": {
+      "durations": [],
+      "keyframes": [
+        { "name": "webui-markdown-stream-reveal", "family": "distinct", "reason": "Streaming assistant text fade-in: newly appended characters enter softly within the surface duration token." }
+      ]
+    },
     "styles/motion.css": {
       "durations": [
         { "value": "0s", "family": "distinct", "reason": "an empty range has no value transition to animate" }
