@@ -211,7 +211,7 @@ export const CATEGORIES = Object.freeze({
   "contract-to-projection": Object.freeze({
     stage: 1,
     description:
-      "A leaf client contract imports projection implementation. Contract declarations are leaves; the stage-1 contracts split removes the edge.",
+      "A leaf client contract imports projection implementation. Contract declarations are leaves and must not depend on projection code.",
   }),
   "runtime-to-client-contracts": Object.freeze({
     stage: 2,

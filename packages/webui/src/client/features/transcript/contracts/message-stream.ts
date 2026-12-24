@@ -69,9 +69,10 @@ export function normalizeWebuiClientMessage(
   // Every field the checks below normalize is stripped from the carried-over
   // remainder first. A conditional spread can only *add* a normalized value, so
   // a malformed input field would otherwise survive `...message` untouched: the
-  // false branch contributes nothing and removes nothing. `projectMessageParts`
-  // calls `.trimStart()` on `msgContent` and `.entries` on `toolCalls` during
-  // the transcript render, so both need the guards to be authoritative.
+  // false branch contributes nothing and removes nothing.
+  // `projectReplyMessageParts` calls `.trimStart()` on `msgContent` and
+  // `.entries` on `toolCalls` during the transcript render, so both need the
+  // guards to be authoritative.
   // Stripping first makes each `typeof`/`Array.isArray` test authoritative in
   // both directions, so a normalized field is present only when it passed.
   const {

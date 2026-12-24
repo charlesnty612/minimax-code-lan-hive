@@ -308,11 +308,10 @@ describe("layer matrix", () => {
   });
 
   it("keeps the plan section 7.5 mixed-file list empty", () => {
-    // The list is empty because each of the four entries holds a single layer,
-    // not because the check was relaxed. The reasoning is recorded on
-    // `KNOWN_AMBIGUOUS_FILES` in `scripts/lib/webui-dependency-rules.mjs`.
-    // The symbol-level ownership check is still not implemented — an empty list
-    // means nothing left to judge, not that judgement is automatic.
+    // The list is empty: no mixed-responsibility file is recorded, so each path
+    // is judged by its own classification. The symbol-level ownership check is
+    // still not implemented — an empty list means nothing left to judge, not
+    // that judgement is automatic.
     expect(KNOWN_AMBIGUOUS_FILES).toEqual([]);
     // The four entries must not come back: each is judged by its path, and
     // listing it again would assert a mixture that does not exist.

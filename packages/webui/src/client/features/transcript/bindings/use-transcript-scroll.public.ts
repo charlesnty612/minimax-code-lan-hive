@@ -7,9 +7,8 @@
 // One follower for the whole transcript, not one per way of arriving at it.
 // Auto-follow is armed on a session change and when a turn goes live; a gesture
 // releases it only when the viewport can answer that gesture; and the reader
-// re-arms it by walking back to the end. A wheel at the bottom, recorded as
-// `wheel-intent:ignored-boundary`, is not such a gesture and does not release
-// the follower.
+// re-arms it by walking back to the end. A wheel at the bottom returns
+// `"ignore"` rather than `"release"`, so it does not release the follower.
 //
 // The release has to happen inside the gesture handler, not in the scroll event
 // that follows it. The browser applies the gesture's scroll in the frame's input
