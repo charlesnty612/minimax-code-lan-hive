@@ -91,6 +91,21 @@ async function pinButtonLabel(page, sessionId) {
   return rowOf(page, sessionId).locator('[data-webui-rail-action="pin"]').first().getAttribute("aria-label");
 }
 
+test("session menu hides retired entries and retains adjacent actions", async ({ page }) => {
+  await openApp(page, "#session=A");
+  const row = rowOf(page, "A");
+  await row.hover();
+  await row.getByRole("button", { name: "Synthetic session A 更多操作" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  for (const name of ["上移", "下移", "复制到新工作树", "在文件夹中显示", "问题反馈"]) {
+    await expect(menu.getByRole("menuitem", { name, exact: true })).toHaveCount(0);
+  }
+  for (const name of ["重命名", "归档", "移动到分区", "复制为新会话", "复制", "导出会话", "删除"]) {
+    await expect(menu.getByRole("menuitem", { name, exact: true })).toBeVisible();
+  }
+});
+
 test("a pinned session row has one pin action and no duplicate pin marker", async ({ page }) => {
   await seedPins(page, { sessions: { A: true } });
   await openApp(page, "#session=A");

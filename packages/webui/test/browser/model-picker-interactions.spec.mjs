@@ -56,6 +56,34 @@ test.beforeEach(async ({ page }) => {
   await configureFixture(page, setPickerModels);
 });
 
+for (const theme of ["light", "dark"]) {
+  test(`composer controls share hover feedback and keyboard access in ${theme}`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem("webui-theme", value), theme);
+    await openApp(page, "#session=A");
+    const controls = [modelTrigger(page), effortTrigger(page), page.getByTestId("composer-permission-mode")];
+    const styles = [];
+    for (const control of controls) {
+      await expect(control).toBeEnabled();
+      await control.hover();
+      await expect.poll(() => control.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+      styles.push(await control.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { background: style.backgroundColor, radius: style.borderRadius };
+      }));
+    }
+    expect(styles[0]).toEqual(styles[2]);
+    expect(styles[1]).toEqual(styles[2]);
+    expect(styles[2].background).not.toBe("rgba(0, 0, 0, 0)");
+    for (const control of controls) {
+      await control.focus();
+      await expect(control).toBeFocused();
+      await control.press("Enter");
+      await expect(control).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Escape");
+    }
+  });
+}
+
 test("the model entry names the model in use and the effort entry is separate", async ({ page }) => {
   await openApp(page, "#session=A");
   await expect(modelTrigger(page)).toContainText("Fixture Configurable");
