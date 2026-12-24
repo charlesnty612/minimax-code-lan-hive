@@ -145,3 +145,36 @@ export function webuiRailMenuFor(
   });
   return WEBUI_RAIL_MENU[subject].map(resolve);
 }
+
+/**
+ * Session-row entries hidden from the rendered menu. The declarations, host
+ * wiring and capabilities above stay intact: this is a presentation decision,
+ * not a retirement of the actions (drag reordering and the other menus keep
+ * using their own entries).
+ */
+const WEBUI_RAIL_SESSION_MENU_HIDDEN_KEYS: ReadonlySet<string> = new Set([
+  "move-session-up",
+  "move-session-down",
+  "fork-worktree",
+  "show-folder",
+  "feedback",
+]);
+
+/** Drop hidden session entries and any divider left leading, trailing or doubled. */
+export function webuiRailMenuVisibleFor(
+  subject: WebuiRailMenuSubject,
+  state: WebuiRailMenuState,
+): readonly WebuiRailMenuEntry[] {
+  const entries = webuiRailMenuFor(subject, state);
+  if (subject !== "session") return entries;
+  const visible: WebuiRailMenuEntry[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "item" && WEBUI_RAIL_SESSION_MENU_HIDDEN_KEYS.has(entry.key)) continue;
+    if (entry.kind === "divider") {
+      if (visible.length === 0 || visible[visible.length - 1]?.kind === "divider") continue;
+    }
+    visible.push(entry);
+  }
+  while (visible[visible.length - 1]?.kind === "divider") visible.pop();
+  return visible;
+}

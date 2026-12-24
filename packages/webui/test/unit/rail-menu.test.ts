@@ -18,6 +18,7 @@ import {
   WEBUI_RAIL_MENU,
   webuiRailMenuFor,
   webuiRailMenuKeys,
+  webuiRailMenuVisibleFor,
   type WebuiRailMenuState,
 } from "../../src/client/features/sessions/projection/rail-menu.js";
 
@@ -123,6 +124,74 @@ describe("the rail menu is declared once", () => {
       "move-agent-down",
       "unpin-agent",
     ]);
+  });
+
+  it("hides only the five session-row entries in the presentation menu", () => {
+    // The declarations keep all five so host wiring, capability checks and
+    // drag reordering remain available.
+    const declared = webuiRailMenuFor("session", state()).map((entry) => entry.key);
+    for (const key of [
+      "move-session-up",
+      "move-session-down",
+      "fork-worktree",
+      "show-folder",
+      "feedback",
+    ]) {
+      expect(declared).toContain(key);
+    }
+
+    const visible = webuiRailMenuVisibleFor("session", state());
+    expect(visible.map((entry) => entry.key)).toEqual([
+      "rename",
+      "archive",
+      "move-to-section",
+      "fork-divider",
+      "fork-current",
+      "copy-divider",
+      "copy",
+      "export",
+      "delete-divider",
+      "delete",
+    ]);
+    const labels = visible.map((entry) =>
+      typeof entry.label === "string" ? entry.label : entry.label?.(state()),
+    );
+    expect(labels).not.toContain("上移");
+    expect(labels).not.toContain("下移");
+    expect(labels).not.toContain("在文件夹中显示");
+    expect(labels).not.toContain("问题反馈");
+    expect(labels).not.toContain("复制到新工作树");
+    expect(labels).toEqual(expect.arrayContaining([
+      "移动到分区",
+      "复制为新会话",
+      "复制",
+      "导出会话",
+    ]));
+    expect(visible.find((entry) => entry.key === "copy")?.submenu?.map((entry) => entry.key)).toEqual([
+      "copy-workspace-dir",
+      "copy-session-id",
+    ]);
+    // No leading, trailing or doubled dividers after filtering.
+    expect(visible[0]?.kind).toBe("item");
+    expect(visible[visible.length - 1]?.kind).toBe("item");
+    visible.forEach((entry, index) => {
+      if (entry.kind === "divider") {
+        expect(index).toBeGreaterThan(0);
+        expect(visible[index - 1]?.kind).toBe("item");
+        expect(visible[index + 1]?.kind).toBe("item");
+      }
+    });
+  });
+
+  it("leaves project, agent, block and child-session menus unchanged", () => {
+    for (const subject of ["child-session", "project", "agent", "section", "section-move", "block"] as const) {
+      expect(webuiRailMenuVisibleFor(subject, state())).toEqual(
+        webuiRailMenuFor(subject, state()),
+      );
+    }
+    expect(webuiRailMenuVisibleFor("project", state()).map((entry) => entry.label)).toEqual(
+      expect.arrayContaining(["上移", "下移", "在文件夹中显示"]),
+    );
   });
 });
 
