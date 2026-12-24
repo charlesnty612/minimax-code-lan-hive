@@ -734,11 +734,16 @@ const WebuiMarkdownContent = memo(
     previous.reveal === next.reveal,
 );
 
+export const WebuiStreamInterruptedContext = createContext(false);
+
 export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ...props }: WebuiMarkdownViewProps): ReactElement {
-  const [paintedSource, setPaintedSource] = useState(props.source);
+  const interrupted = useContext(WebuiStreamInterruptedContext);
+  const initialSource = streaming ? "" : props.source;
+  const [paintedSource, setPaintedSource] = useState(initialSource);
   const [revealRanges, setRevealRanges] =
     useState<readonly WebuiStreamRevealRange[]>(NO_STREAM_REVEAL);
-  const paintedSourceRef = useRef(props.source);
+  const paintedSourceRef = useRef(initialSource);
+  const wasStreaming = useRef(streaming);
   const revealRangesRef = useRef<readonly ActiveWebuiStreamRevealRange[]>([]);
   const latestSource = useRef(props.source);
   const pendingFrame = useRef<number>();
@@ -818,7 +823,13 @@ export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ..
     if (!streaming) {
       if (pendingFrame.current !== undefined) cancelAnimationFrame(pendingFrame.current);
       pendingFrame.current = undefined;
-      commitSource(props.source, false);
+      // Normal completion can arrive before the last scheduled paint. Keep its
+      // reveal alive; a user stop instead settles immediately.
+      if (wasStreaming.current && !interrupted) {
+        if (props.source !== paintedSourceRef.current) commitSource(props.source, true);
+      } else {
+        commitSource(props.source, false);
+      }
     } else if (pendingFrame.current === undefined) {
       // 同一绘制机会内合并网络分片；新分片不重置待执行帧，持续输出也不会饿死渲染。
       pendingFrame.current = requestAnimationFrame(() => {
@@ -826,7 +837,8 @@ export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ..
         commitSource(latestSource.current, true);
       });
     }
-  }, [props.source, streaming]);
+    wasStreaming.current = streaming;
+  }, [props.source, streaming, interrupted]);
   useEffect(() => () => {
     if (pendingFrame.current !== undefined) cancelAnimationFrame(pendingFrame.current);
     pendingFrame.current = undefined;
@@ -834,8 +846,8 @@ export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ..
     revealCleanupTimer.current = undefined;
   }, []);
   // 完成、替换和截断立即显示权威文本，不等待下一次绘制。
-  const source = streaming && props.source.startsWith(paintedSource) ? paintedSource : props.source;
-  const reveal =
-    streaming && props.source.startsWith(paintedSource) ? revealRanges : NO_STREAM_REVEAL;
+  const canPaint = props.source.startsWith(paintedSource) && !interrupted;
+  const source = canPaint && (streaming || wasStreaming.current) ? paintedSource : props.source;
+  const reveal = canPaint ? revealRanges : NO_STREAM_REVEAL;
   return <WebuiMarkdownContent {...props} source={source} reveal={reveal} />;
 });

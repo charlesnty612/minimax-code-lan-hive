@@ -676,7 +676,7 @@ export function WebuiThinkingBlock({
             ref={contentRef}
             style={contentOverflows ? { maxHeight: `${contentExpanded ? contentHeight : 224}px`, overflow: "hidden" } : undefined}
           >
-            <WebuiMarkdown source={text} />
+            <WebuiMarkdown source={text} streaming={streaming} />
           </div>
           {contentOverflows ? (
             <WebuiButton variant="quiet-subtle" size="inline" className="webui-thinking-expand" onClick={() => setContentExpanded((expanded) => !expanded)}>

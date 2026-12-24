@@ -954,6 +954,7 @@ test("streaming text fades only newly appended content and settles visibly when 
   // The first chunk fades in softly, and its text stays visible afterwards.
   expect(result.completed).toMatchObject({ spans: 0, opacity: 1 });
   expect(result.initialFrames.length).toBeGreaterThan(0);
+  expect(result.initialFrames.some((entry) => entry.opacity < 0.95)).toBe(true);
   expect(result.oldText).toContain("旧文字稳定。");
   expect(result.completed.text).toContain("旧文字稳定。");
   // Existing text stays in place, fully opaque, and is never wrapped by a new reveal.

@@ -31,7 +31,7 @@ import {
   transcriptViewport,
   useWebuiTranscriptScroll,
 } from "../bindings/use-transcript-scroll.js";
-import { WebuiWorkspaceFileUrlProvider } from "./markdown.public.js";
+import { WebuiStreamInterruptedContext, WebuiWorkspaceFileUrlProvider } from "./markdown.public.js";
 import { WebuiButton } from "../../../ui/button.js";
 
 import { FeedbackBusy, FeedbackEmpty, FeedbackLiveRegion } from "../../../ui/feedback.js";
@@ -329,6 +329,7 @@ function WebuiSessionTranscriptView({
   ) : undefined;
 
   return (
+    <WebuiStreamInterruptedContext.Provider value={stream.status === "aborted"}>
     <WebuiWorkspaceFileUrlProvider build={buildFileUrl}>
     <section
       ref={transcriptRef}
@@ -447,6 +448,7 @@ function WebuiSessionTranscriptView({
       />
     </section>
     </WebuiWorkspaceFileUrlProvider>
+    </WebuiStreamInterruptedContext.Provider>
   );
 }
 
