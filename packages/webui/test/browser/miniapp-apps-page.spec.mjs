@@ -315,6 +315,7 @@ test("the grid composer explains failed or empty inspiration and retries after a
     });
   });
   await openAppsPage(page);
+  await switchMode(page, "grid");
   const suggest = page.getByTestId("miniapp-launchpad-suggest-ideas");
   await suggest.click();
 
