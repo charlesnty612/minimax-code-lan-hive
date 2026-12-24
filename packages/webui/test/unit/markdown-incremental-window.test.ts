@@ -6,16 +6,12 @@ import {
   markdownBlockKey,
   type MarkdownBlock,
   type MarkdownInlineNode,
+  type MarkdownParseBudget,
 } from "../../src/client/features/markdown/contracts/markdown.js";
 import {
   parseMarkdownDocument,
   parseMarkdownDocumentWithWork,
 } from "../../src/client/features/markdown/projection/parse-document.js";
-import {
-  MARKDOWN_HIGHLIGHT_LINE_CACHE_LIMIT,
-  highlightMarkdownCodeFenceInSlices,
-  peekMarkdownCodeFenceHighlight,
-} from "../../src/client/features/markdown/projection/code-fence.js";
 import {
   DEFAULT_MARKDOWN_WINDOW_MAX_LENGTH,
   emptyMarkdownWindowState,
@@ -304,6 +300,9 @@ describe("markdown parse budget and stable keys", () => {
     expect(work.highlightPending).toBe(true);
     expect(pendingBlock?.type === "code" && pendingBlock.highlightPending).toBe(true);
     expect(pendingBlock?.type === "code" ? pendingBlock.highlightedHtml : undefined).toBeUndefined();
+    const pendingMarkup = renderBlocks(tight.model.blocks);
+    expect(pendingMarkup).toContain("const a = 1;");
+    expect(pendingMarkup).not.toContain("hljs-");
 
     const generousWork = { truncated: false, highlightPending: false };
     const upgraded = parseMarkdownDocumentWithWork(fence, {
@@ -314,9 +313,6 @@ describe("markdown parse budget and stable keys", () => {
     expect(generousWork.highlightPending).toBe(false);
     expect(upgradedBlock?.type === "code" && upgradedBlock.highlightPending).toBeUndefined();
     expect(upgradedBlock?.type === "code" ? upgradedBlock.highlightedHtml : undefined).toContain("hljs-");
-    const cachedLine = peekMarkdownCodeFenceHighlight("ts", "const a = 1;");
-    expect(cachedLine.hit).toBe(true);
-    expect(cachedLine.html).toContain("hljs-");
 
     // A cached highlight is reused even under a slice that refuses new highlights.
     const cachedWork = { truncated: false, highlightPending: false };
@@ -329,43 +325,48 @@ describe("markdown parse budget and stable keys", () => {
     expect(cached.model.blocks[0]?.type === "code" ? cached.model.blocks[0].highlightedHtml : undefined).toContain("hljs-");
   });
 
-  it("highlights a growing fence line by line and reuses the cached lines", () => {
-    const text = "const first = 1;\nconst second = 2;\nconst third = 3;";
-    let calls = 0;
-    const firstSlice = highlightMarkdownCodeFenceInSlices(text, "ts", {
-      now: () => {
-        calls += 1;
-        return calls === 1 ? 0 : 10;
-      },
-      deadline: 5,
+  it("highlights a fence as one block so multi-line tokens keep their state", () => {
+    const source = ["```ts", "/*", "const hidden = 1;", "*/", "let visible = 2;", "```"].join("\n");
+    const work = { truncated: false, highlightPending: false };
+    const parsed = parseMarkdownDocumentWithWork(source, {
+      work,
+      budget: { now: () => 0, deadline: 100 },
     });
-    expect(firstSlice.pending).toBe(true);
-    expect(firstSlice.html).toContain("hljs-keyword");
-    expect(firstSlice.html).toContain("const second = 2;");
-    expect(firstSlice.html).toContain("const third = 3;");
-    expect(peekMarkdownCodeFenceHighlight("ts", "const first = 1;").hit).toBe(true);
-    expect(peekMarkdownCodeFenceHighlight("ts", "const second = 2;").hit).toBe(false);
-    expect(peekMarkdownCodeFenceHighlight("ts", "const first = 1;").html).toContain("hljs-keyword");
-
-    const secondSlice = highlightMarkdownCodeFenceInSlices(text, "ts", { now: () => 0, deadline: 100 });
-    expect(secondSlice.pending).toBe(false);
-    expect(secondSlice.html).toContain("hljs-keyword");
-    expect(secondSlice.html).not.toContain("const second = 2;");
-    expect(secondSlice.html).toContain('<span class="hljs-keyword">const</span> second');
+    const block = parsed.model.blocks[0];
+    const html = block?.type === "code" ? block.highlightedHtml : undefined;
+    expect(work.highlightPending).toBe(false);
+    expect(html).toContain("hljs-comment");
+    expect(html).not.toContain('<span class="hljs-keyword">const</span>');
+    expect(html).toContain('<span class="hljs-keyword">let</span>');
   });
 
-  it("bounds the shared line highlight cache", () => {
-    const total = MARKDOWN_HIGHLIGHT_LINE_CACHE_LIMIT + 20;
+  it("bounds the whole-fence highlight cache", () => {
+    // Above the internal whole-fence cache cap (128) so the oldest entries are evicted.
+    const total = 140;
+    const body = (index: number): string => `const lruValue${index} = ${index};`;
+    const parseFence = (text: string, budget: MarkdownParseBudget) => {
+      const work = { truncated: false, highlightPending: false };
+      const parsed = parseMarkdownDocumentWithWork(`\`\`\`ts\n${text}\n\`\`\``, { work, budget });
+      const block = parsed.model.blocks[0];
+      return {
+        work,
+        highlighted: block?.type === "code" ? block.highlightedHtml : undefined,
+      };
+    };
+    const tightBudget = (): MarkdownParseBudget => {
+      let calls = 0;
+      return { now: () => (calls++ === 0 ? 0 : 10), deadline: 5 };
+    };
     for (let index = 0; index < total; index += 1) {
-      highlightMarkdownCodeFenceInSlices(`const lruValue${index} = ${index};`, "ts", {
-        now: () => 0,
-        deadline: 100,
-      });
+      const result = parseFence(body(index), { now: () => 0, deadline: 100 });
+      expect(result.work.highlightPending).toBe(false);
     }
-    expect(peekMarkdownCodeFenceHighlight("ts", "const lruValue0 = 0;").hit).toBe(false);
-    expect(peekMarkdownCodeFenceHighlight("ts", "const lruValue19 = 19;").hit).toBe(false);
-    expect(peekMarkdownCodeFenceHighlight("ts", "const lruValue20 = 20;").hit).toBe(true);
-    expect(peekMarkdownCodeFenceHighlight("ts", `const lruValue${total - 1} = ${total - 1};`).hit).toBe(true);
+    const evicted = parseFence(body(0), tightBudget());
+    expect(evicted.work.highlightPending).toBe(true);
+    expect(evicted.highlighted).toBeUndefined();
+    const retained = parseFence(body(total - 1), tightBudget());
+    expect(retained.work.highlightPending).toBe(false);
+    expect(retained.highlighted).toContain("hljs-");
   });
 
   it("degrades a budget-exhausted tail to plain text and upgrades it on the next slice", () => {

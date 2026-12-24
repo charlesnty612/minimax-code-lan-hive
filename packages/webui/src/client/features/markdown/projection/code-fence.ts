@@ -49,53 +49,38 @@ export function markdownCodeFenceLanguage(lang: string | undefined): string | un
   return name || undefined;
 }
 
-// Streaming fences grow one line at a time: caching the whole body under its
-// full text never hits while the fence grows, and re-highlighting the whole
-// fence on every slice spends the frame budget on text that has not changed.
-// The LRU is keyed per (language, line) instead, so completed lines are reused
-// when the fence grows or a later slice resumes highlighting it.
-export const MARKDOWN_HIGHLIGHT_LINE_CACHE_LIMIT = 512;
-const markdownHighlightLineCache = new Map<string, string | undefined>();
+// Streaming fences grow line by line, so a whole-block cache keyed by the full
+// body only hits once the fence stops changing. Highlighting a fence in
+// per-line batches would split multi-line tokens (block comments, template
+// literals) and mis-colour their continuation lines, so a live fence upgrades
+// only as one whole block: until a slice can afford the whole highlight the
+// fence stays escaped plain text, and a cache hit costs nothing.
+const MARKDOWN_HIGHLIGHT_CACHE_LIMIT = 128;
+// Large fences stay out of the cache: each growth of a live fence would
+// otherwise retain another copy of the whole body.
+const MARKDOWN_HIGHLIGHT_CACHE_MAX_LENGTH = 16_384;
+const markdownHighlightCache = new Map<string, string | undefined>();
 
-function markdownHighlightLineKey(language: string, line: string): string {
-  return `${language}\u0000${line}`;
+function markdownHighlightKey(language: string, text: string): string {
+  return `${language}\u0000${text}`;
 }
 
-function escapeMarkdownCodeLine(line: string): string {
-  return line.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;");
-}
-
-function highlightCodeLine(line: string, language: string): string | undefined {
-  if (line.length === 0) return "";
-  try {
-    const value = hljs.highlight(line, { language, ignoreIllegals: true }).value;
-    return value.length > 0 ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function rememberHighlightedLine(key: string, html: string | undefined): void {
-  if (markdownHighlightLineCache.has(key)) markdownHighlightLineCache.delete(key);
-  markdownHighlightLineCache.set(key, html);
-  if (markdownHighlightLineCache.size > MARKDOWN_HIGHLIGHT_LINE_CACHE_LIMIT) {
-    const oldest = markdownHighlightLineCache.keys().next().value as string | undefined;
-    if (oldest !== undefined) markdownHighlightLineCache.delete(oldest);
-  }
-}
-
-/** Reports whether a cached line highlight exists before deciding to spend a slice on it. */
-export function peekMarkdownCodeFenceHighlight(
-  language: string | undefined,
-  line: string,
-): { readonly hit: boolean; readonly html: string | undefined } {
-  if (!language || !hljs.getLanguage(language)) return { hit: true, html: undefined };
-  const key = markdownHighlightLineKey(language, line);
-  if (!markdownHighlightLineCache.has(key)) return { hit: false, html: undefined };
-  const cached = markdownHighlightLineCache.get(key);
-  markdownHighlightLineCache.delete(key);
-  markdownHighlightLineCache.set(key, cached);
+function readCachedHighlight(key: string): { readonly hit: boolean; readonly html: string | undefined } {
+  if (!markdownHighlightCache.has(key)) return { hit: false, html: undefined };
+  const cached = markdownHighlightCache.get(key);
+  markdownHighlightCache.delete(key);
+  markdownHighlightCache.set(key, cached);
   return { hit: true, html: cached };
+}
+
+function rememberHighlight(key: string, text: string, html: string | undefined): void {
+  if (text.length > MARKDOWN_HIGHLIGHT_CACHE_MAX_LENGTH) return;
+  if (markdownHighlightCache.has(key)) markdownHighlightCache.delete(key);
+  markdownHighlightCache.set(key, html);
+  if (markdownHighlightCache.size > MARKDOWN_HIGHLIGHT_CACHE_LIMIT) {
+    const oldest = markdownHighlightCache.keys().next().value as string | undefined;
+    if (oldest !== undefined) markdownHighlightCache.delete(oldest);
+  }
 }
 
 /** hljs markup for a whole fence body, or `undefined` to take the plain path. */
@@ -109,62 +94,39 @@ export function highlightMarkdownCodeFence(text: string, language: string | unde
   }
 }
 
-/** Approximate time one line needs, in the parse budget's milliseconds. */
-function codeLineEstimateMs(line: string): number {
-  return Math.min(2, 0.02 + line.length * 0.0005);
+/** Approximate time one whole-fence highlight needs, in the budget's milliseconds. */
+function codeBlockEstimateMs(text: string): number {
+  return Math.min(12, 0.05 + text.length * 0.001);
 }
 
-export interface MarkdownCodeFenceHighlightSlice {
-  /** Highlighted HTML so far; `undefined` until at least one line is highlighted. */
+export interface MarkdownCodeFenceHighlightResult {
+  /** Whole-fence highlighted HTML; `undefined` when there is none. */
   readonly html?: string;
-  /** Some lines are still plain text waiting for a later slice. */
+  /** The fence stays escaped plain text and waits for a later slice. */
   readonly pending: boolean;
 }
 
 /**
- * Highlights a fence in line batches within the parse budget. Cached lines are
- * reused for free, uncached lines are highlighted until the deadline, and the
- * remainder is escaped plain text reported as pending so a later slice can
- * continue without re-highlighting the lines already upgraded.
+ * Highlights a fence as one block within the slice budget. Multi-line token
+ * state is only correct on the whole body, so when the remaining budget cannot
+ * pay for the whole highlight the fence stays escaped plain text and reports
+ * `pending`; a cached highlight is returned without consulting the deadline.
  */
-export function highlightMarkdownCodeFenceInSlices(
+export function highlightMarkdownCodeFenceWithinBudget(
   text: string,
   language: string,
   budget: MarkdownParseBudget,
-): MarkdownCodeFenceHighlightSlice {
+): MarkdownCodeFenceHighlightResult {
   if (!hljs.getLanguage(language)) return { pending: false };
-  const lines = text.split("\n");
-  const rendered: string[] = [];
-  let pending = false;
-  let highlighted = false;
-  for (const line of lines) {
-    const cached = peekMarkdownCodeFenceHighlight(language, line);
-    if (cached.hit) {
-      if (cached.html !== undefined) {
-        rendered.push(cached.html);
-        if (cached.html.length > 0) highlighted = true;
-      } else {
-        rendered.push(escapeMarkdownCodeLine(line));
-      }
-      continue;
-    }
-    if (!pending && budget.deadline - budget.now() >= codeLineEstimateMs(line)) {
-      const value = highlightCodeLine(line, language);
-      rememberHighlightedLine(markdownHighlightLineKey(language, line), value);
-      if (value !== undefined) {
-        rendered.push(value);
-        if (value.length > 0) highlighted = true;
-      } else {
-        rendered.push(escapeMarkdownCodeLine(line));
-      }
-      continue;
-    }
-    pending = true;
-    rendered.push(escapeMarkdownCodeLine(line));
+  const key = markdownHighlightKey(language, text);
+  const cached = readCachedHighlight(key);
+  if (cached.hit) {
+    return cached.html !== undefined ? { html: cached.html, pending: false } : { pending: false };
   }
-  if (!highlighted) return { pending };
-  const html = rendered.join("\n");
-  return { html: html.length > 0 ? html : undefined, pending };
+  if (budget.deadline - budget.now() < codeBlockEstimateMs(text)) return { pending: true };
+  const html = highlightMarkdownCodeFence(text, language);
+  rememberHighlight(key, text, html);
+  return html !== undefined ? { html, pending: false } : { pending: false };
 }
 
 /** The line numbers a fence body warrants, in document order. */

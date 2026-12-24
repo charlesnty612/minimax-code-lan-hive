@@ -51,9 +51,10 @@ styled in `client/styles/markdown.css` by `webui-markdown-reveal-fade` over
   animation attributes.
 - Code-fence text animates by run, but fence lines and the line-number gutter do not; a highlighting
   upgrade after a line completes neither resets opacity nor replays earlier runs. A live fence over the
-  slice budget upgrades line by line from the per-line highlight cache (already completed lines are
-  reused, the rest stay escaped plain text until a later slice); multi-line tokens can show line-local
-  colouring until the settled static render highlights the whole fence.
+  slice budget stays escaped plain text until a later slice can highlight the whole block at once
+  (cache hits for the exact fence body are free); highlighting is never split per line, so multi-line
+  tokens such as block comments and template literals keep their state, and the settled static render
+  highlights the whole fence.
 - Tool row labels and expanded tool detail text (input/result/error) share the same budgeted
   reveal rather than being excluded from it; text that already existed when a collapsed detail
   first expands is registered as settled, so only later growth reveals.
