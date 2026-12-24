@@ -155,12 +155,13 @@ const composerHandlerWrites = (
   setStream: (update: (current: TurnStreamState) => TurnStreamState) => void,
   setReply: (update: (current: ReplyStreamState) => ReplyStreamState) => void,
   readStream: () => TurnStreamState,
-): Pick<WebuiComposerSubmitHandlers, "createSink" | "resetStreamForTurn" | "setRefusal"> => {
+): Pick<WebuiComposerSubmitHandlers, "createSink" | "resetStreamForTurn" | "setRefusal" | "readStream"> => {
   const lifecycle = createWebuiTurnLifecycleCommands({ setStream, setReply, setSending: () => undefined });
   return {
     createSink: () => buildTurnStreamSink(setStream, { frameHost: { setReply, readStream } }),
     resetStreamForTurn: lifecycle.resetStreamForTurn,
     setRefusal: lifecycle.setStreamRefusal,
+    readStream,
   };
 };
 
@@ -2234,12 +2235,14 @@ describe("WebUI composer app-to-helper seam", () => {
     const createSink = vi.fn();
     const resetStreamForTurn = vi.fn();
     const setRefusal = vi.fn();
+    const readStream = vi.fn();
     const setSending = vi.fn();
     const onNeedsSession = vi.fn();
     const handlers = buildWebuiComposerHandlers({
       createSink,
       resetStreamForTurn,
       setRefusal,
+      readStream,
       setSending,
       onNeedsSession,
     });
@@ -2249,6 +2252,7 @@ describe("WebUI composer app-to-helper seam", () => {
     expect(handlers.createSink).toBe(createSink);
     expect(handlers.resetStreamForTurn).toBe(resetStreamForTurn);
     expect(handlers.setRefusal).toBe(setRefusal);
+    expect(handlers.readStream).toBe(readStream);
     expect(handlers.setSending).toBe(setSending);
     expect(handlers.onNeedsSession).toBe(onNeedsSession);
   });

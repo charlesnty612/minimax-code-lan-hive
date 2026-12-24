@@ -222,7 +222,7 @@ describe("reply layout projection", () => {
     loading: false,
   };
 
-  it("merges observed records into history in place and marks interrupted turns", () => {
+  it("merges observed records into history in place and leaves settled turns static", () => {
     const page = {
       messages: [
         { msgId: "u1", role: "user", msgContent: "q", actions: { fork: false, rewind: false, edit: false } },
@@ -251,7 +251,7 @@ describe("reply layout projection", () => {
       phase: "done",
       status: "aborted",
     });
-    expect([...interrupted.liveByTurnId.values()].every((live) => live.interrupted === true)).toBe(true);
+    expect([...interrupted.liveByTurnId.values()].every((live) => live.streaming === false)).toBe(true);
   });
 
   it("appends pending queued sends and drops confirmed or already-observed ones", () => {

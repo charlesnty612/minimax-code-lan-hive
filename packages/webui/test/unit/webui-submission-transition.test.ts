@@ -25,6 +25,7 @@ import type {
 } from "../../src/shared/contracts/delivery.js";
 import type { WebuiClientMessageEnqueuer } from "../../src/client/features/composer/contracts/command-port.js";
 import type { WebuiComposerSubmitHandlers } from "../../src/client/features/composer/contracts/composer-turn.js";
+import { initialTurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 
 /** The sink the loop would write through; these sends never open one, so every member is a spy. */
 const sink: WebuiDeliverySink = {
@@ -45,6 +46,7 @@ function handlers() {
     createSink: () => sink,
     resetStreamForTurn: vi.fn(),
     setRefusal: vi.fn(),
+    readStream: () => initialTurnStreamState,
     setSending: vi.fn(),
     onNeedsSession: vi.fn(),
     onSessionCreated: vi.fn(),

@@ -57,7 +57,6 @@ function sameReplyTurnLive(previous: ReplyTurnLive | undefined, next: ReplyTurnL
   return previous.streaming === next.streaming &&
     previous.processingStartedAtMs === next.processingStartedAtMs &&
     previous.ptcProgramRunning === next.ptcProgramRunning &&
-    previous.interrupted === next.interrupted &&
     previous.revealFinalized === next.revealFinalized;
 }
 

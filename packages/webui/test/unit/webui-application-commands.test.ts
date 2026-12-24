@@ -146,6 +146,7 @@ function commandHandlers(
     createSink: () => noopSink,
     resetStreamForTurn: () => undefined,
     setRefusal: () => undefined,
+    readStream: () => initialTurnStreamState,
     setSending: () => undefined,
     ...overrides,
   };
@@ -705,6 +706,7 @@ describe("the send command", () => {
       intent: { kind: "ordinary", message: "queued" },
       admission: { kind: "queued" },
       sending: true,
+      readStream: () => initialTurnStreamState,
       deps: { sendMessage: vi.fn() },
       enqueueMessage,
       createWriter: () => writer,

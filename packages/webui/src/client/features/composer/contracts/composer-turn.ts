@@ -57,7 +57,7 @@ export interface WebuiComposerSubmitHandlers {
   readonly prepareCreatedSession?: (sessionId: string) => Promise<void>;
   /** Record (or clear) the refusal the transcript banner renders. */
   readonly setRefusal: (refusal: string | undefined) => void;
-  readonly readStream?: () => TurnStreamState;
+  readonly readStream: () => TurnStreamState;
   readonly setSending: (sending: boolean) => void;
   readonly onNeedsSession?: (draft: string) => void;
   readonly onQueued?: () => void;

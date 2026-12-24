@@ -42,7 +42,7 @@ export function buildWebuiComposerHandlers(
     createSink: args.createSink,
     resetStreamForTurn: args.resetStreamForTurn,
     setRefusal: args.setRefusal,
-    ...(args.readStream ? { readStream: args.readStream } : {}),
+    readStream: args.readStream,
     setSending: args.setSending,
     onNeedsSession: args.onNeedsSession,
     onSessionCreated: args.onSessionCreated,
@@ -267,8 +267,7 @@ export function submitWebuiTurn(
         handlers.createSink(),
       );
     } finally {
-      const current = handlers.readStream?.();
-      if (current === undefined || ownsTurnStreamGeneration(current, claimed)) {
+      if (ownsTurnStreamGeneration(handlers.readStream(), claimed)) {
         handlers.setSending(false);
       }
     }

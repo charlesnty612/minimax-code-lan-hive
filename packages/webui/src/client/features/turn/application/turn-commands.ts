@@ -292,7 +292,7 @@ export interface WebuiSendTurnArgs {
    * bound to the key the turn started from answers about a slot the record has
    * already left.
    */
-  readonly readStream?: (sessionKey: string) => TurnStreamState;
+  readonly readStream: (sessionKey: string) => TurnStreamState;
   readonly deps: Omit<WebuiDeliveryDeps, "projection" | "streamState">;
   readonly enqueueMessage?: WebuiClientMessageEnqueuer;
   readonly createSessionWorkspaceDir?: string;
@@ -347,7 +347,6 @@ export function sendWebuiTurn(
   // The bundle is woven here, from the writer this command owns: `createSink`
   // reads the *current* writer, so a turn whose first message created the
   // session mints its lease against the migrated key rather than the home slot.
-  const readSessionStream = args.readStream;
   const turnHandlers: WebuiComposerSubmitHandlers = buildWebuiComposerHandlers({
     createSink: () => writer.createSink(),
     resetStreamForTurn: () => writer.resetStreamForTurn(),
@@ -361,14 +360,10 @@ export function sendWebuiTurn(
     // key the turn started from is not the key the record is on any more — and
     // a reader left on the old key would decide the turn no longer owns the
     // stream, which is what strands its sending flag.
-    ...(readSessionStream
-      ? {
-          readStream: () =>
-            readSessionStream(
-              createdSessionId ?? args.sessionId ?? WEBUI_HOME_SESSION_KEY,
-            ),
-        }
-      : {}),
+    readStream: () =>
+      args.readStream(
+        createdSessionId ?? args.sessionId ?? WEBUI_HOME_SESSION_KEY,
+      ),
     // The draft is consumed by the submission, through the link the assembly
     // installed. No caller supplies a writer.
     //

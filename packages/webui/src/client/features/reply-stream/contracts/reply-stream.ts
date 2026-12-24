@@ -67,8 +67,6 @@ export interface ReplyTurnLive {
   readonly processingStartedAtMs?: number;
   /** A running PTC program whose own row the projection hid. */
   readonly ptcProgramRunning?: boolean;
-  /** The turn ended interrupted (aborted, error or refused): finalize without animation. */
-  readonly interrupted?: boolean;
   /** This commit was a burst, so reveal is skipped while parsing continues. */
   readonly revealFinalized?: boolean;
 }

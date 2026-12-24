@@ -300,7 +300,6 @@ function areReplyAssistantBodyPropsEqual(
   return previousLive.streaming === nextLive.streaming &&
     previousLive.processingStartedAtMs === nextLive.processingStartedAtMs &&
     previousLive.ptcProgramRunning === nextLive.ptcProgramRunning &&
-    previousLive.interrupted === nextLive.interrupted &&
     previousLive.revealFinalized === nextLive.revealFinalized;
 }
 

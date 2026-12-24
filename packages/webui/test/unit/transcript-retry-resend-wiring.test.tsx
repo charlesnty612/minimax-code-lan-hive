@@ -272,6 +272,7 @@ describe("retry re-sends the recorded input and never aborts", () => {
           createSink: () => noopSink,
           resetStreamForTurn: () => undefined,
           setRefusal: () => undefined,
+          readStream: () => initialTurnStreamState,
           setSending: () => undefined,
         }),
       });

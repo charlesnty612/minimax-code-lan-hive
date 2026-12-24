@@ -218,7 +218,6 @@ export function projectReplyLayout(input: ReplyLayoutInput): ReplyLayout {
       streaming: boolean;
       processingStartedAtMs?: number;
       ptcProgramRunning?: boolean;
-      interrupted?: boolean;
       revealFinalized?: boolean;
     } = {
       streaming: turnLive && input.phase === "streaming",
@@ -227,10 +226,6 @@ export function projectReplyLayout(input: ReplyLayoutInput): ReplyLayout {
       ...(turnLive && own.some((record) => hasHiddenRunningPtcProgram(recordPtcParts(record)))
         ? { ptcProgramRunning: true }
         : {}),
-      ...(!turnLive && (
-        (input.phase === "done" && input.status === "aborted") ||
-        input.phase === "error" || input.phase === "refused"
-      ) ? { interrupted: true } : {}),
     };
     liveByTurnId.set(turn.id, live);
   }
