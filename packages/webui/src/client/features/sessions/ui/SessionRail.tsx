@@ -295,11 +295,13 @@ function WebuiProjectListView({
                 name:
                   projectNames?.[key]?.trim() ||
                   project.displayName?.trim() ||
-                  workspaceProjectName(
+                  (project.projectKind !== "default" && !project.workspaceDir
+                    ? `项目 ${project.projectId}`
+                    : workspaceProjectName(
                     key === WEBUI_DEFAULT_PROJECT_KEY
                       ? undefined
                       : project.workspaceDir ?? undefined,
-                  ),
+                  )),
                 ...(key !== WEBUI_DEFAULT_PROJECT_KEY && project.workspaceDir
                   ? { workspaceDir: project.workspaceDir }
                   : {}),
