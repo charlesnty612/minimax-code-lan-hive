@@ -58,6 +58,7 @@ export function reduceWebuiCatalogFlatLoaded(
       hasMore: page.hasMore,
       ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
       loading: false,
+      loaded: true,
     },
     tree: catalog.tree,
   };
@@ -78,6 +79,7 @@ export function reduceWebuiCatalogFlatAppended(
       hasMore: page.hasMore,
       ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}),
       loading: catalog.flat.loading,
+      loaded: catalog.flat.loaded,
       ...(catalog.flat.error !== undefined ? { error: catalog.flat.error } : {}),
     },
     tree: catalog.tree,

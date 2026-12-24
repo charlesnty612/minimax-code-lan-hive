@@ -86,7 +86,7 @@ export function ReviewSettingsPage({ workspaceDir, onOpenFileLine }: {
   const tabId = "settings-review";
   /* The chooser reads the same catalog the rail renders; a directory-level
    * load is the only "loading" the picker needs to name. */
-  const workspaceChoicesLoading = catalog.flat.loading && workspaceChoices.length === 0;
+  const workspaceChoicesLoading = catalog.flat.loading && !catalog.flat.loaded && workspaceChoices.length === 0;
   const workspaceChoicesError = catalog.flat.error;
 
   useEffect(() => {

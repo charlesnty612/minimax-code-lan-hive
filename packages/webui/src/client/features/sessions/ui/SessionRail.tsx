@@ -141,6 +141,7 @@ function WebuiProjectListView({
   projectRecords,
   query,
   loading,
+  catalogLoaded,
   onLoadMore,
   selectedSessionId,
   onProjectSelect,
@@ -185,6 +186,8 @@ function WebuiProjectListView({
   readonly projectRecords?: readonly WebuiClientProject[];
   readonly query?: string;
   readonly loading: boolean;
+  /** False only until the flat page has settled once; suppresses refresh skeletons. */
+  readonly catalogLoaded?: boolean;
   readonly onLoadMore?: () => void;
   readonly selectedSessionId?: string;
   readonly onProjectSelect?: (workspaceDir?: string) => void;
@@ -1114,6 +1117,7 @@ function WebuiProjectListView({
         pinnedSessionState={pinnedSessions}
         pinnedProjects={pinnedProjects}
         catalogLoading={loading}
+        catalogLoaded={catalogLoaded}
         activity={activity}
         now={now}
         expandedProjects={expandedProjectsForRender}
