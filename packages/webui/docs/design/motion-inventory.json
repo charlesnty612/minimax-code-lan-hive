@@ -67,6 +67,7 @@
     "styles/markdown.css": {
       "durations": [],
       "keyframes": [
+        { "name": "webui-markdown-reveal-fade", "family": "distinct", "reason": "Reply-stream reveal runs and first-insert block fades enter softly within the surface duration token." },
         { "name": "webui-markdown-stream-reveal", "family": "distinct", "reason": "Streaming assistant text fade-in: newly appended characters enter softly within the surface duration token." }
       ]
     },

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createWebuiWorkspacePanelOwner,
 } from "../../src/client/features/workspace/application/workspace-panel-owner.js";
-import { parseWebuiMessageFileReference } from "../../src/client/features/transcript/projection/message-file-reference.js";
+import { parseMarkdownFileReference } from "../../src/client/features/markdown/contracts/file-reference.js";
 import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";
 import { mergeWorkspaceFileChildren } from "../../src/client/features/workspace/ui/WorkspacePanels.js";
 import { WebuiFilePreview } from "../../src/client/features/workspace/ui/WorkspaceFilePreview.js";
@@ -352,11 +352,11 @@ describe("right workspace panel navigation", () => {
   });
 
   it("parses only safe workspace file references and preserves line ranges", () => {
-    expect(parseWebuiMessageFileReference("src/index.ts:42-45")).toEqual({ path: "src/index.ts", lineStart: 42, lineEnd: 45 });
-    expect(parseWebuiMessageFileReference("index.html")).toEqual({ path: "index.html" });
-    expect(parseWebuiMessageFileReference("https://example.com/index.ts")).toBeUndefined();
-    expect(parseWebuiMessageFileReference("../secret.ts")).toBeUndefined();
-    expect(parseWebuiMessageFileReference("src/index.ts:0")).toBeUndefined();
+    expect(parseMarkdownFileReference("src/index.ts:42-45")).toEqual({ path: "src/index.ts", lineStart: 42, lineEnd: 45 });
+    expect(parseMarkdownFileReference("index.html")).toEqual({ path: "index.html" });
+    expect(parseMarkdownFileReference("https://example.com/index.ts")).toBeUndefined();
+    expect(parseMarkdownFileReference("../secret.ts")).toBeUndefined();
+    expect(parseMarkdownFileReference("src/index.ts:0")).toBeUndefined();
   });
 
   it("renders assistant file references as navigable links while preserving ordinary URLs", () => {

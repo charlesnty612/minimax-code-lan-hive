@@ -22,11 +22,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { WebuiMarkdown, WebuiWorkspaceFileUrlProvider, webuiInlineMediaKind } from "../../src/client/features/transcript/ui/markdown.public.js";
 import {
-  parseWebuiMessageFileReference,
-  type WebuiMessageFileReference,
-} from "../../src/client/features/transcript/projection/message-file-reference.js";
+  parseMarkdownFileReference,
+  type MarkdownFileReference,
+} from "../../src/client/features/markdown/contracts/file-reference.js";
 
-function render(source: string, onOpenFile?: (reference: WebuiMessageFileReference) => void): string {
+function render(source: string, onOpenFile?: (reference: MarkdownFileReference) => void): string {
   return renderToStaticMarkup(createElement(WebuiMarkdown, { source, onOpenFile }));
 }
 
@@ -45,7 +45,7 @@ function visibleText(html: string): string {
  * markup — which is the observable outcome — and the click wiring is pinned
  * from the source below.
  */
-function anchorsIn(html: string): WebuiMessageFileReference[] {
+function anchorsIn(html: string): MarkdownFileReference[] {
   return [...html.matchAll(/<a\b[^>]*>/gu)].flatMap(([tag]) => {
     const path = tag.match(/data-webui-file-reference="([^"]+)"/u)?.[1];
     if (path === undefined) return [];
@@ -62,9 +62,9 @@ const markdownSource = readFileSync(
 
 describe("SPEC-C C-5 transcript file/line anchors", () => {
   it("retains an absolute file outside the workspace, including its line target", () => {
-    expect(parseWebuiMessageFileReference("/artifacts/design.md:12", "/repo")).toEqual({ path: "/artifacts/design.md", lineStart: 12 });
-    expect(parseWebuiMessageFileReference("C:/artifacts/design.md", "C:/repo")).toEqual({ path: "C:/artifacts/design.md" });
-    expect(parseWebuiMessageFileReference("/artifacts/../secret.md", "/repo")).toBeUndefined();
+    expect(parseMarkdownFileReference("/artifacts/design.md:12", "/repo")).toEqual({ path: "/artifacts/design.md", lineStart: 12 });
+    expect(parseMarkdownFileReference("C:/artifacts/design.md", "C:/repo")).toEqual({ path: "C:/artifacts/design.md" });
+    expect(parseMarkdownFileReference("/artifacts/../secret.md", "/repo")).toBeUndefined();
     expect(render("[Design](/artifacts/design.md:12)", () => undefined)).toContain('data-webui-file-reference="/artifacts/design.md"');
     expect(render("[Design](C:/artifacts/design.md)", () => undefined)).toContain('data-webui-file-reference="C:/artifacts/design.md"');
   });
@@ -95,7 +95,7 @@ describe("SPEC-C C-5 transcript file/line anchors", () => {
   });
 
   it("keeps a recognized bare filename in inline code as a valid reference", () => {
-    expect(parseWebuiMessageFileReference("file.ts")).toEqual({ path: "file.ts" });
+    expect(parseMarkdownFileReference("file.ts")).toEqual({ path: "file.ts" });
     const html = render("`file.ts`", () => undefined);
     expect(html).toContain('class="webui-message-file-link"');
     expect(html).toContain('data-webui-file-reference="file.ts"');

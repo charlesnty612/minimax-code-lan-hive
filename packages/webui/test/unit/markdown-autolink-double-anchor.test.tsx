@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";
-import { parseWebuiMessageFileReference } from "../../src/client/features/transcript/projection/message-file-reference.js";
+import { parseMarkdownFileReference } from "../../src/client/features/markdown/contracts/file-reference.js";
 
 function render(source: string): string {
   return renderToStaticMarkup(createElement(WebuiMarkdown, { source, onOpenFile: () => undefined }));
@@ -40,8 +40,8 @@ describe("markdown link rendering", () => {
 
 describe("markdown file references and ordinary text", () => {
   it("returns undefined when the projection parser is handed a whole URL", () => {
-    expect(parseWebuiMessageFileReference("https://example.com/pkg/index.ts")).toBeUndefined();
-    expect(parseWebuiMessageFileReference("https://example.com/index.ts")).toBeUndefined();
+    expect(parseMarkdownFileReference("https://example.com/pkg/index.ts")).toBeUndefined();
+    expect(parseMarkdownFileReference("https://example.com/index.ts")).toBeUndefined();
   });
 
   it("does not turn the dotted tail of a URL into a file reference", () => {

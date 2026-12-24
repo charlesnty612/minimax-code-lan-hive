@@ -11,7 +11,7 @@
 // The rule is lexical. The browser has no `path` module and no filesystem, so
 // the comparison is made on posix-style strings, the same normalization the
 // message file-reference reader uses
-// (`features/transcript/projection/message-file-reference.ts`), extended to
+// (`features/markdown/contracts/file-reference.ts`), extended to
 // resolve `..` and to compare absolute paths segment by segment.
 //
 // There are two trusted roots, and a file is inside the boundary when it is

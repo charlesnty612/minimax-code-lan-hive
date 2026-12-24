@@ -1,11 +1,11 @@
-export interface WebuiMessageFileReference {
+export interface MarkdownFileReference {
   readonly path: string;
   readonly lineStart?: number;
   readonly lineEnd?: number;
 }
 
 /** Local file references retain explicit absolute paths outside the workspace. */
-export function parseWebuiMessageFileReference(value: string, workspaceDir?: string): WebuiMessageFileReference | undefined {
+export function parseMarkdownFileReference(value: string, workspaceDir?: string): MarkdownFileReference | undefined {
   let normalized = value.trim().replace(/\\/gu, "/").replace(/^\.\//u, "");
   if (/%[\da-f]{2}/iu.test(normalized)) {
     try { normalized = decodeURIComponent(normalized); } catch { return undefined; }
@@ -26,7 +26,7 @@ export function parseWebuiMessageFileReference(value: string, workspaceDir?: str
   if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) return undefined;
   // Paths come from generated files and user workspaces. Filenames
   // may contain spaces or non-ASCII characters, so validate by path segment
-  // instead of rejecting everything outside ASCII `\w`.
+  // instead of rejecting everything outside ASCII \w.
   if (segments.some((segment) => !/^[\p{L}\p{N}_@.+ ()\[\]-]+$/u.test(segment))) return undefined;
   const lineStart = match[2] ? Number(match[2]) : undefined;
   const lineEnd = match[3] ? Number(match[3]) : undefined;

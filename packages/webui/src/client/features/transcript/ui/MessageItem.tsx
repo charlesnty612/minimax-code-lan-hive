@@ -18,7 +18,7 @@ import type {
   WebuiTurnDiffView,
 } from "../../../../shared/contracts/session.js";
 import type { WebuiTranscriptCommands } from "../contracts/session-read-port.js";
-import type { WebuiMessageFileReference } from "../projection/message-file-reference.js";
+import type { MarkdownFileReference } from "../../markdown/contracts/file-reference.js";
 import { projectWebuiDiffFiles } from "../../../projection/common/diff-workspace-boundary.js";
 import type { WorkspacePanelCommand } from "../../workspace/contracts/panel-command.js";
 import type {
@@ -64,7 +64,7 @@ interface MessageItemProps {
   readonly view: WebuiTurnView;
   readonly wallClockDurationMs?: number;
   readonly workspaceDir?: string;
-  readonly onOpenFile?: (input: { readonly sessionId: string; readonly workspaceDir: string; readonly reference: WebuiMessageFileReference }) => void;
+  readonly onOpenFile?: (input: { readonly sessionId: string; readonly workspaceDir: string; readonly reference: MarkdownFileReference }) => void;
   readonly onOpenTurnReview?: (command: Extract<WorkspacePanelCommand, { type: "open-turn-review" }>) => void;
   readonly transcriptCommands?: WebuiTranscriptCommands;
 }
@@ -218,7 +218,7 @@ function MessageItemView({
   // which defeats the markdown renderer's own memo and its block reuse — the
   // answer is re-rendered from scratch on every frame that arrives.
   const handleOpenFile = useCallback(
-    (reference: WebuiMessageFileReference) => {
+    (reference: MarkdownFileReference) => {
       if (sessionId && workspaceDir) onOpenFile?.({ sessionId, workspaceDir, reference });
     },
     [onOpenFile, sessionId, workspaceDir],

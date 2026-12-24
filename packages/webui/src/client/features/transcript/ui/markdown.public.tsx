@@ -1,6 +1,7 @@
 import { marked, type Token } from "marked";
 import katex from "katex";
-import { isWebuiMermaidFence, WebuiMermaid } from "./webui-mermaid.js";
+import { isMarkdownMermaidFence } from "../../markdown/contracts/markdown.js";
+import { MermaidDiagram } from "../../markdown/ui/MermaidDiagram.public.js";
 import { WebuiIconFileReference } from "../../../shell/icons.js";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
@@ -31,7 +32,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { parseWebuiMessageFileReference } from "../projection/message-file-reference.js";
+import { parseMarkdownFileReference } from "../../markdown/contracts/file-reference.js";
 
 // The same `highlight.js/lib/core` registration `components/workspace/WorkspacePanels.tsx`
 // performs for the file viewer — the full `highlight.js` bundle is never
@@ -69,8 +70,8 @@ const INLINE_EXTENSIONLESS_FILE_NAMES = new Set([
   "cmakelists.txt", "dockerfile", "gemfile", "jenkinsfile", "makefile", "rakefile",
 ]);
 
-function parseInlineFileReference(value: string, workspaceDir?: string): ReturnType<typeof parseWebuiMessageFileReference> {
-  const reference = parseWebuiMessageFileReference(value, workspaceDir);
+function parseInlineFileReference(value: string, workspaceDir?: string): ReturnType<typeof parseMarkdownFileReference> {
+  const reference = parseMarkdownFileReference(value, workspaceDir);
   if (!reference) return undefined;
   const name = reference.path.split("/").at(-1)?.toLowerCase() ?? "";
   const extension = name.split(".").at(-1) ?? "";
@@ -282,7 +283,7 @@ export function WebuiFileMedia({ path }: { readonly path: string }): ReactElemen
   return kind ? <WebuiMessageFileMedia kind={kind} path={path} /> : null;
 }
 
-function fileReferenceAnchor(key: string, value: string, reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>, onOpenFile: (reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>) => void, showIcon = true): ReactElement {
+function fileReferenceAnchor(key: string, value: string, reference: NonNullable<ReturnType<typeof parseMarkdownFileReference>>, onOpenFile: (reference: NonNullable<ReturnType<typeof parseMarkdownFileReference>>) => void, showIcon = true): ReactElement {
   const name = reference.path.replace(/\\/gu, "/").split("/").at(-1) ?? reference.path;
   return <Fragment key={key}><a className="webui-message-file-link" href={value} title={reference.path} data-webui-file-reference={reference.path} onClick={(event) => { event.preventDefault(); onOpenFile(reference); }}>{showIcon ? <span aria-hidden="true"><WebuiIconFileReference /></span> : null}<span>{name}</span></a><WebuiFileMedia path={reference.path} /></Fragment>;
 }
@@ -392,7 +393,7 @@ function revealInlineText(
 
 function inline(
   tokens: readonly Token[] | undefined,
-  onOpenFile?: (reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>) => void,
+  onOpenFile?: (reference: NonNullable<ReturnType<typeof parseMarkdownFileReference>>) => void,
   workspaceDir?: string,
   lexBareText = true,
   rawContainer?: string,
@@ -430,7 +431,7 @@ function inline(
       }
     }
     if (token.type === "link") {
-      const fileReference = onOpenFile ? parseWebuiMessageFileReference(token.href, workspaceDir) : undefined;
+      const fileReference = onOpenFile ? parseMarkdownFileReference(token.href, workspaceDir) : undefined;
       const extension = fileReference?.path.split("/").at(-1)?.split(".").at(-1)?.toLowerCase();
       const fileIcon = fileReferenceEmoji(extension);
       const previousToken = tokens?.[index - 1];
@@ -446,14 +447,14 @@ function inline(
       );
     }
     if (token.type === "image") {
-      const reference = parseWebuiMessageFileReference(token.href, workspaceDir);
+      const reference = parseMarkdownFileReference(token.href, workspaceDir);
       return reference
         ? <WebuiFileMedia key={key} path={reference.path} />
         : <Fragment key={key}>{token.text}</Fragment>;
     }
     if (token.type === "webuiFileReference") {
       const file = token as Token & { readonly text: string; readonly href: string };
-      const reference = onOpenFile ? parseWebuiMessageFileReference(file.href, workspaceDir) : undefined;
+      const reference = onOpenFile ? parseMarkdownFileReference(file.href, workspaceDir) : undefined;
       return reference
         ? revealElement(fileReferenceAnchor(key, file.href, reference, onOpenFile!), key, tokenStart, raw.length, reveal)
         : <span key={key}>{file.text}</span>;
@@ -509,7 +510,7 @@ function blockSignature(
 
 function blocks(
   tokens: readonly Token[] | undefined,
-  onOpenFile?: (reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>) => void,
+  onOpenFile?: (reference: NonNullable<ReturnType<typeof parseMarkdownFileReference>>) => void,
   workspaceDir?: string,
   reuse?: { readonly signatures: readonly string[]; readonly elements: readonly ReactNode[] },
   reveal?: readonly WebuiStreamRevealRange[],
@@ -550,12 +551,12 @@ function blocks(
       }
     }
     // Mermaid fences branch off before the generic code path: the diagram
-    // renders to SVG through `WebuiMermaid`, and every failure there lands
+    // renders to SVG through `MermaidDiagram`, and every failure there lands
     // back on the plain fence. `codeFenceLanguage` strips the tag's trailing
     // attributes, so `mermaid title="a.mmd"` is recognised the same as a
     // bare `mermaid` tag. No other fence is affected by this branch.
-    if (token.type === "code" && isWebuiMermaidFence(codeFenceLanguage(token.lang))) {
-      return <WebuiMermaid key={key} text={token.text} lang={token.lang} />;
+    if (token.type === "code" && isMarkdownMermaidFence(codeFenceLanguage(token.lang))) {
+      return <MermaidDiagram key={key} text={token.text} lang={token.lang} />;
     }
     if (token.type === "code") {
       const language = codeFenceLanguage(token.lang);
@@ -685,7 +686,7 @@ interface WebuiMarkdownBlockCache {
 
 interface WebuiMarkdownContentProps {
   readonly source: string;
-  readonly onOpenFile?: (reference: NonNullable<ReturnType<typeof parseWebuiMessageFileReference>>) => void;
+  readonly onOpenFile?: (reference: NonNullable<ReturnType<typeof parseMarkdownFileReference>>) => void;
   readonly workspaceDir?: string;
   readonly reveal?: readonly WebuiStreamRevealRange[];
 }

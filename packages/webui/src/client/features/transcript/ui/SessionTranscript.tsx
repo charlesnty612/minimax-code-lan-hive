@@ -21,7 +21,7 @@ import { scrollWebuiTargetIntoView } from "../../../bindings/browser-effects.js"
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { useWebuiToastError } from "../../../ui/toast.js";
 
-import type { WebuiMessageFileReference } from "../projection/message-file-reference.js";
+import type { MarkdownFileReference } from "../../markdown/contracts/file-reference.js";
 import type { WorkspacePanelCommand } from "../../workspace/contracts/panel-command.js";
 import {
   type WebuiTranscriptGroup,
@@ -159,7 +159,7 @@ function WebuiSessionTranscriptView({
   readonly workspaceDir?: string;
   /** Serves a workspace file's bytes, so a linked image or clip can be drawn in place. */
   readonly workspaceFileUrl?: (input: { readonly workspaceDir: string; readonly path: string }) => string;
-  readonly onOpenFile?: (input: { readonly sessionId: string; readonly workspaceDir: string; readonly reference: WebuiMessageFileReference }) => void;
+  readonly onOpenFile?: (input: { readonly sessionId: string; readonly workspaceDir: string; readonly reference: MarkdownFileReference }) => void;
   readonly onOpenTurnReview?: (command: Extract<WorkspacePanelCommand, { type: "open-turn-review" }>) => void;
   readonly onOpenPlanFile?: (input: { readonly sessionId: string; readonly path: string; readonly content: string }) => void;
   readonly answerPlanBuild?: (request: WebuiQuestionnaireRequest) => Promise<void>;

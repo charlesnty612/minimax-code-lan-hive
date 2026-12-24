@@ -49,7 +49,7 @@ import { createWebuiWire, type WebuiSocket } from "../../src/client/platform/wir
 import { createWebuiSettingsWorkflows } from "../../src/client/features/settings/application/settings-workflows.js";
 import { createWorkspaceAdapter } from "../../src/runtime/harness/workspace.js";
 import { readWorkspaceFile } from "../../../local-runtime-v2/src/service/workspace/operations/workspace-path.js";
-import { parseWebuiMessageFileReference } from "../../src/client/features/transcript/projection/message-file-reference.js";
+import { parseMarkdownFileReference } from "../../src/client/features/markdown/contracts/file-reference.js";
 import { initialWorkspacePanelState, reduceWorkspacePanelState } from "../../src/client/features/workspace/projection/workspace-panel-state.js";
 import { toPosixPath } from "../../src/client/projection/common/paths.js";
 
@@ -363,7 +363,7 @@ describe("loopback to harness-port evidence", () => {
       service = new WebuiService({ port, operations: createOperationRegistry(port), credential: { token: "external-file-synthetic-token" } });
       const info = await service.start();
       const wire = createWebuiWire({ websocketUrl: `ws://127.0.0.1:${info.tcpPort}`, token: info.credential.token, webSocket: LoopbackSocket });
-      const reference = parseWebuiMessageFileReference(`${path.join(artifacts, "design.md")}:1`, workspaceDir)!;
+      const reference = parseMarkdownFileReference(`${path.join(artifacts, "design.md")}:1`, workspaceDir)!;
       const state = reduceWorkspacePanelState(initialWorkspacePanelState, { type: "open-file", sessionId: "external-file", workspaceDir, ...reference });
       const content = state.tabs[0]?.content;
       if (content?.kind !== "file-preview") throw new Error("External link did not open a file tab");

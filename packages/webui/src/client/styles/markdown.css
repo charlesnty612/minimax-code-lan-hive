@@ -315,6 +315,22 @@
     font-weight: var(--weight_medium);
   }
 
+  /* Reply-stream reveal runs: up to four staggered slots per commit, each run
+   * at most 24 code points, 10ms apart, on the shared surface duration. A run
+   * without data-webui-reveal is already settled and never animates. */
+  .webui-markdown [data-webui-reply-run][data-webui-reveal] {
+    animation: webui-markdown-reveal-fade var(--webui-motion-duration-surface) var(--webui-motion-ease-enter) both;
+  }
+  .webui-markdown [data-webui-reply-run][data-webui-reveal="1"] { animation-delay: 10ms; }
+  .webui-markdown [data-webui-reply-run][data-webui-reveal="2"] { animation-delay: 20ms; }
+  .webui-markdown [data-webui-reply-run][data-webui-reveal="3"] { animation-delay: 30ms; }
+  @keyframes webui-markdown-reveal-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .webui-markdown-block-enter {
+    animation: webui-markdown-reveal-fade var(--webui-motion-duration-surface) var(--webui-motion-ease-enter) both;
+  }
   /* Newly appended streaming text enters softly; overlapping chunks are at
    * different points of this short ramp, so the tail fades out as output
    * advances. The renderer removes the spans after the animation window, and
@@ -328,5 +344,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .webui-markdown-stream-new { animation: none; }
+    .webui-markdown [data-webui-reply-run][data-webui-reveal],
+    .webui-markdown-block-enter { animation: none; }
   }
 }

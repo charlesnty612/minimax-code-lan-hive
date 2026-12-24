@@ -12,7 +12,7 @@
 //      case) take the Mermaid branch and produce a `webui-mermaid` container,
 //      never a `webui-code-block`.
 //   2. An empty body, invalid syntax, a thrown render and a render that
-//      outlives the timeout all reject out of `renderWebuiMermaidSvg`, and
+//      outlives the timeout all reject out of `renderMermaidSvg`, and
 //      the failed state renders the plain fence with the original text one
 //      character unchanged.
 //   3. Other languages stay byte-identical, asserted here against the same
@@ -21,7 +21,7 @@
 // On the environment: the webui suite runs in Node with no jsdom, and
 // `renderToStaticMarkup` renders once without running effects. So the async
 // pipeline is driven directly against a stubbed `mermaid` module, the three
-// states are rendered as plain props of `WebuiMermaidBlock`, and the effect
+// states are rendered as plain props of `MermaidDiagramBlock`, and the effect
 // that wires them together in a browser is covered by
 // `test/webui-browser/transcript.spec.mjs` — the same split
 // `review-panel.test.tsx` documents for its component.
@@ -31,14 +31,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { WebuiMarkdown } from "../../src/client/features/transcript/ui/markdown.public.js";
+import { isMarkdownMermaidFence } from "../../src/client/features/markdown/contracts/markdown.js";
 import {
-  isWebuiMermaidFence,
-  readWebuiDocumentTheme,
-  renderWebuiMermaidSvg,
-  sanitizeWebuiMermaidSvg,
-  WebuiMermaidBlock,
-  type WebuiMermaidState,
-} from "../../src/client/features/transcript/ui/webui-mermaid.js";
+  readMermaidDocumentTheme,
+  renderMermaidSvg,
+  sanitizeMermaidSvg,
+  MermaidDiagramBlock,
+  type MermaidDiagramState,
+} from "../../src/client/features/markdown/ui/MermaidDiagram.public.js";
 import mermaid from "mermaid";
 
 // The real library needs a browser; every test below drives the stub. The
@@ -56,8 +56,8 @@ function render(source: string): string {
   return renderToStaticMarkup(createElement(WebuiMarkdown, { source }));
 }
 
-function renderBlock(state: WebuiMermaidState, text: string, lang?: string): string {
-  return renderToStaticMarkup(createElement(WebuiMermaidBlock, { state, text, lang }));
+function renderBlock(state: MermaidDiagramState, text: string, lang?: string): string {
+  return renderToStaticMarkup(createElement(MermaidDiagramBlock, { state, text, lang }));
 }
 
 /** The `<code>` element's inner HTML — the part a fallback must preserve. */
@@ -92,41 +92,41 @@ afterEach(() => {
 
 describe("which fences take the Mermaid branch", () => {
   it("recognises mermaid and mmd in any letter case", () => {
-    expect(isWebuiMermaidFence("mermaid")).toBe(true);
-    expect(isWebuiMermaidFence("mmd")).toBe(true);
-    expect(isWebuiMermaidFence("Mermaid")).toBe(true);
-    expect(isWebuiMermaidFence("MMD")).toBe(true);
+    expect(isMarkdownMermaidFence("mermaid")).toBe(true);
+    expect(isMarkdownMermaidFence("mmd")).toBe(true);
+    expect(isMarkdownMermaidFence("Mermaid")).toBe(true);
+    expect(isMarkdownMermaidFence("MMD")).toBe(true);
   });
 
   it("recognises a tag whose attributes were stripped to its first word", () => {
     // marked puts everything after the backticks in `token.lang`, so
     // ```mermaid title="a.mmd"``` arrives here as the bare language word.
-    expect(isWebuiMermaidFence("mermaid")).toBe(true);
+    expect(isMarkdownMermaidFence("mermaid")).toBe(true);
   });
 
   it("leaves every other fence language alone", () => {
-    expect(isWebuiMermaidFence("ts")).toBe(false);
-    expect(isWebuiMermaidFence("math")).toBe(false);
-    expect(isWebuiMermaidFence("notalanguage")).toBe(false);
-    expect(isWebuiMermaidFence(undefined)).toBe(false);
+    expect(isMarkdownMermaidFence("ts")).toBe(false);
+    expect(isMarkdownMermaidFence("math")).toBe(false);
+    expect(isMarkdownMermaidFence("notalanguage")).toBe(false);
+    expect(isMarkdownMermaidFence(undefined)).toBe(false);
   });
 });
 
-describe("renderWebuiMermaidSvg", () => {
+describe("renderMermaidSvg", () => {
   it("returns the library's SVG for a valid diagram", async () => {
     renderMock.mockResolvedValue({ svg: '<svg id="webui-mermaid-1"><g></g></svg>' } as never);
-    await expect(renderWebuiMermaidSvg("graph TD; A-->B;")).resolves.toContain("<svg");
+    await expect(renderMermaidSvg("graph TD; A-->B;")).resolves.toContain("<svg");
   });
 
   it("rejects an empty body without touching the library", async () => {
-    await expect(renderWebuiMermaidSvg("")).rejects.toThrow(/empty/iu);
-    await expect(renderWebuiMermaidSvg("   \n  \n")).rejects.toThrow(/empty/iu);
+    await expect(renderMermaidSvg("")).rejects.toThrow(/empty/iu);
+    await expect(renderMermaidSvg("   \n  \n")).rejects.toThrow(/empty/iu);
     expect(renderMock).not.toHaveBeenCalled();
   });
 
   it("rejects invalid syntax", async () => {
     renderMock.mockRejectedValue(new Error("Parse error"));
-    await expect(renderWebuiMermaidSvg("this is not a diagram @@")).rejects.toThrow(/Parse error/iu);
+    await expect(renderMermaidSvg("this is not a diagram @@")).rejects.toThrow(/Parse error/iu);
   });
 
   it("rejects a body that references a remote image, without touching the library", async () => {
@@ -139,7 +139,7 @@ describe("renderWebuiMermaidSvg", () => {
       "graph TD;\n  A@{img: 'https://evil.example/logo.png'} --> B;",
       'graph TD;\n  A@{img: "iconify:mdi:account"} --> B;',
     ]) {
-      await expect(renderWebuiMermaidSvg(body)).rejects.toThrow(/remote image/iu);
+      await expect(renderMermaidSvg(body)).rejects.toThrow(/remote image/iu);
     }
     expect(renderMock).not.toHaveBeenCalled();
   });
@@ -149,7 +149,7 @@ describe("renderWebuiMermaidSvg", () => {
     // above must not take the one image form that never touches the network.
     renderMock.mockResolvedValue({ svg: '<svg id="webui-mermaid-2"><g></g></svg>' } as never);
     await expect(
-      renderWebuiMermaidSvg("graph TD;\n  A@{img: 'data:image/svg+xml;base64,PHN2Zw=='} --> B;"),
+      renderMermaidSvg("graph TD;\n  A@{img: 'data:image/svg+xml;base64,PHN2Zw=='} --> B;"),
     ).resolves.toContain("<svg");
     expect(renderMock).toHaveBeenCalled();
   });
@@ -160,12 +160,12 @@ describe("renderWebuiMermaidSvg", () => {
     // unhandled rejection even though the assertion passes.
     renderMock.mockImplementation(() => new Promise(() => {}) as never);
     await expect(
-      renderWebuiMermaidSvg("graph TD; A-->B;", { timeoutMs: 20 }),
+      renderMermaidSvg("graph TD; A-->B;", { timeoutMs: 20 }),
     ).rejects.toThrow(/timed out after 20ms/iu);
   });
 });
 
-describe("WebuiMermaidBlock", () => {
+describe("MermaidDiagramBlock", () => {
   const body = "graph TD; A-->B;";
 
   it("shows the container and the raw diagram while pending, with no code block", () => {
@@ -280,7 +280,7 @@ describe("the SVG that reaches the DOM", () => {
       '<image xlink:href="javascript:fetch(4)"/>',
       "</svg>",
     ].join("");
-    const clean = sanitizeWebuiMermaidSvg(hostile);
+    const clean = sanitizeMermaidSvg(hostile);
     expect(clean).not.toContain("<script");
     expect(clean).not.toContain("onload");
     expect(clean).not.toContain("onclick");
@@ -291,7 +291,7 @@ describe("the SVG that reaches the DOM", () => {
 
   it("strips foreign documents, which can carry arbitrary HTML", () => {
     const withForeign = '<svg><foreignObject><body onload="x()"><script>y()</script></body></foreignObject><g/></svg>';
-    const clean = sanitizeWebuiMermaidSvg(withForeign);
+    const clean = sanitizeMermaidSvg(withForeign);
     expect(clean).not.toContain("foreignObject");
     expect(clean).not.toContain("<script");
     expect(clean).toContain("<g/>");
@@ -311,7 +311,7 @@ describe("the SVG that reaches the DOM", () => {
       '.z { background: url("data:image/svg+xml;base64,PHN2Zw=="); }',
       "</style></svg>",
     ].join("");
-    const clean = sanitizeWebuiMermaidSvg(styled);
+    const clean = sanitizeMermaidSvg(styled);
     expect(clean).not.toContain("@import");
     expect(clean).not.toContain("evil.example");
     expect(clean).toContain(".edge { fill: red; }");
@@ -321,7 +321,7 @@ describe("the SVG that reaches the DOM", () => {
 
   it("leaves an ordinary diagram untouched", () => {
     const plain = '<svg class="flowchart" viewBox="0 0 10 10"><g class="node"><text>开始</text></g></svg>';
-    expect(sanitizeWebuiMermaidSvg(plain)).toBe(plain);
+    expect(sanitizeMermaidSvg(plain)).toBe(plain);
   });
 });
 
@@ -332,10 +332,10 @@ describe("the theme the diagram is drawn with", () => {
     // theme through it. The fallback is what keeps a server render (or a
     // test) from throwing; the DOM path itself is covered by the browser
     // case, which draws the same diagram under both themes.
-    expect(readWebuiDocumentTheme(() => "dark")).toBe("dark");
-    expect(readWebuiDocumentTheme(() => "light")).toBe("light");
+    expect(readMermaidDocumentTheme(() => "dark")).toBe("dark");
+    expect(readMermaidDocumentTheme(() => "light")).toBe("light");
     expect(
-      readWebuiDocumentTheme(() => {
+      readMermaidDocumentTheme(() => {
         throw new Error("no document");
       }),
     ).toBe("light");

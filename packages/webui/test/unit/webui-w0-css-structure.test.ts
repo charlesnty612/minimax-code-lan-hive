@@ -876,7 +876,7 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
     const spark = shellRules.find((rule) => rule.body.includes("animation: webui-range-shine"));
     expect(spark?.context.some((entry) => /prefers-reduced-motion\s*:\s*no-preference/u.test(entry))).toBe(true);
 
-    // Six rules across the stylesheets the shell imports. Deleting one of
+    // Eight rules across the stylesheets the shell imports. Deleting one of
     // these is the failure mode this assertion exists for: the base rule would
     // keep animating for a user who asked for reduced motion. The exact list
     // is the point -- adding an animated rule without registering its override
@@ -886,7 +886,7 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
     // collapse their own duration tokens, so every surface that reads a
     // duration token stops moving at once. The rules below are the ones that
     // do not read a token.
-    expect(reducedMotion).toHaveLength(6);
+    expect(reducedMotion).toHaveLength(8);
     for (const rule of reducedMotion) {
       // Three ways to stop a motion, and all of them are the point. A rule
       // that names the property disables it outright; the motion foundations
@@ -916,6 +916,13 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // popup in the client slide. The fly-out surface is the same sheet: it
       // carries the same motion, so it carries the same override.
       ".webui-dropdown-popup, .webui-dropdown-popup.is-leaving, .webui-flyout-surface",
+      // Streaming reply runs and a live block's one-off entrance both read the
+      // shared surface duration, which already collapses; their reduced-motion
+      // rule names the animation explicitly so a run never flashes.
+      ".webui-markdown [data-webui-reply-run][data-webui-reveal], .webui-markdown-block-enter",
+      // The legacy streaming-text fade keeps its own override alongside its
+      // retained keyframe until the old renderer is removed.
+      ".webui-markdown-stream-new",
       // The shared motion foundation stops its loading pulse after one pass.
       ".webui-motion-loading",
       // The TurnNavigator jump: the destination message flashes once, so
@@ -997,6 +1004,9 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // The shared feedback family's spinner: the busy state turns while it
       // waits, so it is a declared animation of its own.
       "webui-feedback-spin",
+      // Streaming reply runs fade in per reveal slot, and a first-inserted
+      // block fades once, both through this keyframe.
+      "webui-markdown-reveal-fade",
       // Streaming assistant text fades only newly appended characters in;
       // recorded as a distinct effect in the motion inventory.
       "webui-markdown-stream-reveal",

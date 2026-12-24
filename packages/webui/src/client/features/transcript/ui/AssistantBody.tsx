@@ -9,7 +9,7 @@ import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiDisclosure, WebuiMotionSlot } from "../../../ui/page.js";
 import { WebuiFileMedia, WebuiMarkdown } from "./markdown.public.js";
 import { basenamePath } from "../../../projection/common/paths.js";
-import { parseWebuiMessageFileReference, type WebuiMessageFileReference } from "../projection/message-file-reference.js";
+import { parseMarkdownFileReference, type MarkdownFileReference } from "../../markdown/contracts/file-reference.js";
 import { webuiActivitySummary } from "../projection/tool-projection.js";
 import { MessageAttachments, type MessageAttachment } from "./MessageAttachments.js";
 import type { WebuiTurnDiffView } from "../../../../shared/contracts/session.js";
@@ -41,7 +41,7 @@ function renderActivityParts(
   authoritativeDiffAvailable: boolean,
   processExpanded: boolean,
   processingStartedAtMs?: number,
-  onOpenFile?: (reference: WebuiMessageFileReference) => void,
+  onOpenFile?: (reference: MarkdownFileReference) => void,
   workspaceDir?: string,
   collapsedVisiblePart?: WebuiTranscriptActivityPart,
   collapseNestedThinking = false,
@@ -117,14 +117,14 @@ function renderActivityParts(
 function WebuiDeliveredAssets({ assets, workspaceDir, onOpenFile }: {
   readonly assets: readonly Record<string, unknown>[];
   readonly workspaceDir?: string;
-  readonly onOpenFile?: (reference: WebuiMessageFileReference) => void;
+  readonly onOpenFile?: (reference: MarkdownFileReference) => void;
 }): ReactElement | null {
   if (assets.length === 0) return null;
   return <WebuiStack as="ul" gap="small" className="webui-delivered-assets" data-testid="delivered-assets-list">{assets.map((asset, index) => {
     const src = typeof asset.src === "string" ? asset.src : "";
     const name = String(asset.name ?? (basenamePath(src) || "文件"));
     const caption = typeof asset.caption === "string" && asset.caption !== name ? asset.caption : undefined;
-    const reference = src ? parseWebuiMessageFileReference(src, workspaceDir) : undefined;
+    const reference = src ? parseMarkdownFileReference(src, workspaceDir) : undefined;
     const label = <WebuiInline as="span" inline gap="tight"><span className="webui-delivered-asset-icon" aria-hidden="true"><WebuiIconFileForName fileName={src} /></span><span>{name}</span></WebuiInline>;
     return <li key={`${src}-${index}`} className="webui-delivered-asset" data-deleted={asset.deleted === true ? "true" : undefined}>{reference && onOpenFile ? <a className="webui-message-file-link" href={reference.path} title={reference.path} data-webui-file-reference={reference.path} onClick={(event) => { event.preventDefault(); onOpenFile(reference); }}>{label}</a> : <span>{label}</span>}{caption ? <span className="webui-delivered-asset-caption"> — {caption}</span> : null}{asset.deleted === true ? <span className="webui-delivered-asset-deleted">已删除</span> : null}{reference ? <WebuiFileMedia path={reference.path} /> : null}</li>;
   })}</WebuiStack>;
@@ -206,7 +206,7 @@ export function WebuiAssistantBody({
   readonly messageId: string;
   readonly sessionId?: string;
   readonly workspaceDir?: string;
-  readonly onOpenFile?: (reference: WebuiMessageFileReference) => void;
+  readonly onOpenFile?: (reference: MarkdownFileReference) => void;
   readonly onOpenTurnReview?: (view: WebuiTurnDiffView, selectedPath?: string) => void;
   readonly assistantMessageId?: string;
   readonly turnId?: string;
