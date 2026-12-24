@@ -43,6 +43,10 @@ function decodeEntities(value: string): string {
 }
 
 describe("markdown code fence highlighting (C-1)", () => {
+  it("renders streaming text in server markup without effects", () => {
+    const html = renderToStaticMarkup(createElement(WebuiMarkdown, { source: "合成首段。", streaming: true }));
+    expect(html).toContain("合成首段。");
+  });
   it("renders a registered language with hljs markup on the code element", () => {
     const markup = render("```ts\nconst answer = 42;\nreturn answer;\n```");
     expect(markup).toContain('<code class="hljs language-ts" data-language="ts">');

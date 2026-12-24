@@ -348,6 +348,11 @@ function revealWholeText(
   );
 }
 
+function revealElement(element: ReactNode, key: string, start: number, length: number, reveal: readonly WebuiStreamRevealRange[] | undefined): ReactNode {
+  const range = reveal?.find((item) => item.start < start + length && item.end > start);
+  return range ? <span key={key} className="webui-markdown-stream-new" data-webui-markdown-stream="new">{element}</span> : element;
+}
+
 function revealInlineText(
   text: string,
   rawText: string,
@@ -407,7 +412,7 @@ function inline(
       const reference = onOpenFile ? parseInlineFileReference(token.text, workspaceDir) : undefined;
       const contentStart = raw ? Math.max(0, raw.indexOf(token.text)) : 0;
       return reference
-        ? fileReferenceAnchor(key, token.text, reference, onOpenFile!)
+        ? revealElement(fileReferenceAnchor(key, token.text, reference, onOpenFile!), key, tokenStart, raw.length, reveal)
         : <code key={key}>{revealWholeText(token.text, tokenStart + contentStart, reveal)}</code>;
     }
     if (token.type === "webuiMath") {
@@ -431,7 +436,7 @@ function inline(
       const previousToken = tokens?.[index - 1];
       const hasExistingIcon = previousToken?.type === "text" && (previousToken as Token & { readonly text: string }).text.trim() === fileIcon;
       return fileReference || isSafeWebuiMarkdownHref(token.href) ? (
-        fileReference ? fileReferenceAnchor(key, token.href, fileReference, onOpenFile!, !hasExistingIcon) : <a key={key} href={token.href} rel="noreferrer">
+        fileReference ? revealElement(fileReferenceAnchor(key, token.href, fileReference, onOpenFile!, !hasExistingIcon), key, tokenStart, raw.length, reveal) : <a key={key} href={token.href} rel="noreferrer">
           {/* The label was tokenized by marked already. Re-lexing it here would
               re-emit an autolink inside this anchor — `<a>` inside `<a>`. */}
           {inline(token.tokens, onOpenFile, workspaceDir, false, raw, tokenStart, reveal)}
@@ -450,7 +455,7 @@ function inline(
       const file = token as Token & { readonly text: string; readonly href: string };
       const reference = onOpenFile ? parseWebuiMessageFileReference(file.href, workspaceDir) : undefined;
       return reference
-        ? fileReferenceAnchor(key, file.href, reference, onOpenFile!)
+        ? revealElement(fileReferenceAnchor(key, file.href, reference, onOpenFile!), key, tokenStart, raw.length, reveal)
         : <span key={key}>{file.text}</span>;
     }
     if (token.type === "br") return <br key={key} />;
@@ -735,21 +740,53 @@ const WebuiMarkdownContent = memo(
 );
 
 export const WebuiStreamInterruptedContext = createContext(false);
+export const WebuiStreamResumeTextContext = createContext<readonly string[]>([]);
+export const WebuiStreamFinishContext = createContext<{ readonly expiresAt: number; readonly previous: readonly string[] } | undefined>(undefined);
+
+// Hold a possibly incomplete renderer-owned asset tag until it can be
+// classified. Literal examples inside Markdown code remain ordinary text.
+function visibleStreamSource(source: string): string {
+  const names = ["deliver-assets", "deliver_assets", "image-gallery", "media"];
+  let fence = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    if (source[index] === "`" && source[index - 1] !== "\\") {
+      let end = index;
+      while (source[end] === "`") end += 1;
+      const count = end - index;
+      if (fence === 0) fence = count;
+      else if (fence === count) fence = 0;
+      index = end - 1;
+      continue;
+    }
+    if (fence !== 0 || source[index] !== "<" || source[index - 1] === "\\") continue;
+    const tail = source.slice(index + 1).toLowerCase();
+    if (names.some((name) => name.startsWith(tail) || (tail.startsWith(name) && /^(?:\s|>|\/|$)/u.test(tail.slice(name.length))))) {
+      return source.slice(0, index);
+    }
+  }
+  return source;
+}
 
 export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ...props }: WebuiMarkdownViewProps): ReactElement {
   const interrupted = useContext(WebuiStreamInterruptedContext);
-  const initialSource = streaming ? "" : props.source;
+  const resumedText = useContext(WebuiStreamResumeTextContext);
+  const finish = useContext(WebuiStreamFinishContext);
+  const targetSource = streaming ? visibleStreamSource(props.source) : props.source;
+  const finishing = !streaming && !interrupted && finish !== undefined && Date.now() < finish.expiresAt;
+  const priorText = finishing ? finish.previous : resumedText;
+  const resumePrefix = priorText.filter((text) => text && targetSource.startsWith(text)).sort((a, b) => b.length - a.length)[0] ?? "";
+  const initialSource = (streaming || finishing) && typeof window !== "undefined" ? resumePrefix : targetSource;
   const [paintedSource, setPaintedSource] = useState(initialSource);
   const [revealRanges, setRevealRanges] =
     useState<readonly WebuiStreamRevealRange[]>(NO_STREAM_REVEAL);
   const paintedSourceRef = useRef(initialSource);
-  const wasStreaming = useRef(streaming);
+  const wasStreaming = useRef(streaming || finishing);
   const revealRangesRef = useRef<readonly ActiveWebuiStreamRevealRange[]>([]);
-  const latestSource = useRef(props.source);
+  const latestSource = useRef(targetSource);
   const pendingFrame = useRef<number>();
   const revealCleanupTimer = useRef<ReturnType<typeof setTimeout>>();
   const nextRevealId = useRef(0);
-  latestSource.current = props.source;
+  latestSource.current = targetSource;
 
   function clearReveal(): void {
     if (revealCleanupTimer.current !== undefined) {
@@ -826,9 +863,9 @@ export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ..
       // Normal completion can arrive before the last scheduled paint. Keep its
       // reveal alive; a user stop instead settles immediately.
       if (wasStreaming.current && !interrupted) {
-        if (props.source !== paintedSourceRef.current) commitSource(props.source, true);
+        if (targetSource !== paintedSourceRef.current) commitSource(targetSource, true);
       } else {
-        commitSource(props.source, false);
+        commitSource(targetSource, false);
       }
     } else if (pendingFrame.current === undefined) {
       // 同一绘制机会内合并网络分片；新分片不重置待执行帧，持续输出也不会饿死渲染。
@@ -838,7 +875,7 @@ export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ..
       });
     }
     wasStreaming.current = streaming;
-  }, [props.source, streaming, interrupted]);
+  }, [targetSource, streaming, interrupted]);
   useEffect(() => () => {
     if (pendingFrame.current !== undefined) cancelAnimationFrame(pendingFrame.current);
     pendingFrame.current = undefined;
@@ -846,8 +883,8 @@ export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ..
     revealCleanupTimer.current = undefined;
   }, []);
   // 完成、替换和截断立即显示权威文本，不等待下一次绘制。
-  const canPaint = props.source.startsWith(paintedSource) && !interrupted;
-  const source = canPaint && (streaming || wasStreaming.current) ? paintedSource : props.source;
+  const canPaint = targetSource.startsWith(paintedSource) && !interrupted;
+  const source = canPaint && (streaming || wasStreaming.current) ? paintedSource : targetSource;
   const reveal = canPaint ? revealRanges : NO_STREAM_REVEAL;
   return <WebuiMarkdownContent {...props} source={source} reveal={reveal} />;
 });

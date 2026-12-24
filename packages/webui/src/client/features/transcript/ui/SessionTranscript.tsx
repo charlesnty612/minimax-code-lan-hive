@@ -31,7 +31,7 @@ import {
   transcriptViewport,
   useWebuiTranscriptScroll,
 } from "../bindings/use-transcript-scroll.js";
-import { WebuiStreamInterruptedContext, WebuiWorkspaceFileUrlProvider } from "./markdown.public.js";
+import { WebuiStreamFinishContext, WebuiStreamInterruptedContext, WebuiStreamResumeTextContext, WebuiWorkspaceFileUrlProvider } from "./markdown.public.js";
 import { WebuiButton } from "../../../ui/button.js";
 
 import { FeedbackBusy, FeedbackEmpty, FeedbackLiveRegion } from "../../../ui/feedback.js";
@@ -184,6 +184,30 @@ function WebuiSessionTranscriptView({
   useWebuiToastError(error === undefined ? undefined : `Unable to load messages: ${error}`);
   const transcriptRef = useRef<HTMLElement | null>(null);
   const stream = useWebuiSessionStream(sessionId);
+  const previousStream = useRef({ sessionId, phase: stream.phase, messages: stream.messages });
+  const finish = useRef<{ sessionId: string; expiresAt: number; messages: typeof stream.messages }>();
+  if (previousStream.current.sessionId !== sessionId) {
+    previousStream.current = { sessionId, phase: stream.phase, messages: stream.messages };
+    finish.current = undefined;
+  } else if (previousStream.current.phase === "streaming" && stream.phase === "done" && stream.status !== "aborted") {
+    finish.current = { sessionId, expiresAt: Date.now() + 250, messages: previousStream.current.messages };
+  }
+  useEffect(() => {
+    previousStream.current = { sessionId, phase: stream.phase, messages: stream.messages };
+  }, [sessionId, stream.phase, stream.messages]);
+  // Existing stream text is already read when the user returns to a session.
+  // Preserve it as the initial paint while still revealing subsequent chunks.
+  const entryStream = useRef({ sessionId, messages: stream.messages, groups: new Map<string, readonly string[]>() });
+  if (entryStream.current.sessionId !== sessionId) entryStream.current = { sessionId, messages: stream.messages, groups: new Map() };
+  const resumeText = (group: WebuiTranscriptGroup): readonly string[] => {
+    const cached = entryStream.current.groups.get(group.messageId);
+    if (cached) return cached;
+    const text = entryStream.current.messages
+      .filter((message) => group.items.some((item) => item.messageId === message.id))
+      .flatMap((message) => [message.answer, message.thinking, ...(message.parts ?? []).map((part) => typeof part.content === "string" ? part.content : "")]);
+    entryStream.current.groups.set(group.messageId, text);
+    return text;
+  };
   const streamPhase = stream.phase;
   // The plan file is a MESSAGE in the transcript, not a floating card: the
   // it is rendered as the footer of the turn that wrote the plan. It lives
@@ -329,7 +353,7 @@ function WebuiSessionTranscriptView({
   ) : undefined;
 
   return (
-    <WebuiStreamInterruptedContext.Provider value={stream.status === "aborted"}>
+    <WebuiStreamInterruptedContext.Provider value={(stream.phase === "done" && stream.status === "aborted") || stream.phase === "error" || stream.phase === "refused"}>
     <WebuiWorkspaceFileUrlProvider build={buildFileUrl}>
     <section
       ref={transcriptRef}
@@ -375,6 +399,11 @@ function WebuiSessionTranscriptView({
               />
             ) : null}
             {messageView ? (
+              <WebuiStreamResumeTextContext.Provider value={resumeText(group)}>
+              <WebuiStreamFinishContext.Provider value={finish.current && finish.current.sessionId === sessionId && finish.current.messages.some((message) => group.items.some((item) => item.messageId === message.id)) ? {
+                expiresAt: finish.current.expiresAt,
+                previous: finish.current.messages.filter((message) => group.items.some((item) => item.messageId === message.id)).flatMap((message) => [message.answer, message.thinking, ...(message.parts ?? []).map((part) => typeof part.content === "string" ? part.content : "")]),
+              } : undefined}>
               <MessageItem
                 view={messageView}
                 wallClockDurationMs={group.wallClockDurationMs}
@@ -383,6 +412,8 @@ function WebuiSessionTranscriptView({
                 onOpenFile={onOpenFile}
                 onOpenTurnReview={onOpenTurnReview}
               />
+              </WebuiStreamFinishContext.Provider>
+              </WebuiStreamResumeTextContext.Provider>
             ) : null}
               {messageView?.role === "assistant" && planAnchorMessageId !== undefined &&
               group.items.some((item) => item.messageId === planAnchorMessageId) ? (

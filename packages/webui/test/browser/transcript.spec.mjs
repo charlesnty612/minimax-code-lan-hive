@@ -930,6 +930,16 @@ test("streaming text fades only newly appended content and settles visibly when 
       agent_message_chunk: { msg_id: "fade-live", msg_content: "最终一段完整显示。" },
     });
     frame("[DONE]");
+    const finalFrames = [];
+    const finalStart = performance.now();
+    await new Promise((resolve) => {
+      const sample = () => {
+        finalFrames.push({ opacity: minOpacity(), text: bodyOf()?.textContent ?? "" });
+        if (performance.now() - finalStart < 260) requestAnimationFrame(sample);
+        else resolve();
+      };
+      requestAnimationFrame(sample);
+    });
     await waitFor(
       () => (bodyOf()?.textContent ?? "").includes("最终一段完整显示。"),
       "final chunk",
@@ -948,6 +958,7 @@ test("streaming text fades only newly appended content and settles visibly when 
       maxActiveSpans,
       bulk,
       completed,
+      finalFrames,
     };
   });
 
@@ -979,6 +990,7 @@ test("streaming text fades only newly appended content and settles visibly when 
   expect(result.bulk.text).toContain("批量分片 29：保持节点数量有界。");
   // The final chunk lands with DONE and is fully visible; no reveal span lingers.
   expect(result.completed.text).toContain("最终一段完整显示。");
+  expect(result.finalFrames.some((entry) => entry.text.includes("最终一段完整显示。") && entry.opacity < 0.95)).toBe(true);
   await attachJsonEvidence("stream-fade-frames.json", {
     markdownFrames: result.markdownFrames,
     maxActiveSpans: result.maxActiveSpans,
@@ -1107,4 +1119,156 @@ test("interrupted streaming reveals all streamed text without a lingering fade",
   expect(result.text).toContain("先输出一段文字。");
   expect(result.text).toContain("中断前的最后一段文字。");
   expect(result.opacity).toBe(1);
+});
+
+test("ordered streamed thinking and quick asset reply stay soft across completion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Synthetic stream with file");
+  await page.evaluate(() => {
+    const emit = (message) => window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message", agent_message: message }) });
+    window.__fadeEmit = emit;
+    window.__fadeSamples = [];
+    const sample = () => {
+      const body = document.querySelector('[data-webui-assistant-body="synthetic-fade"]');
+      const spans = [...(body?.querySelectorAll('[data-webui-markdown-stream="new"]') ?? [])];
+      window.__fadeSamples.push({ text: body?.textContent ?? "", opacity: spans.length ? Math.min(...spans.map((el) => Number(getComputedStyle(el).opacity))) : 1, thinking: spans.some((el) => Boolean(el.closest('[data-webui-thinking-block]'))), fileFading: spans.some((el) => el.textContent?.includes("report.md") && Number(getComputedStyle(el).opacity) < 0.95) });
+      if (window.__fadeSamples.length < 400) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+    emit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }] });
+  });
+  const body = page.locator('[data-webui-assistant-body="synthetic-fade"]');
+  await expect(body).toContainText("先分析问题。");
+  await expect.poll(() => page.evaluate(() => window.__fadeSamples.some((sample) => sample.thinking && sample.opacity < 0.95))).toBe(true);
+  await page.waitForTimeout(260);
+  const thinking = body.locator('[data-webui-thinking-block]').first();
+  await thinking.locator('[data-webui-thinking]').click();
+  await thinking.locator('[data-webui-thinking]').click();
+  await expect(thinking.locator('[data-webui-markdown-stream="new"]')).toHaveCount(0);
+  await page.evaluate(() => window.__fadeEmit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }, { id: "reply", type: "text", content: "完成" }] }));
+  await expect(body).toContainText("完成");
+  const answer = body.locator('[data-webui-message-kind="assistant"]').last();
+  const early = await answer.screenshot({ animations: "allow" });
+  await page.waitForTimeout(240);
+  const settled = await answer.screenshot({ animations: "allow" });
+  await test.info().attach("answer-early.png", { body: early, contentType: "image/png" });
+  await test.info().attach("answer-settled.png", { body: settled, contentType: "image/png" });
+  const changedPixels = await page.evaluate(async ([a, b]) => {
+    const decode = async (base64) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+    const [first, second] = await Promise.all([decode(a), decode(b)]);
+    if (first.width !== second.width || first.height !== second.height) throw new Error("answer geometry changed");
+    const canvas = document.createElement("canvas");
+    canvas.width = first.width; canvas.height = first.height;
+    const context = canvas.getContext("2d");
+    context.drawImage(first, 0, 0);
+    const before = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(second, 0, 0);
+    const after = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let changed = 0;
+    for (let i = 0; i < before.length; i += 4) if (before[i] !== after[i] || before[i + 1] !== after[i + 1] || before[i + 2] !== after[i + 2]) changed += 1;
+    return changed;
+  }, [early.toString("base64"), settled.toString("base64")]);
+  expect(changedPixels).toBeGreaterThan(10);
+  await page.evaluate(() => window.__fadeEmit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }, { id: "reply", type: "text", content: "完成，查看 `report.md`。<deliver-assets><media src=\"/synthetic/" }] }));
+  await page.waitForTimeout(83);
+  expect(await body.textContent()).not.toMatch(/deliver-assets|<media/u);
+  await page.evaluate(() => {
+    window.__fadeEmit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }, { id: "reply", type: "text", content: '完成，查看 `report.md`。<deliver-assets><media src="/synthetic/report.md" name="report.md" /></deliver-assets>' }] });
+    window.__fixture.emitStream("A", { dataJson: "[DONE]" });
+  });
+  await expect(body).toContainText("report.md");
+  await expect(body.getByTestId("delivered-assets-list")).toBeVisible();
+  await page.waitForTimeout(300);
+  const samples = await page.evaluate(() => window.__fadeSamples);
+  expect(samples.some((sample) => sample.text.includes("完成") && sample.opacity < 0.95)).toBe(true);
+  expect(samples.some((sample) => sample.fileFading)).toBe(true);
+  expect(samples.every((sample) => !sample.text.includes("<deliver-assets") && !sample.text.includes("<media"))).toBe(true);
+  await attachJsonEvidence("ordered-stream-samples.json", { changedPixels, samples });
+});
+
+test("returning to an active session does not replay old text", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Switch while streaming");
+  await page.evaluate(() => window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "switch-fade", msg_content: "旧内容保持稳定。" } }) }));
+  await expect(page.getByText("旧内容保持稳定。")).toBeVisible();
+  await page.waitForTimeout(300);
+  await switchSession(page, "B");
+  await expect(page.getByText("History B synthetic")).toBeVisible();
+  await page.evaluate(() => {
+    window.__replayed = false;
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('[data-webui-assistant-body="switch-fade"] [data-webui-markdown-stream="new"]')) window.__replayed = true;
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.__fadeObserver = observer;
+  });
+  await switchSession(page, "A");
+  await expect(page.getByText("旧内容保持稳定。")).toBeVisible();
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => { window.__fadeObserver.disconnect(); return window.__replayed; })).toBe(false);
+  const appendFaded = await page.evaluate(async () => {
+    window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "switch-fade", msg_content: "新内容继续。" } }) });
+    return await new Promise((resolve) => {
+      const started = performance.now();
+      const sample = () => {
+        const span = document.querySelector('[data-webui-assistant-body="switch-fade"] [data-webui-markdown-stream="new"]');
+        if (span && Number(getComputedStyle(span).opacity) < 0.95) return resolve(true);
+        if (performance.now() - started > 1000) return resolve(false);
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+  });
+  expect(appendFaded).toBe(true);
+  await expect(page.getByText("旧内容保持稳定。新内容继续。")).toBeVisible();
+});
+
+test("stop control settles an active reveal without replay", async ({ page }) => {
+  await openApp(page);
+  await startTurn(page, "A", "Stop a synthetic stream");
+  await page.evaluate(() => window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "stop-fade", msg_content: "停止前的合成文字。" } }) }));
+  const body = page.locator('[data-webui-assistant-body="stop-fade"]');
+  await expect(body).toContainText("停止前的合成文字。");
+  await page.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(body).toContainText("停止前的合成文字。");
+  await expect(body.locator('[data-webui-markdown-stream="new"]')).toHaveCount(0);
+});
+
+test("first answer arriving with DONE fades after thinking", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Quick synthetic answer");
+  await page.evaluate(() => window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "quick-first", thinking_content: "先分析。" } }) }));
+  await expect(page.locator('[data-webui-assistant-body="quick-first"]')).toContainText("先分析。");
+  const faded = await page.evaluate(async () => {
+    window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "quick-first", msg_content: "完成短句。" } }) });
+    window.__fixture.emitStream("A", { dataJson: "[DONE]" });
+    return await new Promise((resolve) => {
+      const started = performance.now();
+      const sample = () => {
+        const span = document.querySelector('[data-webui-assistant-body="quick-first"] [data-webui-message-kind="assistant"] [data-webui-markdown-stream="new"]');
+        if (span && Number(getComputedStyle(span).opacity) < 0.95) return resolve(true);
+        if (performance.now() - started > 800) return resolve(false);
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+  });
+  expect(faded).toBe(true);
+  await expect(page.locator('[data-webui-assistant-body="quick-first"]')).toContainText("完成短句。");
+});
+
+test("ordinary text and inline code survive ambiguous asset prefixes", async ({ page }) => {
+  await openApp(page);
+  await startTurn(page, "A", "Ordinary synthetic text");
+  const emit = (chunk) => page.evaluate((value) => window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "plain-prefix", msg_content: value } }) }), chunk);
+  await emit("数字 2 < 3，代码 `<media`，普通内容 <del");
+  await emit("ight 继续显示。");
+  const body = page.locator('[data-webui-assistant-body="plain-prefix"]');
+  await expect(body).toContainText("数字 2 < 3，代码 <media，普通内容 <delight 继续显示。");
+  await page.evaluate(() => window.__fixture.emitStream("A", { dataJson: "[DONE]" }));
+  await expect(body).toContainText("<delight 继续显示。");
 });
