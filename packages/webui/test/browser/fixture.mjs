@@ -35,6 +35,7 @@ export function installFixtureTransport() {
   // fallback), so existing rail specs keep exercising that path; a spec that
   // seeds it gets the real `getSidebarState`/pin/order operations.
   let sidebarState;
+  let sessionPageSize;
   const child = {
     sessionId: "C",
     agentName: "synthetic-C",
@@ -669,7 +670,13 @@ export function installFixtureTransport() {
     if (responses.has(operation)) return clone(responses.get(operation));
     if (unanswered.has(operation)) return {};
     if (sidebarState) {
-      if (operation === "getSidebarState") return clone(sidebarState);
+      if (operation === "getSidebarState") {
+        const state = clone(sidebarState);
+        for (const pin of state.pins) {
+          if (pin.item_type === "session" && archivedIds.includes(pin.id)) delete pin.session;
+        }
+        return state;
+      }
       if (operation === "updateSidebarSection") {
         const sectionId = String(body?.section ?? "");
         const section = sidebarState.sections.sections.find(
@@ -775,6 +782,12 @@ export function installFixtureTransport() {
         };
       }
       if (body?.includeArchived) return { sessions, hasMore: false };
+      if (sessionPageSize) {
+        const active = sessions.filter((item) => !archivedIds.includes(item.sessionId));
+        const offset = Number(body?.cursor || 0);
+        const next = offset + sessionPageSize;
+        return { sessions: active.slice(offset, next), hasMore: next < active.length, ...(next < active.length ? { nextCursor: String(next) } : {}) };
+      }
       return {
         sessions: sessions.filter((item) => !archivedIds.includes(item.sessionId)),
         hasMore: false,
@@ -1639,6 +1652,7 @@ export function installFixtureTransport() {
      */
     allowOperation(operation) { refusals.delete(operation); },
     setSessions(next) { sessions.splice(0, sessions.length, ...clone(next)); },
+    setSessionPageSize(size) { sessionPageSize = size; },
     setProjects(next) { projects = clone(next); },
     /** Opt in to the runtime sidebar operations with a pinned/sections state. */
     setSidebarState(next) { sidebarState = clone(next); },

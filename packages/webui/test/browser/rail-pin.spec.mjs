@@ -46,6 +46,44 @@ function sessionRow(page, sessionId) {
   return page.locator(`[data-webui-session-link="${sessionId}"]`);
 }
 
+test("pinned rows survive catalog pagination and archive in runtime order", async ({ page }) => {
+  await configureFixture(page, () => {
+    const workspaceDir = "/synthetic/paged";
+    const sessions = Array.from({ length: 204 }, (_, index) => ({
+      sessionId: `paged-${index}`, agentName: "main", title: `Paged ${index}`,
+      workspaceDir, createdAt: 204 - index, updatedAt: 204 - index,
+    }));
+    const project = { projectId: 1, projectKind: "workspace", workspaceDir, pinned: true, hidden: false, orderIndex: 0, recentAtMs: 204, latestActivityAtMs: 204, sessionCount: 204 };
+    window.__fixture.setSessions(sessions);
+    window.__fixture.setSessionPageSize(200);
+    window.__fixture.setProjects([project, { ...project, projectId: 2, workspaceDir: "/synthetic/other", pinned: false, sessionCount: 0 }]);
+    window.__fixture.setSidebarState({
+      pins: [
+        { item_type: "session", id: "paged-201", session: sessions[201] },
+        { item_type: "project", id: workspaceDir, project_key: `workspace:${workspaceDir}`, project },
+        ...[0, 202, 203].map((i) => ({ item_type: "session", id: `paged-${i}`, session: sessions[i] })),
+      ],
+      sections: { sections: [], assignments: {}, projectAssignments: {}, collapsed: {}, sessionOrder: {}, pinnedFrom: { sessions: {}, projects: {} }, blockOrder: ["pinned"], imported: true },
+    });
+  });
+  await openApp(page);
+  const rows = page.locator("[data-webui-pinned-order-item]");
+  const ids = () => rows.evaluateAll((nodes) => nodes.map((node) =>
+    node.getAttribute("data-webui-pinned-order-item") === "project"
+      ? node.querySelector("[data-webui-project-link]")?.getAttribute("data-webui-project-link")
+      : node.querySelector("[data-webui-session-link]")?.getAttribute("data-webui-session-link")));
+  const expected = ["paged-201", "/synthetic/paged", "paged-0", "paged-202", "paged-203"];
+  await expect.poll(ids).toEqual(expected);
+  expect(await page.evaluate(() => window.__fixture.requests.filter((r) => r.operation === "listSessions" && !r.body?.onlyArchived).map((r) => r.body?.cursor ?? null))).toEqual([null]);
+  await page.getByRole("button", { name: "显示更多项目" }).click();
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.some((r) => r.operation === "listSessions" && r.body?.cursor))).toBe(true);
+  await expect.poll(ids).toEqual(expected);
+  await sessionRow(page, "paged-201").first().click({ button: "right", position: { x: 40, y: 16 } });
+  await page.getByRole("menuitem", { name: "归档", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__fixture.archived())).toEqual(["paged-201"]);
+  await expect.poll(ids).toEqual(expected.slice(1));
+});
+
 /**
  * The row element, which holds both the link and the hover-only action strip.
  *
