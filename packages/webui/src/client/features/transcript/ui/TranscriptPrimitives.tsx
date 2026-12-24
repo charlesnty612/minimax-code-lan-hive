@@ -7,7 +7,7 @@
 // `WebuiToolRow` stays private — it is a non-exported helper used only by
 // `WebuiToolResults`.
 
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { IconBrowser, IconBrain, IconCode, IconFile, IconHammer, IconHexagon, IconListCheck, IconMusic, IconPhoto, IconRobot, IconSearch, IconSquares, IconTarget, IconTerminal2, IconVideo, IconWorld } from "@tabler/icons-react";
 import { ActivityIndicator } from "./ActivityIndicator.js";
 import {
@@ -15,7 +15,7 @@ import {
   WebuiIconDiffFile,
   WebuiIconDiffSummary,
 } from "../../../shell/icons.js";
-import { WebuiMarkdown } from "./markdown.public.js";
+import { WEBUI_STREAM_REVEAL_WINDOW_MS, WebuiMarkdown, WebuiStreamInterruptedContext } from "./markdown.public.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiDisclosure, WebuiMotionSlot } from "../../../ui/page.js";
@@ -409,18 +409,27 @@ export function WebuiTurnProcess({
   // folded: the turn keeps streaming, and the stream must not keep folding the
   // process back open under the reader's hand.
   const [expanded, setExpanded] = useState(initiallyExpanded);
+  const interrupted = useContext(WebuiStreamInterruptedContext);
   const [readerChoice, setReaderChoice] = useState<boolean | undefined>(undefined);
   const disclosureId = useId();
   const wasActive = useRef(active);
   useEffect(() => {
     // A settled turn folds its process away again: the answer is what the
     // reader came for, and the choice made during the turn goes with it.
+    let timer: ReturnType<typeof setTimeout> | undefined;
     if (wasActive.current && !active) {
-      setExpanded(false);
-      setReaderChoice(undefined);
+      // Keep the live answer mounted until its last reveal has settled; folding
+      // moves it to a different subtree and would otherwise restart the fade.
+      const collapse = () => {
+        setExpanded(false);
+        setReaderChoice(undefined);
+      };
+      if (interrupted) collapse();
+      else timer = setTimeout(collapse, WEBUI_STREAM_REVEAL_WINDOW_MS);
     }
     wasActive.current = active;
-  }, [active]);
+    return () => { if (timer !== undefined) clearTimeout(timer); };
+  }, [active, interrupted]);
   const canToggle = hasExpandableContent && !forceExpanded && !disabled;
   const contentExpanded = forceExpanded || disabled || (readerChoice ?? (active || expanded));
   const [, forceTick] = useState(0);

@@ -300,7 +300,7 @@ interface ActiveWebuiStreamRevealRange extends WebuiStreamRevealRange {
 const NO_STREAM_REVEAL: readonly WebuiStreamRevealRange[] = [];
 
 /** How long a freshly appended range stays marked; the fade itself is 180ms. */
-const STREAM_REVEAL_CLEANUP_MS = 220;
+export const WEBUI_STREAM_REVEAL_WINDOW_MS = 220;
 
 function normalizeMarkdownSource(source: string): string {
   const fileBullet = /^(\s*(?:[-*+]\s+|\d+[.)]\s+)?[^\n]*?)\[([^\]\n]+)\]\s*\r?\n\s*\(((?:\/[^\r\n()]+)|(?:[A-Za-z]:[\\/][^\r\n()]+))\)[ \t]*(?:[—-][ \t]*([^\r\n]+)|\r?\n\s*[—-]\s*([^\r\n]+))?/gmu;
@@ -774,7 +774,7 @@ export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ..
   const targetSource = streaming ? visibleStreamSource(props.source) : props.source;
   const finishing = !streaming && !interrupted && finish !== undefined && Date.now() < finish.expiresAt;
   const priorText = finishing ? finish.previous : resumedText;
-  const resumePrefix = priorText.filter((text) => text && targetSource.startsWith(text)).sort((a, b) => b.length - a.length)[0] ?? "";
+  const resumePrefix = priorText.map((text) => visibleStreamSource(text).trim()).filter((text) => text && targetSource.startsWith(text)).sort((a, b) => b.length - a.length)[0] ?? "";
   const initialSource = (streaming || finishing) && typeof window !== "undefined" ? resumePrefix : targetSource;
   const [paintedSource, setPaintedSource] = useState(initialSource);
   const [revealRanges, setRevealRanges] =
@@ -848,7 +848,7 @@ export const WebuiMarkdown = memo(function WebuiMarkdown({ streaming = false, ..
         id: (nextRevealId.current += 1),
         start: previousNormalized.length,
         end: nextNormalized.length,
-        expiresAt: now + STREAM_REVEAL_CLEANUP_MS,
+        expiresAt: now + WEBUI_STREAM_REVEAL_WINDOW_MS,
       },
     ];
     revealRangesRef.current = nextRanges;

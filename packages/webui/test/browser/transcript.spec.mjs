@@ -1285,3 +1285,40 @@ test("ordinary text and inline code survive ambiguous asset prefixes", async ({ 
   await page.evaluate(() => window.__fixture.emitStream("A", { dataJson: "[DONE]" }));
   await expect(body).toContainText("<delight 继续显示。");
 });
+
+test("rapid asset completion never fades earlier answer text again", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Synthetic rapid stream");
+  await page.evaluate(async () => {
+    const emit = (parts) => window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message", agent_message: { msg_id: "rapid-no-replay", thinking_content: "先分析问题。", parts } }) });
+    const reason = { id: "reason", type: "thinking", content: "先分析问题。" };
+    window.__rapidSamples = [];
+    const start = performance.now();
+    const sample = () => {
+      const body = document.querySelector('[data-webui-assistant-body="rapid-no-replay"]');
+      const answer = body?.querySelector('[data-webui-message-kind="assistant"]');
+      const walker = answer && document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+      let textNode;
+      while (walker && (textNode = walker.nextNode()) && !textNode.textContent.includes("完成")) {}
+      let opacity = 1;
+      for (let el = textNode?.parentElement; el && el !== answer; el = el.parentElement) opacity *= Number(getComputedStyle(el).opacity);
+      window.__rapidSamples.push({ t: performance.now() - start, text: answer?.textContent ?? "", opacity: textNode ? opacity : null });
+      if (performance.now() - start < 1200) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+    emit([reason]); await new Promise((r) => setTimeout(r, 100));
+    emit([reason, { id: "reply", type: "text", content: "完成" }]); await new Promise((r) => setTimeout(r, 83));
+    emit([reason, { id: "reply", type: "text", content: '完成，查看 `report.md`。<deliver-assets><media src="/synthetic/' }]); await new Promise((r) => setTimeout(r, 83));
+    emit([reason, { id: "reply", type: "text", content: '完成，查看 `report.md`。<deliver-assets><media src="/synthetic/report.md" name="report.md" /></deliver-assets>' }]);
+    window.__fixture.emitStream("A", { dataJson: "[DONE]" });
+  });
+  await page.waitForTimeout(750);
+  const samples = await page.evaluate(() => window.__rapidSamples);
+  await attachJsonEvidence("rapid-no-replay.json", samples);
+  const observed = samples.filter((sample) => sample.opacity !== null);
+  expect(observed.length).toBeGreaterThan(5);
+  expect(observed.every((sample, index) => index === 0 || sample.opacity + 0.03 >= observed[index - 1].opacity)).toBe(true);
+  expect(samples.every((sample) => !sample.text.includes("<deliver-assets") && !sample.text.includes("<media"))).toBe(true);
+  await expect(page.locator('[data-webui-assistant-body="rapid-no-replay"]').getByTestId("delivered-assets-list")).toBeVisible();
+});
