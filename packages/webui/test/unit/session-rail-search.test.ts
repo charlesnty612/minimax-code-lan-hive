@@ -31,8 +31,14 @@ import {
   matchesWebuiProjectQuery,
   matchesWebuiSessionQuery,
   sessionLabel,
+  webuiRailProjectKey,
   type WebuiProjectGroup,
 } from "../../src/client/features/sessions/projection/rail-groups.js";
+
+it("does not put a known non-default session without a path into the default project", () => {
+  expect(webuiRailProjectKey({ isDefaultWorkspace: false })).toBe("unresolved-project");
+  expect(webuiRailProjectKey({ isDefaultWorkspace: true })).toBe("default");
+});
 
 const session = (over: Partial<WebuiClientSession> & { sessionId: string }): WebuiClientSession => ({
   agentName: "main",

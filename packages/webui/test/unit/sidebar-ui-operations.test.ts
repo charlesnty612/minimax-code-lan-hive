@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, expect, it, vi } from "vitest";
 import { CliService } from "../../../local-runtime-v2/src/local/cli-service.js";
+import { ProjectService } from "../../../local-runtime-v2/src/service/session-system/projects/service.js";
 
 import {
   createSidebarSectionOperation,
@@ -399,6 +400,16 @@ describe("CliService project section identity", () => {
 });
 
 describe("CliService.archiveProjectSessions", () => {
+  it("collects project roots from every page", async () => {
+    const listProjectRootPage = vi.fn(async (input: { cursor?: string }) => input.cursor
+      ? { sessions: [{ sessionId: "last" }], hasMore: false }
+      : { sessions: Array.from({ length: 200 }, (_, index) => ({ sessionId: `s${index}` })), hasMore: true, nextCursor: "next" });
+    const service = new ProjectService({ sessions: { listProjectRootPage } } as never);
+    const ids = await service.listRootSessionIds(7, { filter: { includeHidden: false, excludeInternalTreeSessions: false } });
+    expect(ids).toHaveLength(201);
+    expect(ids.at(-1)).toBe("last");
+    expect(listProjectRootPage).toHaveBeenCalledWith(expect.objectContaining({ projectId: 7, cursor: "next" }));
+  });
   it("archives every returned root and reports running and failed sessions", async () => {
     const listRootSessionIds = vi.fn(async () => ["first", "running", "failed", "last"]);
     const archiveSessionById = vi.fn(async (id: string) => { if (id === "failed") throw new Error("failed"); });

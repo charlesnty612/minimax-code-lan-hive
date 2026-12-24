@@ -408,6 +408,10 @@ describe("runtime sidebar state over the real host", () => {
     expect(audit.map((entry) => entry.outcome)).toEqual(["dispatch_pending", "dispatched", "denied"]);
 
     const projectId = Number(renamedProject.project_id);
+    const projectMove = (await call("moveSidebarItem", { item_type: "project", id: `project:${projectId}`, section: sectionId })) as { unpinned: boolean };
+    expect(projectMove.unpinned).toBe(true);
+    const movedState = (await call("getSidebarState", undefined)) as { sections: { projectAssignments: Record<string, string> } };
+    expect(movedState.sections.projectAssignments[workspaceDir]).toBe(sectionId);
     await call("manageHiddenProjects", { action: "hide", project_id: projectId });
     const hidden = (await call("manageHiddenProjects", { action: "list" })) as { projects: readonly { project_id: number }[] };
     expect(hidden.projects.some((project) => project.project_id === projectId)).toBe(true);
