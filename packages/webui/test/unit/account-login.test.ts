@@ -183,7 +183,7 @@ describe("deriveWebuiAccountLoginPagePhase", () => {
           expiresAtMs: 1,
         },
       }),
-    ).toEqual({ kind: "awaiting", verificationUri: "https://x.invalid" });
+    ).toEqual({ kind: "awaiting", verificationUri: "https://x.invalid", userCode: "X" });
   });
 
   it("opens the complete authorization URL when the prompt carries one", () => {
@@ -199,7 +199,7 @@ describe("deriveWebuiAccountLoginPagePhase", () => {
           expiresAtMs: 1,
         },
       }),
-    ).toEqual({ kind: "awaiting", verificationUri: "https://x.invalid/activate?code=X" });
+    ).toEqual({ kind: "awaiting", verificationUri: "https://x.invalid/activate?code=X", userCode: "X" });
   });
 
   it("keeps a prompt-less pending answer honest: opening, not guessing", () => {

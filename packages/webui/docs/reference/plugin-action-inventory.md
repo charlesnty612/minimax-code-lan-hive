@@ -110,7 +110,11 @@ empty roster.
 
 | # | action | caller | owner |
 | ---: | --- | --- | --- |
-| 16 | `listApps` | owner | `plugins` |
+| 16 | `listApps` | no client caller; retained wire compatibility | `plugins` |
+
+The Mini App catalogue now reads through the dedicated `listMiniApps` operation. The legacy
+`listApps` action remains available on the wire and still delegates to the runtime Mini App list;
+it has no WebUI client caller.
 
 ### Surface `mcp` — MCP servers (7)
 
@@ -135,7 +139,7 @@ empty roster.
 | 28 | `updateAgent` | owner; `ui/AgentForm.tsx` | `plugins` |
 | 29 | `deleteAgent` | owner; `ui/PluginCatalogue.tsx` | `plugins` — capability |
 
-**All 51 actions belong to `plugins`.** Every one is dispatched by the owner or the composer-facing
+**All 51 actions belong to `plugins`.** Except for the retained `listApps` wire action, each is dispatched by the owner or the composer-facing
 read model; `listSkillFiles` and `readSkillFile` are the reads a skill's file view will use and have
 no surface caller yet — the detail shows one body, not a file tree.
 

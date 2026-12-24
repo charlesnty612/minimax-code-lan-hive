@@ -28,6 +28,9 @@ const pluginDialog = squashWhitespace(
 const catalogue = squashWhitespace(
   readWebuiSource("features/plugins/ui/PluginCatalogue.tsx"),
 );
+const miniApps = squashWhitespace(
+  readWebuiSource("features/miniapp/ui/MiniAppAppsPage.public.tsx"),
+);
 
 describe("the connector apps page", () => {
   it("reports an unwired host as unavailable instead of an empty account", () => {
@@ -137,7 +140,11 @@ describe("the plugin detail's App row", () => {
     expect(catalogue).toContain('origin={connectorAppTarget?.origin ?? "plugin"}');
     // The Mini App permission panel reaches the same Connector detail through
     // the management origin, so OAuth/credential writes are allowed there.
-    expect(catalogue).toContain("onOpenConnector={(provider) =>");
-    expect(catalogue).toContain('origin: "management"');
+    expect(miniApps).toContain("webuiMiniAppConnectorPermissionProvider(permission.id)");
+    expect(miniApps).toContain("onClick={() => setConnectorProvider(provider)}");
+    expect(miniApps).toContain("provider={connectorProvider}");
+    expect(miniApps).toContain("open={connectorProvider !== undefined}");
+    expect(miniApps).toContain('origin="management"');
+    expect(miniApps).toContain("onClose={() => setConnectorProvider(undefined)}");
   });
 });

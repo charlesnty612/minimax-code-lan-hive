@@ -49,7 +49,10 @@ async function temporaryDataDir(prefix: string): Promise<string> {
 describe("run now and run history over the real host", () => {
   it("runs a task immediately and shows the run in its history", async () => {
     const dataDir = await temporaryDataDir("webui-cron-runs-");
-    await writeFile(join(dataDir, "config.yaml"), "{}\n", { mode: 0o600 });
+    await writeFile(join(dataDir, "config.yaml"), JSON.stringify({
+      defaultModel: "custom_provider:synthetic/stub-model",
+      custom_provider: { synthetic: { name: "Synthetic", api: "openai-completions", options: { baseURL: "http://127.0.0.1:1/v1", apiKey: "synthetic-test-key" }, models: { "stub-model": { id: "stub-model", name: "Synthetic Model" } } } },
+    }), { mode: 0o600 });
     vi.stubEnv("MINIMAX_DATA_DIR", dataDir);
     const config = await import("@mavis/config");
     config.resetConfig();

@@ -37,7 +37,10 @@ async function bootWebuiHost() {
   const dataDir = await mkdtemp(join(tmpdir(), "webui-list-cron-tasks-"));
   disposers.push(() => removeRealHostDataDir(dataDir));
   await mkdir(join(dataDir, "workspace"), { recursive: true });
-  await writeFile(join(dataDir, "config.yaml"), "{}\n", { mode: 0o600 });
+  await writeFile(join(dataDir, "config.yaml"), JSON.stringify({
+    defaultModel: "custom_provider:synthetic/stub-model",
+    custom_provider: { synthetic: { name: "Synthetic", api: "openai-completions", options: { baseURL: "http://127.0.0.1:1/v1", apiKey: "synthetic-test-key" }, models: { "stub-model": { id: "stub-model", name: "Synthetic Model" } } } },
+  }), { mode: 0o600 });
   vi.stubEnv("MINIMAX_DATA_DIR", dataDir);
   const config = await import("@mavis/config");
   config.resetConfig();
