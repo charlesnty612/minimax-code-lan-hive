@@ -13,7 +13,7 @@
 //
 //   * the row a person sees appears, with the state the runtime reports;
 //   * 打开 starts the Mini App and the row says so;
-//   * 查看 opens the standalone tab, and the Mini App's own page renders there;
+//   * 返回应用 reopens the standalone tab, and the Mini App's own page renders there;
 //   * 停止 stops it;
 //   * 停用, 启用 and 卸载 never do nothing silently: whatever they answer is
 //     visible on the surface.
@@ -161,6 +161,7 @@ describe("the Mini App management surface against the real host", () => {
         const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
         await page.goto(`http://127.0.0.1:${host.tcpPort}/?token=miniapp-real-flow-token${hash}`);
         await browserExpect(page.locator("#webui-root")).toBeVisible();
+        await page.evaluate(() => { (window as Window & { __testDocument?: boolean }).__testDocument = true; });
         await page.getByRole("button", { name: "应用", exact: true }).click();
         const status = page.getByTestId(`miniapp-app-status-${PLUGIN}`);
         await browserExpect(status).toHaveAttribute("data-status", "stopped");
@@ -176,17 +177,19 @@ describe("the Mini App management surface against the real host", () => {
           expect(sessions.body).toMatchObject({ sessions: [] });
           await popup.close();
         } else {
+          const popupPromise = page.waitForEvent("popup");
           await open.click();
-          await browserExpect(page.getByTestId("miniapp-view-frame")).toBeVisible();
+          const popup = await popupPromise;
+          await browserExpect(popup.frameLocator("iframe").getByText(PAGE_MARKER).first()).toBeVisible();
+          await browserExpect(page.getByTestId("miniapp-apps-page")).toBeVisible();
           if (scenario === "return") {
-            await page.getByRole("button", { name: "应用", exact: true }).click();
+            await popup.close();
             await browserExpect(page.getByTestId(`miniapp-app-status-${PLUGIN}`)).toHaveAttribute(
               "data-status",
               "running",
               { timeout: 8_000 },
             );
           } else {
-            await page.getByRole("button", { name: "应用", exact: true }).click();
             const card = page.getByTestId(`miniapp-stack-card-${PLUGIN}`);
             await card.getByRole("button", { name: /的更多操作/u }).click();
             await page.getByRole("menuitem", { name: "停止" }).click();
@@ -195,8 +198,10 @@ describe("the Mini App management surface against the real host", () => {
               "stopped",
               { timeout: 8_000 },
             );
+            await popup.close();
           }
         }
+        expect(await page.evaluate(() => (window as Window & { __testDocument?: boolean }).__testDocument)).toBe(true);
       } finally {
         await browser.close();
       }
@@ -243,20 +248,23 @@ describe("the Mini App management surface against the real host", () => {
         "stopped",
       );
 
-      // 打开 — the Mini App starts and opens in the session's workspace panel.
+      // 打开 — the Mini App starts in its standalone tab.
+      const opened = page.waitForEvent("popup");
       await runRowAction(page, PLUGIN, "打开");
-      await browserExpect(page.getByTestId("miniapp-view-frame")).toBeVisible();
-      await openApplications(page);
+      const openedPage = await opened;
+      await browserExpect(openedPage.frameLocator("iframe").getByText(PAGE_MARKER).first()).toBeVisible();
+      await browserExpect(page.getByTestId("miniapp-apps-page")).toBeVisible();
+      await openedPage.close();
       await browserExpect(page.getByTestId(`miniapp-app-status-${PLUGIN}`)).toHaveAttribute(
         "data-status",
         "running",
       );
 
-      // 查看 — the standalone tab opens, and the Mini App's own page renders in
+      // 返回应用 — the standalone tab opens again, and the Mini App's own page renders in
       // it. This is the deep link a person shares, so the page behind it has to
       // be the Mini App and not an empty frame.
       const standalone = browser.contexts()[0]?.waitForEvent("page");
-      await runRowAction(page, PLUGIN, "查看");
+      await runRowAction(page, PLUGIN, "返回应用");
       const standalonePage = await standalone;
       expect(standalonePage).toBeTruthy();
       await standalonePage.waitForLoadState("domcontentloaded");
@@ -327,10 +335,12 @@ describe("the Mini App management surface against the real host", () => {
       await browserExpect(page.locator("#webui-root")).toBeVisible();
       await openApplications(page);
 
+      const popupPromise = page.waitForEvent("popup");
       await runRowAction(page, PLUGIN, "打开");
-      // The refusal is shown on the row, and it names the failure rather than
+      const popup = await popupPromise;
+      // The refusal is shown in the standalone tab, and it names the failure rather than
       // leaving an empty state.
-      const refusal = page.getByTestId(`miniapp-app-refusal-${PLUGIN}`);
+      const refusal = popup.getByTestId("miniapp-view-refusal");
       await browserExpect(refusal).toBeVisible();
       await browserExpect(refusal).not.toBeEmpty();
       // The row says the start failed. It used to keep saying "已停止", which

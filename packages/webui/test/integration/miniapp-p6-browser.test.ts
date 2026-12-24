@@ -198,12 +198,12 @@ describe("P6 permissions in a real host and Chromium", () => {
       await runRowAction(page2, pluginId, "权限");
 
       const expected = [
-        "agent:run",
-        "session:read",
-        "tool:call",
-        "device:microphone",
-        "device:camera",
-        "host:navigation.read",
+        ["agent:run", "发起 Agent 任务"],
+        ["session:read", "读取你的对话"],
+        ["tool:call", "调用你安装的工具"],
+        ["device:microphone", "使用麦克风"],
+        ["device:camera", "使用摄像头"],
+        ["host:navigation.read", "感知 Host 页面切换"],
       ];
       for (const page of [page1, page2]) {
         await browserExpect(page.getByTestId("miniapp-permissions")).toBeVisible();
@@ -212,11 +212,12 @@ describe("P6 permissions in a real host and Chromium", () => {
           .locator('[role="switch"]')
           .evaluateAll((switches) =>
             switches.map((node) => ({
+              id: node.getAttribute("data-testid")?.replace("miniapp-permission-", ""),
               label: node.getAttribute("aria-label"),
               checked: node.getAttribute("aria-checked"),
             })),
           );
-        expect(rows).toEqual(expected.map((id) => ({ label: id, checked: "true" })));
+        expect(rows).toEqual(expected.map(([id, label]) => ({ id, label, checked: "true" })));
       }
       const microphone1 = page1.getByTestId("miniapp-permission-device:microphone");
       const microphone2 = page2.getByTestId("miniapp-permission-device:microphone");
@@ -246,16 +247,15 @@ describe("P6 permissions in a real host and Chromium", () => {
 
       // The standalone tab's frame carries the declared device grants and is
       // rebuilt when another client revokes one of them.
+      await page1.keyboard.press("Escape");
+      await browserExpect(page1.getByTestId("miniapp-permissions")).toBeHidden();
+      const popupPromise = context.waitForEvent("page");
       await runRowAction(page1, pluginId, "打开");
-      await browserExpect(page1.getByTestId("miniapp-view-frame")).toBeVisible();
-      await openApplications(page1, pluginId);
+      const popup = await popupPromise;
       await browserExpect(page1.getByTestId(`miniapp-app-status-${pluginId}`)).toHaveAttribute(
         "data-status",
         "running",
       );
-      const popupPromise = context.waitForEvent("page");
-      await runRowAction(page1, pluginId, "查看");
-      const popup = await popupPromise;
       await popup.waitForLoadState("domcontentloaded");
       const frame = popup.getByTestId("miniapp-view-frame");
       await browserExpect(frame).toBeVisible();
@@ -335,10 +335,8 @@ window.miniapp.window.update({ mode: "window", clickThrough: true, alwaysOnTop: 
         "data-status",
         "stopped",
       );
-      await runRowAction(page1, pluginId, "打开");
-      await browserExpect(page1.getByTestId("miniapp-view-frame")).toBeVisible();
       const popupPromise = context.waitForEvent("page");
-      await page1.getByTestId("miniapp-open-standalone").click();
+      await runRowAction(page1, pluginId, "打开");
       const popup = await popupPromise;
       await popup.waitForLoadState("domcontentloaded");
       const frame = popup.getByTestId("miniapp-view-frame");
@@ -369,9 +367,8 @@ window.miniapp.window.update({ mode: "window", clickThrough: true, alwaysOnTop: 
       expect(box!.x + box!.width).toBeLessThanOrEqual(1440);
       expect(box!.y + box!.height).toBeLessThanOrEqual(900);
       await popup.close();
-      // The pet's floating frame stays above the page (its own rule), so the
-      // row menu is reached by keyboard while it is on screen.
-      await openApplications(page1, pluginId);
+      // Return to the unchanged apps page and stop the running pet.
+      await browserExpect(page1.getByTestId("miniapp-apps-page")).toBeVisible();
       const rowMenu = page1.getByTestId(`miniapp-app-${pluginId}`).locator('button[aria-haspopup="menu"]');
       await rowMenu.focus();
       await page1.keyboard.press("Enter");
