@@ -834,6 +834,13 @@ test("project actions preserve project identity", async ({ page }) => {
   const row = page.locator('[data-webui-project-link="project:42"]');
   await expect(row).toBeVisible();
   await expect(page.locator('[data-webui-project-link="default"]')).toBeVisible();
+  const projectRow = page.locator('div:has(> [data-webui-project-link="project:42"])');
+  await projectRow.hover();
+  await projectRow.getByRole("button", { name: "无路径项目 项目操作" }).click();
+  for (const name of ["上移", "下移", "在文件夹中显示"]) {
+    await expect(page.getByRole("menu").getByRole("menuitem", { name, exact: true })).toHaveCount(0);
+  }
+  await page.keyboard.press("Escape");
   page.once("dialog", (dialog) => dialog.accept("新项目名"));
   await row.click({ button: "right" });
   for (const name of ["上移", "下移", "在文件夹中显示"]) {
@@ -973,5 +980,25 @@ test("dragging a pinned agent across mixed rows drops it at the global index", a
     "agent:agent:worker",
     "project:/synthetic/other",
     "session:B",
+  ]);
+  await page.locator('[data-webui-pinned-section="true"] [data-webui-project-link="/synthetic/other"]').evaluate((link) => {
+    const source = link.closest('[draggable="true"]');
+    const dataTransfer = new DataTransfer();
+    window.__pinnedDragTransfer = dataTransfer;
+    source.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  await page.waitForTimeout(80);
+  await page.locator('[data-webui-pinned-section="true"]').evaluate((target) => {
+    const dataTransfer = window.__pinnedDragTransfer;
+    const rows = target.querySelectorAll("[data-webui-pinned-order-item]");
+    const rect = rows[rows.length - 1].getBoundingClientRect();
+    const clientY = rect.bottom - 1;
+    target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer, clientY }));
+    target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer, clientY }));
+  });
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.filter(
+    (entry) => entry.operation === "setSidebarPinnedOrder",
+  ).at(-1)?.body?.items?.map((item) => `${item.item_type}:${item.id}`))).toEqual([
+    "agent:agent:worker", "session:B", "project:/synthetic/other",
   ]);
 });
