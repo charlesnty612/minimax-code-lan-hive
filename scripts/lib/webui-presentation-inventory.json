@@ -222,7 +222,7 @@
     "features/design/ui/DesignNodeParams.tsx": "4b87f6805879d40d",
     "features/design/ui/DesignPrompt.tsx": "60c9774a66e042d3",
     "features/design/ui/DesignQuestionnaire.tsx": "02a7d487171f67a2",
-    "features/design/ui/DesignSurface.public.tsx": "01d9937ca310ed1c",
+    "features/design/ui/DesignSurface.public.tsx": "270b5e234d23893e",
     "features/design/ui/DesignTaskPanel.tsx": "864b97bd314e992a",
     "features/design/ui/DesignTextTemplate.tsx": "73034cbf5d86a435",
     "features/design/ui/DesignToolPanel.tsx": "7cfc0bbb7ca15f40",
