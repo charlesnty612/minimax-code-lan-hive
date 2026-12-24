@@ -120,6 +120,10 @@ export interface WebuiSidebarPinItem {
   readonly project_key?: string;
   /** Hydrated Agent data for an agent pin; absent when the entity is gone. */
   readonly agent?: WebuiSidebarPinAgent;
+  /** Hydrated visible session for a pinned chat; absent when missing, archived or hidden. */
+  readonly session?: WebuiSessionListItem;
+  /** Hydrated visible project for a pinned project; absent when missing or hidden. */
+  readonly project?: WebuiProjectRecord;
 }
 
 export interface WebuiSidebarSectionRecord {
@@ -146,6 +150,11 @@ export interface WebuiSidebarSectionsState {
 export interface WebuiSidebarState {
   readonly pins: readonly WebuiSidebarPinItem[];
   readonly sections: WebuiSidebarSectionsState;
+  /** Visible targets of section assignments, for members outside the first catalog page. */
+  readonly sectionMembers?: {
+    readonly sessions: Readonly<Record<string, WebuiSessionListItem>>;
+    readonly projects: Readonly<Record<string, WebuiProjectRecord>>;
+  };
 }
 
 export interface WebuiSidebarPinRequest {

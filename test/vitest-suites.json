@@ -807,6 +807,7 @@
       "packages/webui/test/unit/rail-sections.test.ts",
       "packages/webui/test/unit/sidebar-ui-operations.test.ts",
       "packages/webui/test/integration/sidebar-state-real-host.test.ts",
+      "packages/webui/test/integration/sidebar-pages-repro.test.ts",
       "packages/webui/test/integration/real-host-extension-capabilities.test.ts",
       "packages/webui/test/integration/real-host-extension-flow.test.ts",
       "packages/local-runtime-v2/src/service/space/space.service.test.ts",

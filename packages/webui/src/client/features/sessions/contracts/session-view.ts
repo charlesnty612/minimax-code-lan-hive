@@ -17,6 +17,7 @@ export interface WebuiClientSession {
   readonly parentSessionId?: string;
   readonly archived?: boolean;
   readonly status?: unknown;
+  readonly visibility?: string;
 }
 
 export interface WebuiClientSessionPage {
