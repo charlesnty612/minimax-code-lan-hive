@@ -796,6 +796,7 @@ test("the default project keeps its runtime key and can be pinned and unpinned f
   for (const name of ["上移", "下移", "在文件夹中显示"]) {
     await expect(menu.getByRole("menuitem", { name, exact: true })).toHaveCount(0);
   }
+  await page.screenshot({ path: test.info().outputPath("pinned-project-menu.png") });
   await expect(menu.getByRole("menuitem", { name: "重命名项目" })).toBeDisabled();
   await expect(menu.getByRole("menuitem", { name: "移除", exact: true })).toBeDisabled();
   await menu.getByRole("menuitem", { name: "取消置顶项目" }).click();
@@ -811,6 +812,11 @@ test("the default project keeps its runtime key and can be pinned and unpinned f
     page.locator('[data-webui-pinned-section="true"] [data-webui-project-link="default"]'),
   ).toHaveCount(0);
   await expect(page.locator('[data-webui-project-link="default"]')).toBeVisible();
+  await page.locator('[data-webui-project-link="default"]').click({ button: "right" });
+  for (const name of ["上移", "下移", "在文件夹中显示"]) {
+    await expect(page.getByRole("menu").getByRole("menuitem", { name, exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByRole("menuitem", { name: "置顶项目", exact: true })).toBeVisible();
 });
 
 test("project actions preserve project identity", async ({ page }) => {
@@ -833,6 +839,7 @@ test("project actions preserve project identity", async ({ page }) => {
   for (const name of ["上移", "下移", "在文件夹中显示"]) {
     await expect(page.getByRole("menu").getByRole("menuitem", { name, exact: true })).toHaveCount(0);
   }
+  await page.screenshot({ path: test.info().outputPath("project-context-menu.png") });
   await page.getByRole("menuitem", { name: "重命名项目" }).click();
   await expect.poll(() => page.evaluate(() => window.__fixture.requests.find((r) => r.operation === "renameProject")?.body)).toEqual({ project_id: 42, name: "新项目名" });
   await row.click({ button: "right" });
@@ -843,6 +850,7 @@ test("project actions preserve project identity", async ({ page }) => {
   await page.getByRole("menuitem", { name: "移除", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__fixture.requests.find((r) => r.operation === "manageHiddenProjects" && r.body.action === "hide")?.body)).toEqual({ action: "hide", project_id: 42 });
   await expect(page.getByText("恢复项目", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("workspace-rail.png") });
 });
 
 test("hidden project stays hidden after refresh", async ({ page }) => {
