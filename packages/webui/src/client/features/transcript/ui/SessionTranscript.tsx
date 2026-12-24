@@ -400,7 +400,7 @@ function WebuiSessionTranscriptView({
             ) : null}
             {messageView ? (
               <WebuiStreamResumeTextContext.Provider value={resumeText(group)}>
-              <WebuiStreamFinishContext.Provider value={finish.current && finish.current.sessionId === sessionId && finish.current.messages.some((message) => group.items.some((item) => item.messageId === message.id)) ? {
+              <WebuiStreamFinishContext.Provider value={finish.current && finish.current.sessionId === sessionId && finish.current.expiresAt > Date.now() && finish.current.messages.some((message) => group.items.some((item) => item.messageId === message.id)) ? {
                 expiresAt: finish.current.expiresAt,
                 previous: finish.current.messages.filter((message) => group.items.some((item) => item.messageId === message.id)).flatMap((message) => [message.answer, message.thinking, ...(message.parts ?? []).map((part) => typeof part.content === "string" ? part.content : "")]),
               } : undefined}>
