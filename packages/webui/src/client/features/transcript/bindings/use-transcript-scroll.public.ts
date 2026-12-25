@@ -88,7 +88,6 @@ export function useWebuiTranscriptScroll(input: {
 }): { readonly releaseAutoFollow: () => void } {
   const { transcriptRef, sessionId, turnLive } = input;
   const autoFollowRef = useRef(true);
-  const lastScrollTopRef = useRef(0);
   const previousTurnStateRef = useRef({ sessionId, turnLive });
 
   useLayoutEffect(() => {
@@ -100,88 +99,7 @@ export function useWebuiTranscriptScroll(input: {
     if (previous.sessionId !== sessionId || (turnLive && !previous.turnLive)) {
       autoFollowRef.current = true;
     }
-    lastScrollTopRef.current = viewport.scrollTop;
-    // Retarget one running frame loop on growth. Restarting a smooth scroll
-    // for every chunk can leave the viewport permanently behind the reply.
-    let target = 0;
-    let lastFrame = 0;
-    let cancelFrame: (() => void) | undefined;
-    const advance = () => {
-      cancelFrame = undefined;
-      if (!autoFollowRef.current) return;
-      const top = viewport.scrollTop;
-      const gap = target - top;
-      if (gap <= 2) {
-        viewport.scrollTop = target;
-        return;
-      }
-      const now = scheduler.now();
-      const elapsed = Math.min(32, now - lastFrame);
-      lastFrame = now;
-      viewport.scrollTop = top + Math.max(1, gap * (1 - Math.exp(-elapsed / 50)));
-      cancelFrame = scheduler.requestFrame(advance);
-    };
-    const followBottom = () => {
-      if (!autoFollowRef.current) return;
-      target = webuiScrollBottomTop(viewport);
-      if (!turnLive || scheduler.prefersReducedMotion() || target <= viewport.scrollTop + 2) {
-        cancelFrame?.();
-        cancelFrame = undefined;
-        viewport.scrollTop = target;
-      } else if (!cancelFrame) {
-        lastFrame = scheduler.now();
-        cancelFrame = scheduler.requestFrame(advance);
-      }
-    };
-    const onScroll = () => {
-      const previousTop = lastScrollTopRef.current;
-      const currentTop = viewport.scrollTop;
-      lastScrollTopRef.current = currentTop;
-      // 还在跟随时，滚动不改任何状态：贴底跟随自己的 pin 也是一次滚动。
-      if (autoFollowRef.current) return;
-      // 释放之后，只有读者自己走回末尾才重新跟随。
-      const movedTowardEnd = webuiScrollMovedTowardEnd(previousTop, currentTop);
-      if (webuiScrollFollowsAgain({ metrics: viewport, movedTowardEnd })) {
-        autoFollowRef.current = true;
-      }
-    };
-    const onIntent = (event: "wheel" | "touchmove", deltaY: number) => {
-      if (webuiScrollIntent({ event, deltaY, metrics: viewport }) === "ignore") return;
-      // 读者把视口从最新内容上带走了：现在就交还控制权。
-      // 不能等 scroll 事件——浏览器在滚轮手势之后才滚动视口，而它在下一帧的
-      // resize 步骤里就会先跑贴底 pin；等 scroll 事件到达时，视口已经被拽回
-      // 底部，事件报告的仍是「读者在底部」，手势就白滚了。
-      lastScrollTopRef.current = viewport.scrollTop;
-      autoFollowRef.current = false;
-    };
-    const onWheel = (event: WheelEvent) => {
-      onIntent("wheel", event.deltaY);
-    };
-    let lastTouchY: number | undefined;
-    const onTouchStart = (event: TouchEvent) => {
-      lastTouchY = event.touches[0]?.clientY;
-    };
-    const onTouchMove = (event: TouchEvent) => {
-      const y = event.touches[0]?.clientY;
-      if (lastTouchY === undefined || y === undefined) return;
-      const deltaY = lastTouchY - y;
-      lastTouchY = y;
-      onIntent("touchmove", deltaY);
-    };
-    viewport.addEventListener("scroll", onScroll, { passive: true });
-    viewport.addEventListener("wheel", onWheel, { passive: true });
-    viewport.addEventListener("touchstart", onTouchStart, { passive: true });
-    viewport.addEventListener("touchmove", onTouchMove, { passive: true });
-    const stopObserving = observeTranscriptHeight(transcript, followBottom);
-    pinTranscriptToBottom(viewport, autoFollowRef.current);
-    return () => {
-      cancelFrame?.();
-      stopObserving?.();
-      viewport.removeEventListener("scroll", onScroll);
-      viewport.removeEventListener("wheel", onWheel);
-      viewport.removeEventListener("touchstart", onTouchStart);
-      viewport.removeEventListener("touchmove", onTouchMove);
-    };
+    return followContent(viewport, transcript, turnLive, autoFollowRef, false);
   }, [sessionId, transcriptRef, turnLive]);
 
   /** Paging up is the reader walking away from the end: hand control back, or
@@ -191,4 +109,112 @@ export function useWebuiTranscriptScroll(input: {
   }, []);
 
   return { releaseAutoFollow };
+}
+
+/** Give each mounted live card its own follow state, independent of the page. */
+export function followThinkingContent(viewport: HTMLElement, content: HTMLElement): () => void {
+  return followContent(viewport, content, true, { current: true }, true);
+}
+
+function followContent(
+  viewport: HTMLElement,
+  transcript: HTMLElement,
+  turnLive: boolean,
+  autoFollowRef: { current: boolean },
+  nested: boolean,
+): () => void {
+  let lastTop = viewport.scrollTop;
+  // Retarget one running frame loop on growth. Restarting a smooth scroll
+  // for every chunk can leave the viewport permanently behind the reply.
+  let target = 0;
+  let lastFrame = 0;
+  let cancelFrame: (() => void) | undefined;
+  const advance = () => {
+    cancelFrame = undefined;
+    if (!autoFollowRef.current) return;
+    const top = viewport.scrollTop;
+    const gap = target - top;
+    if (gap <= 2) {
+      viewport.scrollTop = target;
+      return;
+    }
+    const now = scheduler.now();
+    const elapsed = Math.min(32, now - lastFrame);
+    lastFrame = now;
+    viewport.scrollTop = top + Math.max(1, gap * (1 - Math.exp(-elapsed / 50)));
+    cancelFrame = scheduler.requestFrame(advance);
+  };
+  const followBottom = () => {
+    if (!autoFollowRef.current) return;
+    target = webuiScrollBottomTop(viewport);
+    if (!turnLive || scheduler.prefersReducedMotion() || target <= viewport.scrollTop + 2) {
+      cancelFrame?.();
+      cancelFrame = undefined;
+      viewport.scrollTop = target;
+    } else if (!cancelFrame) {
+      lastFrame = scheduler.now();
+      cancelFrame = scheduler.requestFrame(advance);
+    }
+  };
+  const onScroll = () => {
+    const previousTop = lastTop;
+    const currentTop = viewport.scrollTop;
+    lastTop = currentTop;
+    // 还在跟随时，滚动不改任何状态：贴底跟随自己的 pin 也是一次滚动。
+    if (autoFollowRef.current) {
+      // A scrollbar drag or keyboard scroll inside the card also releases it.
+      if (nested && currentTop < previousTop && currentTop < webuiScrollBottomTop(viewport) - 2)
+        autoFollowRef.current = false;
+      return;
+    }
+    // 释放之后，只有读者自己走回末尾才重新跟随。
+    const movedTowardEnd = webuiScrollMovedTowardEnd(previousTop, currentTop);
+    if (webuiScrollFollowsAgain({ metrics: viewport, movedTowardEnd })) {
+      autoFollowRef.current = true;
+    }
+  };
+  const onIntent = (event: "wheel" | "touchmove", deltaY: number) => {
+    if (webuiScrollIntent({ event, deltaY, metrics: viewport }) === "ignore") return;
+    // 读者把视口从最新内容上带走了：现在就交还控制权。
+    // 不能等 scroll 事件——浏览器在滚轮手势之后才滚动视口，而它在下一帧的
+    // resize 步骤里就会先跑贴底 pin；等 scroll 事件到达时，视口已经被拽回
+    // 底部，事件报告的仍是「读者在底部」，手势就白滚了。
+    lastTop = viewport.scrollTop;
+    autoFollowRef.current = false;
+  };
+  // Contained scroll gestures belong only to the card, even at its edges.
+  const belongsToCard = (event: Event) => {
+    if (nested || !(event.target instanceof Element)) return false;
+    const card = event.target.closest("[data-webui-thinking-scroll]");
+    return card && card.scrollHeight > card.clientHeight;
+  };
+  const onWheel = (event: WheelEvent) => {
+    if (belongsToCard(event)) return;
+    onIntent("wheel", event.deltaY);
+  };
+  let lastTouchY: number | undefined;
+  const onTouchStart = (event: TouchEvent) => {
+    lastTouchY = belongsToCard(event) ? undefined : event.touches[0]?.clientY;
+  };
+  const onTouchMove = (event: TouchEvent) => {
+    const y = event.touches[0]?.clientY;
+    if (lastTouchY === undefined || y === undefined) return;
+    const deltaY = lastTouchY - y;
+    lastTouchY = y;
+    onIntent("touchmove", deltaY);
+  };
+  viewport.addEventListener("scroll", onScroll, { passive: true });
+  viewport.addEventListener("wheel", onWheel, { passive: true });
+  viewport.addEventListener("touchstart", onTouchStart, { passive: true });
+  viewport.addEventListener("touchmove", onTouchMove, { passive: true });
+  const stopObserving = observeTranscriptHeight(transcript, followBottom);
+  pinTranscriptToBottom(viewport, autoFollowRef.current);
+  return () => {
+    cancelFrame?.();
+    stopObserving?.();
+    viewport.removeEventListener("scroll", onScroll);
+    viewport.removeEventListener("wheel", onWheel);
+    viewport.removeEventListener("touchstart", onTouchStart);
+    viewport.removeEventListener("touchmove", onTouchMove);
+  };
 }

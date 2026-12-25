@@ -1270,8 +1270,8 @@ test("ordered streamed thinking and quick asset reply stay soft across completio
   await expect.poll(() => page.evaluate(() => window.__fadeSamples.some((sample) => sample.thinking && sample.opacity < 0.95))).toBe(true);
   await page.waitForTimeout(260);
   const thinking = body.locator('[data-webui-thinking-block]').first();
-  await thinking.locator('[data-webui-thinking]').click();
-  await thinking.locator('[data-webui-thinking]').click();
+  await expect(thinking.getByRole("region", { name: "思考过程" })).toBeVisible();
+  await expect(thinking.getByRole("button")).toHaveCount(0);
   await expect(thinking.locator('[data-webui-reply-reveal]')).toHaveCount(0);
   await page.evaluate(async () => {
     window.__fadeEmit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }, { id: "reply", type: "text", content: "完成" }] });

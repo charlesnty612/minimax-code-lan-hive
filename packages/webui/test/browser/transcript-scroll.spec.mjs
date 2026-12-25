@@ -79,7 +79,7 @@ async function scrollableLiveTranscript(page) {
     .toBeGreaterThan(500);
 }
 
-test("burst thinking lists remain readable and track the bottom progressively", async ({ page }) => {
+test("burst thinking lists scroll inside the card without moving the transcript or status", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await scrollableLiveTranscript(page);
   const emit = (thinking_content) => emitStream(page, "A", {
@@ -88,7 +88,9 @@ test("burst thinking lists remain readable and track the bottom progressively", 
   await emit(Array.from({ length: 18 }, (_, i) => "思考步骤 " + i).join("\n\n") + "\n\n");
   const thinking = page.locator('.webui-thinking-detail-content');
   await expect(thinking).toBeVisible();
-  await page.locator('.webui-thinking-expand').click();
+  await expect(page.locator('[data-webui-thinking-block] button')).toHaveCount(0);
+  const cardGap = () => thinking.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await expect.poll(cardGap).toBeLessThanOrEqual(1);
   await expect.poll(() => endGap(page)).toBeLessThanOrEqual(1);
   await expect(thinking.locator("[data-webui-reply-reveal]")).toHaveCount(0);
   const sentence = "Frame path from the top tube to the seat tube and down to the bottom bracket. Repeat the curve with a lighter highlight.";
@@ -99,7 +101,8 @@ test("burst thinking lists remain readable and track the bottom progressively", 
     const append = (thinking_content) => window.__fixture.emitStream("A", {
       dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "burst", thinking_content } }),
     });
-    const top = viewport.scrollTop;
+    const top = root.scrollTop;
+    const status = document.querySelector(".webui-turn-live-activity");
     append(items.map((item) => "- " + item).join("\n"));
     let appended = false;
     const start = performance.now();
@@ -108,7 +111,10 @@ test("burst thinking lists remain readable and track the bottom progressively", 
       const spans = [...root.querySelectorAll("[data-webui-reply-reveal]")];
       const opacity = spans.map((el) => Number(getComputedStyle(el).opacity));
       samples.push({
-        offset: viewport.scrollTop - top,
+        offset: root.scrollTop - top,
+        pageTop: viewport.scrollTop,
+        statusTop: status.getBoundingClientRect().top,
+        cardHeight: root.clientHeight,
         text: spans.map((el) => el.textContent).join("").replaceAll("- ", ""),
         glyphs: spans.filter((el) => el.textContent.length > 0).length,
         color: spans[0] && getComputedStyle(spans[0]).color,
@@ -137,9 +143,31 @@ test("burst thinking lists remain readable and track the bottom progressively", 
   for (const { opacity } of frames) {
     expect(opacity.every((v, i) => i === 0 || v <= opacity[i - 1] + 0.02)).toBe(true);
   }
+  for (const key of ["pageTop", "statusTop", "cardHeight"]) {
+    const values = frames.map((frame) => frame[key]);
+    expect(Math.max(...values) - Math.min(...values)).toBeLessThanOrEqual(1);
+  }
+  expect(frames[0].cardHeight).toBeLessThanOrEqual(224);
   const distance = frames.at(-1).offset;
   expect(distance).toBeGreaterThan(100);
   expect(frames.some((f) => f.offset > 0 && f.offset < distance * 0.75)).toBe(true);
+  await expect.poll(cardGap).toBeLessThanOrEqual(1);
+  await thinking.hover();
+  await page.mouse.wheel(0, -150);
+  await expect.poll(cardGap).toBeGreaterThan(100);
+  const before = await thinking.evaluate((el) => el.scrollTop);
+  await emit("\n\nMore reasoning while reading earlier lines.");
+  await expect(thinking).toContainText("More reasoning");
+  await page.waitForTimeout(350);
+  expect(await thinking.evaluate((el) => el.scrollTop)).toBe(before);
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(cardGap).toBeLessThanOrEqual(1);
+  await emit("\n\n```js\nconst sample = 1;\n```\n\nFollow again.");
+  await expect(thinking).toContainText("Follow again.");
+  await expect.poll(cardGap).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: test.info().outputPath("thinking-card.png") });
+  await grow(page, "after-card");
+  await expect.poll(() => scrollTop(page)).toBeGreaterThan(frames[0].pageTop);
   await expect.poll(() => endGap(page)).toBeLessThanOrEqual(1);
 });
 

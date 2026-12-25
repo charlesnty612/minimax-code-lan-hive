@@ -3205,10 +3205,9 @@ describe("WebUI composer transcriptIncomplete", () => {
     expect(html).toContain('data-testid="user-message-edit-button"');
     expect(html).toContain('data-message-timestamp="1700000000000"');
     expect(html.match(/class="webui-turn-process-segment"/g)).toHaveLength(2);
-    // Settled history mounts disclosure details only when opened; the summary
-    // keeps the segment durations while the reasoning bodies stay unmounted.
-    expect(html).not.toContain("First reasoning segment");
-    expect(html).not.toContain("Second reasoning segment");
+    // Each historical card exposes its own text and recorded duration.
+    expect(html).toContain("First reasoning segment");
+    expect(html).toContain("Second reasoning segment");
     expect(html).toContain(">1s<");
     expect(html).toContain(">2s<");
     expect(html).toContain('data-webui-tool-call="read"');
@@ -3232,21 +3231,20 @@ describe("WebUI composer transcriptIncomplete", () => {
         durationMs: 5000,
       }),
     );
-    expect(history).toContain("已完成推理");
+    expect(history).toContain("思考过程");
     expect(history).toContain(">5s<");
     expect(history).not.toContain("webui-thinking-indicator");
 
     const live = renderToStaticMarkup(
       createElement(ReplyThinkingBlock, {
         text: "推理过程",
-        streaming: true,
-        processingStartedAtMs: Date.now() - 5000,
+        active: true,
       }),
     );
-    expect(live).toContain("推理中...");
-    expect(live).toContain('data-testid="streaming-rose-loader"');
+    expect(live).toContain("思考过程");
+    expect(live).not.toContain('data-testid="streaming-rose-loader"');
     expect(live).not.toContain("webui-thinking-indicator");
-    expect(live).toContain(">5s<");
+    expect(live).not.toContain(">5s<");
   });
 
   it("ticks the turn clock in the 已执行 N 秒 summary", () => {

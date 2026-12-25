@@ -1,6 +1,6 @@
-import { memo, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { memo, useLayoutEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { ReplyStreamMarkdown, ReplyRevealText, type ShownReplySurfaces } from "./ReplyStreamMarkdown.js";
-import { ReplyActivityIndicator } from "./ReplyActivityIndicator.public.js";
+import { followThinkingContent } from "../../transcript/bindings/use-transcript-scroll.public.js";
 import { IconBrowser, IconBrain, IconCode, IconFile, IconHammer, IconHexagon, IconListCheck, IconMusic, IconPhoto, IconRobot, IconSearch, IconSquares, IconTarget, IconTerminal2, IconVideo, IconWorld } from "@tabler/icons-react";
 import {
   WebuiIconChevronDown,
@@ -334,8 +334,6 @@ interface ReplyActivityGroupProps {
   readonly shownSurfaces?: ShownReplySurfaces;
   readonly active?: boolean;
   readonly settled?: boolean;
-  readonly streaming?: boolean;
-  readonly processingStartedAtMs?: number;
   readonly revealPrefix?: string;
 }
 
@@ -371,8 +369,6 @@ function ReplyActivityGroupView({
   shownSurfaces,
   active,
   settled,
-  streaming,
-  processingStartedAtMs,
   revealPrefix,
 }: ReplyActivityGroupProps): ReactElement | null {
   const toolActive = tools.some((tool) => {
@@ -396,7 +392,7 @@ function ReplyActivityGroupView({
       const item = activityItems[index];
       if (!item) continue;
       if (item.type === "thinking") {
-        detailItems.push(<ReplyThinkingBlock key={`thinking-${index}`} text={item.text} durationMs={item.durationMs} summaryLabel="思考过程" shownSurfaces={shownSurfaces} active={active} settled={settled} streaming={streaming} processingStartedAtMs={processingStartedAtMs} showStreamingStatus={false} revealKey={`${revealPrefix ?? "group"}:${index}:thinking`} />);
+        detailItems.push(<ReplyThinkingBlock key={`thinking-${index}`} text={item.text} durationMs={item.durationMs} shownSurfaces={shownSurfaces} active={active} settled={settled} revealKey={`${revealPrefix ?? "group"}:${index}:thinking`} />);
         continue;
       }
       const groupStart = index;
@@ -449,20 +445,13 @@ export const ReplyActivityGroup = memo(ReplyActivityGroupView, (previous, next) 
   previous.shownSurfaces === next.shownSurfaces &&
   previous.active === next.active &&
   previous.settled === next.settled &&
-  previous.streaming === next.streaming &&
-  previous.processingStartedAtMs === next.processingStartedAtMs &&
   previous.revealPrefix === next.revealPrefix,
 );
 
 function ReplyThinkingBlockView({
   text,
   durationMs,
-  summaryLabel,
-  showDetailHeading = false,
-  initiallyExpanded = false,
-  streaming = false,
-  processingStartedAtMs,
-  showStreamingStatus = true,
+  summaryLabel = "思考过程",
   shownSurfaces,
   active,
   settled,
@@ -471,101 +460,42 @@ function ReplyThinkingBlockView({
   readonly text: string;
   readonly durationMs?: number;
   readonly summaryLabel?: string;
-  readonly showDetailHeading?: boolean;
-  readonly initiallyExpanded?: boolean;
-  readonly streaming?: boolean;
-  readonly processingStartedAtMs?: number;
-  readonly showStreamingStatus?: boolean;
   readonly shownSurfaces?: ShownReplySurfaces;
   readonly active?: boolean;
   readonly settled?: boolean;
   readonly revealKey?: string;
 }): ReactElement | null {
-  const [, forceTick] = useState(0);
-  const [readerChoice, setReaderChoice] = useState<boolean | undefined>(undefined);
-  const open = readerChoice ?? (streaming || initiallyExpanded);
-  const disclosureId = useId();
-  useEffect(() => {
-    if (!streaming || !showStreamingStatus) return undefined;
-    const timer = setInterval(() => forceTick((value) => value + 1), 1000);
-    return () => clearInterval(timer);
-  }, [streaming, showStreamingStatus]);
-  const [contentExpanded, setContentExpanded] = useState(false);
-  const [contentOverflows, setContentOverflows] = useState(false);
-  const [contentHeight, setContentHeight] = useState(0);
-  const contentRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const content = contentRef.current;
-    if (!open || !content) return undefined;
-    const measure = () => {
-      setContentHeight(content.scrollHeight);
-      setContentOverflows(content.scrollHeight > 224);
-    };
-    measure();
-    if (typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(measure);
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [open, text]);
-  if (!text.trim()) return null;
-  const elapsed = streaming
-    ? typeof processingStartedAtMs === "number"
-      ? Math.max(0, Math.floor((Date.now() - processingStartedAtMs) / 1000))
-      : undefined
-    : typeof durationMs === "number" && durationMs > 0
-      ? Math.max(1, Math.floor(durationMs / 1000))
-      : undefined;
+  const viewport = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const hasText = Boolean(text.trim());
+  useLayoutEffect(() => {
+    if (!active || !viewport.current || !content.current) return;
+    return followThinkingContent(viewport.current, content.current);
+  }, [active, hasText]);
+  if (!hasText) return null;
   return (
     <section className="webui-thinking-block" data-webui-thinking-block="true">
-      <WebuiButton
-        variant="plain"
-        size="regular"
-        className={`webui-thinking-summary${open ? " is-open" : ""}`}
-        data-webui-thinking="true"
-        aria-expanded={open}
-        aria-controls={disclosureId}
-        onClick={() => setReaderChoice(!open)}
+      <div className="webui-thinking-detail-heading">
+        <span className="webui-tool-icon webui-tool-icon--thinking" aria-hidden="true"><ReplyToolIcon category="thinking" /></span>
+        <span>{summaryLabel}</span>
+        {!active && durationMs !== undefined && durationMs > 0 ? (
+          <span className="webui-thinking-elapsed">{Math.max(1, Math.floor(durationMs / 1000))}s</span>
+        ) : null}
+      </div>
+      <div
+        ref={viewport}
+        className="webui-thinking-detail-content"
+        data-webui-thinking-scroll={active ? "live" : "history"}
+        role="region"
+        aria-label={summaryLabel}
+        tabIndex={0}
       >
-        {summaryLabel === "思考过程" ? (
-          <span className="webui-tool-icon webui-tool-icon--thinking" aria-hidden="true"><ReplyToolIcon category="thinking" /></span>
-        ) : null}
-        <span>{summaryLabel ?? (streaming ? "推理中..." : "已完成推理")}</span>
-        {!streaming && typeof elapsed === "number" && elapsed >= 1 ? (
-          <span className="webui-thinking-elapsed">{elapsed}s</span>
-        ) : null}
-        <WebuiMotionSlot kind="disclosure-transform" rotation={open ? 180 : 0}>
-          <WebuiIconChevronDown className="webui-thinking-chevron" />
-        </WebuiMotionSlot>
-      </WebuiButton>
-      <WebuiDisclosure id={disclosureId} open={open} className="webui-thinking-disclosure" mountOnOpen>
-        <div className="webui-thinking-detail">
-          {showDetailHeading ? (
-            <div className="webui-thinking-detail-heading">
-              <span className="webui-tool-icon webui-tool-icon--thinking" aria-hidden="true"><ReplyToolIcon category="thinking" /></span>
-              <span>思考过程</span>
-            </div>
-          ) : null}
-          <div
-            className={`webui-thinking-detail-content${contentOverflows && !contentExpanded ? " is-clamped" : ""}`}
-            ref={contentRef}
-            style={contentOverflows ? { maxHeight: `${contentExpanded ? contentHeight : 224}px`, overflow: "hidden" } : undefined}
-          >
-            {shownSurfaces && active && revealKey ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active={active} settled={settled === true} shownSurfaces={shownSurfaces} /> : <MarkdownDocument source={text} />}
-          </div>
-          {contentOverflows ? (
-            <WebuiButton variant="quiet-subtle" size="inline" className="webui-thinking-expand" onClick={() => setContentExpanded((expanded) => !expanded)}>
-              {contentExpanded ? "收起" : "展开"}
-            </WebuiButton>
-          ) : null}
+        <div ref={content} className="webui-thinking-detail">
+          {shownSurfaces && active && revealKey
+            ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active settled={settled === true} shownSurfaces={shownSurfaces} />
+            : <MarkdownDocument source={text} />}
         </div>
-      </WebuiDisclosure>
-      {streaming && showStreamingStatus ? (
-        <div className="webui-thinking-live-status" data-webui-thinking-live-status="true">
-          <ReplyActivityIndicator />
-          <span>推理中...</span>
-          {typeof elapsed === "number" && elapsed >= 1 ? <span className="webui-thinking-elapsed">{elapsed}s</span> : null}
-        </div>
-      ) : null}
+      </div>
     </section>
   );
 }

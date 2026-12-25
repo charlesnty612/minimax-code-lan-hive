@@ -95,19 +95,14 @@ describe("TranscriptSkeletons", () => {
 });
 
 describe("Agent activity disclosure", () => {
-  it("keeps completed thinking collapsed by default and opens only while streaming", () => {
-    const completed = renderToStaticMarkup(createElement(ReplyThinkingBlock, { text: "Completed reasoning" }));
-    const live = renderToStaticMarkup(createElement(ReplyThinkingBlock, { text: "Current reasoning", streaming: true }));
-    // Collapsed details mount on first open, so the completed body is absent
-    // from the first render while the live streaming block is open.
-    expect(completed).not.toContain("Completed reasoning");
-    // The shared disclosure states the state twice: the trigger says whether
-    // it is open, and the body says which way it is folded.
-    expect(completed).not.toContain('aria-expanded="true"');
-    expect(completed).toContain('data-webui-motion-state="collapse"');
-    expect(live).toContain("Current reasoning");
-    expect(live).toContain('aria-expanded="true"');
-    expect(live).toContain('data-webui-motion-state="expand"');
+  it("renders a scrollable card without a nested disclosure in live and historical turns", () => {
+    for (const active of [true, false]) {
+      const html = renderToStaticMarkup(createElement(ReplyThinkingBlock, { text: "Current reasoning", active }));
+      expect(html).toContain("Current reasoning");
+      expect(html).toContain('role="region"');
+      expect(html).not.toContain("aria-expanded");
+      expect(html).not.toContain("<button");
+    }
   });
 
   it("names the reasoning with the brain glyph", () => {
@@ -115,7 +110,7 @@ describe("Agent activity disclosure", () => {
     // thinking"; it carries a brain for that. Sparkles belonged to the model
     // picker, and reading it beside a fold of prose said nothing about thinking.
     const html = renderToStaticMarkup(
-      createElement(ReplyThinkingBlock, { text: "Reasoning", summaryLabel: "思考过程", showDetailHeading: true }),
+      createElement(ReplyThinkingBlock, { text: "Reasoning", summaryLabel: "思考过程" }),
     );
     expect(html).toContain("tabler-icon-brain");
     expect(html).not.toContain("tabler-icon-sparkles");
@@ -208,10 +203,10 @@ describe("Agent activity disclosure", () => {
     expect(rowOrder).toEqual([...rowOrder].sort((a, b) => a - b));
     expect(html).toContain('data-webui-agent-activity="delegation"');
     expect(html).toContain('data-webui-agent-activity="agent-joined-group"');
-    // Collapsed groups (agent task list, nested thinking, tool rows) mount on
+    // Collapsed groups (agent task list, tool rows) mount on
     // first open, so only the disclosure shells appear in the first render.
     expect(html).not.toContain('data-testid="agent-task-list"');
-    expect(html).not.toContain("Thinking text");
+    expect(html).toContain("Thinking text");
     expect(html).not.toContain('role="button" tabindex="0"');
     expect(html).toContain("执行 2 条命令");
     expect((html.match(/data-testid="activity-group"/gu) ?? []).length).toBe(1);
@@ -239,9 +234,8 @@ describe("Agent activity disclosure", () => {
     expect(html).not.toContain("已完成推理 1s");
     expect((html.match(/data-testid="activity-group"/gu) ?? []).length).toBe(1);
     expect((html.match(/data-webui-tool-call="read_file"/gu) ?? []).length).toBe(5);
-    // The nested thinking row stays folded until the reader opens it.
     expect(html).toContain("思考过程");
-    expect(html).not.toContain("Reasoning details");
+    expect(html).toContain("Reasoning details");
 
     const expanded = renderToStaticMarkup(createElement(ReplyActivityGroup, {
       tools,
@@ -257,7 +251,7 @@ describe("Agent activity disclosure", () => {
     }
     expect((expanded.match(/class="webui-tool-resource-path"/gu) ?? []).length).toBe(5);
     expect((expanded.match(/class="webui-tool-chevron"/gu) ?? []).length).toBe(0);
-    expect(expanded).not.toContain("Reasoning details");
+    expect(expanded).toContain("Reasoning details");
   });
 
   it("keeps thinking standalone when its message has no tool calls", () => {

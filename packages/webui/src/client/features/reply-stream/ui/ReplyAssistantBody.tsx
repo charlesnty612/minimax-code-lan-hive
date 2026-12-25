@@ -43,7 +43,6 @@ function renderProcessParts(
   renderAnswer: (text: string, key: string) => ReactElement,
   renderAssets: (assets: readonly ReplyDeliveredAsset[], messageId: string, index: number) => ReactElement,
   collapsedVisiblePart: ReplyProcessPart | undefined,
-  collapseNestedThinking: boolean,
   live: ReplyTurnLive | undefined,
   shownSurfaces: ShownReplySurfaces | undefined,
 ): RenderedReplyActivityRow[] {
@@ -86,17 +85,17 @@ function renderProcessParts(
       const tools = activityItems.flatMap((item) => item.type === "tool" ? [item.tool] : []);
       const thoughts = activityItems.filter((item): item is Extract<ReplyActivityGroupItem, { type: "thinking" }> => item.type === "thinking");
       if (tools.length > 0 && thoughts.length > 0) {
-        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-activity-${index}`} tools={tools} activityItems={activityItems} authoritativeDiffAvailable={authoritativeDiffAvailable} initiallyExpanded shownSurfaces={shownSurfaces} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
+        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-activity-${index}`} tools={tools} activityItems={activityItems} authoritativeDiffAvailable={authoritativeDiffAvailable} initiallyExpanded shownSurfaces={shownSurfaces} active={active} settled={settled} revealPrefix={`${messageId}:${index}`} /> });
       } else if (tools.length > 0) {
-        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-tools-${index}`} tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} shownSurfaces={shownSurfaces} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
+        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-tools-${index}`} tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} shownSurfaces={shownSurfaces} active={active} settled={settled} revealPrefix={`${messageId}:${index}`} /> });
       } else {
-        thoughts.forEach((thought, thoughtIndex) => rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-thinking-${index}-${thoughtIndex}`} text={thought.text} durationMs={thought.durationMs} summaryLabel="思考 1 次" showDetailHeading initiallyExpanded={!collapseNestedThinking} shownSurfaces={shownSurfaces} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} showStreamingStatus={false} revealKey={`${messageId}:${index}:${thoughtIndex}:thinking`} /> }));
+        thoughts.forEach((thought, thoughtIndex) => rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-thinking-${index}-${thoughtIndex}`} text={thought.text} durationMs={thought.durationMs} shownSurfaces={shownSurfaces} active={active} settled={settled} revealKey={`${messageId}:${index}:${thoughtIndex}:thinking`} /> }));
       }
       index = cursor - 1;
     } else if (part.type === "text") {
       rows.push({ messageId, element: <div className="webui-assistant-answer" key={`${messageId}-ordered-text-${index}`} data-webui-message-kind="assistant">{renderAnswer(part.text, `${messageId}:${index}:answer`)}</div> });
     } else if (part.type === "cognitive" || part.type === "compaction") {
-      rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-${part.type}-${index}`} text={part.text} summaryLabel={part.type === "compaction" ? "上下文整理" : "思考过程"} showDetailHeading={part.type !== "compaction"} initiallyExpanded={part.type === "cognitive"} /> });
+      rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-${part.type}-${index}`} text={part.text} summaryLabel={part.type === "compaction" ? "上下文整理" : "思考过程"} /> });
     } else if (part.type === "delegation") {
       rows.push({ messageId, element: <div className="webui-agent-delegation" key={`${messageId}-delegation-${index}`} data-webui-agent-activity="delegation"><span className="webui-agent-delegation-summary"><WebuiAgentAvatar agentName={String(part.message.fromAgent ?? "Agent")} size="tiny" /><span className="webui-agent-activity-title">{`${String(part.message.fromAgent ?? "Agent")} 发给 ${String(part.message.toAgent ?? "Agent")}`}</span></span>{typeof part.message.content === "string" ? <MarkdownDocument source={part.message.content} onOpenFile={onOpenFile} workspaceDir={workspaceDir} /> : null}</div> });
     } else if (part.type === "agent_joined") {
@@ -200,7 +199,6 @@ function ReplyAssistantBodyView({
       renderAnswer,
       renderAssets,
       primaryAnswerPart,
-      hasMergedActivity,
       live,
       shownSurfaces,
     );

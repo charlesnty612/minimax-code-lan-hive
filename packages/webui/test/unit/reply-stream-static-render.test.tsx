@@ -71,14 +71,10 @@ describe("reply-stream static render", () => {
     expect(toolList).not.toContain("secret tool output");
   });
 
-  it("mounts a thinking disclosure body only once expanded", () => {
-    const collapsed = renderToStaticMarkup(
-      createElement(ReplyThinkingBlock, { text: "Hidden reasoning", durationMs: 1_500, initiallyExpanded: false }),
-    );
-    expect(collapsed).not.toContain("Hidden reasoning");
-    const expanded = renderToStaticMarkup(
-      createElement(ReplyThinkingBlock, { text: "Shown reasoning", durationMs: 1_500, initiallyExpanded: true }),
-    );
-    expect(expanded).toContain("Shown reasoning");
+  it("mounts historical thinking directly in a keyboard-accessible card", () => {
+    const html = renderToStaticMarkup(createElement(ReplyThinkingBlock, { text: "Shown reasoning", durationMs: 1_500 }));
+    expect(html).toContain("Shown reasoning");
+    expect(html).toContain('tabindex="0"');
+    expect(html).not.toContain("aria-expanded");
   });
 });

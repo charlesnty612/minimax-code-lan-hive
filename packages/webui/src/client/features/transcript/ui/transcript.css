@@ -247,25 +247,11 @@
 
   .webui-thinking-block {
     min-width: 0;
+    border: 1px solid var(--border_light);
+    border-radius: var(--radius_12);
+    background: var(--bg_default_secondary);
+    padding: var(--spacing_12) var(--spacing_16);
   }
-  .webui-thinking-summary {
-    display: flex;
-    min-height: 28px;
-    width: fit-content;
-    cursor: pointer;
-    align-items: center;
-    gap: var(--spacing_8);
-    color: var(--text_default_tertiary);
-    font-size: var(--size_14);
-    font-weight: 400;
-    line-height: var(--line_height_22);
-    padding: 0;
-    border: 0;
-    background: transparent;
-    text-align: left;
-  }
-  .webui-thinking-summary .webui-tool-icon { color: var(--text_default_tertiary); }
-  .webui-thinking-summary:hover,
   .webui-tool-row-summary:hover {
     color: var(--text_default_secondary);
   }
@@ -342,39 +328,11 @@
   .activity-group-content { min-width: 0; }
 
   .text-activity-body-small { font-size: var(--size_12); line-height: 16px; }
-  .webui-thinking-chevron,
   .webui-tool-chevron {
     width: 14px;
     height: 14px;
     color: var(--text_default_tertiary);
   }
-  .webui-thinking-detail {
-    position: relative;
-    margin-left: var(--spacing_8);
-    border-left: 0.5px solid var(--border_default);
-    padding: var(--spacing_12) 0 var(--spacing_4) var(--spacing_16);
-    color: var(--text_default_tertiary);
-    font-size: var(--size_14);
-    line-height: var(--line_height_20);
-  }
-  /* The live "推理中…" row trails the streamed thinking detail (or the tool
-   * row above it, when the detail is still empty). It carried no margin at
-   * all, so it sat flush against whatever preceded it. The step is 16px so
-   * the live row reads as its own beat rather than another line of the
-   * paragraph it follows. */
-  .webui-thinking-live-status {
-    display: flex;
-    min-height: 28px;
-    align-items: center;
-    margin-top: var(--spacing_16);
-    gap: var(--spacing_8);
-    color: var(--text_default_tertiary);
-    font-size: var(--size_14);
-    line-height: var(--line_height_22);
-  }
-  /* One live activity row for the turn: the spinner stays horizontally aligned
-   * with the primary state, while a secondary reasoning state keeps its text
-   * without adding a second animation. */
   .webui-turn-live-activity {
     display: flex;
     min-width: 0;
@@ -392,33 +350,23 @@
     min-height: 20px;
     align-items: center;
     gap: var(--spacing_8);
-    margin: 0 0 var(--spacing_8) -24px;
+    margin-bottom: var(--spacing_8);
     color: var(--text_default_tertiary);
     font-size: var(--size_14);
     line-height: var(--line_height_20);
   }
   .webui-thinking-detail-content {
-    position: relative;
+    max-height: min(224px, 32dvh);
+    overflow: auto;
+    overscroll-behavior-y: contain;
+    overflow-anchor: none;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
   }
-  .webui-thinking-detail-content.is-clamped {
-    max-height: 224px;
-    overflow: hidden;
+  .webui-thinking-detail-content[data-webui-thinking-scroll="live"] {
+    height: min(224px, 32dvh);
   }
-  .webui-thinking-detail-content.is-clamped::after {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    height: 40px;
-    background: linear-gradient(180deg, transparent, var(--bg_default_primary));
-    content: "";
-    pointer-events: none;
-  }
-  .webui-thinking-expand {
-    display: block;
-    margin-top: var(--spacing_4);
-    text-align: left;
-  }
+  .webui-thinking-detail { display: flow-root; }
   .webui-thinking-detail .webui-markdown {
     font-size: var(--size_14);
     line-height: var(--line_height_20);
