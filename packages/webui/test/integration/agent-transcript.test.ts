@@ -1389,10 +1389,13 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
       .toContain("browser-while-todo-active");
     // The two right-side panels share one surface, and the browser panel
     // holds it now — so the progress card is not on the screen. The todo
-    // itself is still reported: the runtime still carries it, and the
-    // transcript shows it.
+    // itself is still reported: the runtime still carries it (asserted below
+    // against the persisted history), and the transcript keeps the collapsed
+    // todowrite tool row. Its detail mounts only when the row is opened, so
+    // the todo text is not rendered on the page while the card is hidden.
     await browserExpect(page.getByTestId("progress-overview-card")).toHaveCount(0);
-    await browserExpect(page.getByText("Visible task from runtime tool").first()).toBeVisible();
+    await browserExpect(page.locator("span.webui-tool-label").filter({ hasText: "todowrite" })).toBeVisible();
+    await browserExpect(page.getByText("Visible task from runtime tool")).toHaveCount(0);
     const browserInputRequests = requests.filter((request) => request.operation === "sendBrowserInput");
     expect(browserInputRequests.length, JSON.stringify(browserInputRequests)).toBeGreaterThan(0);
     await expect.poll(async () => (await port.getActiveTurn({ id: sessionId })) !== undefined).toBe(true);
@@ -1426,6 +1429,10 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
     ]);
 
     const transcript = (await page.locator("body").textContent()) ?? "";
+    // The todo text is not part of the reply stream: the progress card that
+    // carries it stays closed after the browser panel took the surface, and the
+    // transcript's collapsed todowrite detail mounts only when opened. Its
+    // persistence is asserted against runtime history above.
     const positions = [
       transcript.indexOf("Message actions before refresh."),
       transcript.indexOf("Unrefreshed action probe response."),
@@ -1435,7 +1442,6 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
       transcript.indexOf("Send this after the active answer."),
       transcript.indexOf("Queued follow-up delivered."),
       transcript.indexOf("Create a task checklist."),
-      transcript.indexOf("Visible task from runtime tool"),
       transcript.indexOf("The runtime checklist is ready."),
     ];
     const finalHistory = await port.getMessages({ id: sessionId });
