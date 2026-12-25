@@ -334,17 +334,17 @@ describe("WebUI transcript widget wiring", () => {
     ["running code", [
       { id: "text", type: "text", content: "程序正在处理数据。" },
       { id: "run", type: "tool_call", tool_call: { tool_call_name: "run_code", tool_call_id: "outer-1", tool_call_status: 1, tool_call_args: "{}" } },
-    ], "运行代码 · 运行中"],
+    ]],
     ["reasoning", [
       { id: "thought", type: "thinking", content: "我要检查运行结果。" },
       { id: "text", type: "text", content: "程序正在处理数据。" },
-    ], "推理中..."],
+    ]],
     ["overlapping reasoning and running code", [
       { id: "thought", type: "thinking", content: "我要检查运行结果。" },
       { id: "text", type: "text", content: "程序正在处理数据。" },
       { id: "run", type: "tool_call", tool_call: { tool_call_name: "run_code", tool_call_id: "outer-1", tool_call_status: 1, tool_call_args: "{}" } },
-    ], "运行代码 · 运行中"],
-  ])("keeps one whole-page loader when live parts show %s", (_label, parts, primary) => {
+    ]],
+  ])("keeps one whole-page loader when live parts show %s", (_label, parts) => {
     const html = sessionShell({
       streamingPhase: "streaming",
       streamUserText: "测试活动状态",
@@ -353,7 +353,7 @@ describe("WebUI transcript widget wiring", () => {
     expect(html.match(/data-testid="streaming-rose-loader"/gu) ?? []).toHaveLength(1);
     expect(html).not.toContain('data-webui-live-thinking="true"');
     expect(html).not.toContain("思考中…");
-    expect(html).toContain(primary);
+    expect(html).toContain("推理中...");
     expect(html).toContain("webui-turn-live-activity");
   });
 

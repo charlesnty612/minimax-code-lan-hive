@@ -1,4 +1,4 @@
-import { memo, useEffect, useState, type ReactElement } from "react";
+import { memo, type ReactElement } from "react";
 import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiIconAlertTriangle } from "../../../shell/icons.js";
 import { WebuiStack } from "../../../ui/layout-primitives.js";
@@ -218,7 +218,6 @@ function ReplyAssistantBodyView({
   const hasThinkingText = orderedProcessEntries.some((entry) => entry.part.type === "thinking" && entry.part.text.trim().length > 0);
   const reasoningActive = liveActive && hasThinkingText;
   const programRunning = live?.ptcProgramRunning === true;
-  const showLiveActivity = (reasoningActive || programRunning) && live !== undefined;
   return (
     <WebuiStack
       gap="roomy"
@@ -270,12 +269,15 @@ function ReplyAssistantBodyView({
       {turn.attachments?.length ? (
         <MessageAttachments attachments={turn.attachments} />
       ) : null}
-      {showLiveActivity ? (
-        <ReplyTurnLiveActivity
-          reasoningActive={reasoningActive}
-          programRunning={programRunning}
-          processingStartedAtMs={live.processingStartedAtMs}
-        />
+      {reasoningActive || programRunning ? (
+        <div
+          className="webui-turn-live-activity"
+          data-webui-thinking-live-status={reasoningActive ? "true" : undefined}
+          data-webui-ptc-program-running={programRunning ? "true" : undefined}
+        >
+          <ReplyActivityIndicator />
+          <span className="webui-turn-live-activity-copy">推理中...</span>
+        </div>
       ) : null}
     </WebuiStack>
   );
@@ -300,33 +302,3 @@ function areReplyAssistantBodyPropsEqual(
 
 /** Assistant body for one reply turn, memoized per immutable turn model. */
 export const ReplyAssistantBody = memo(ReplyAssistantBodyView, areReplyAssistantBodyPropsEqual);
-
-function ReplyTurnLiveActivity({ reasoningActive, programRunning, processingStartedAtMs }: {
-  readonly reasoningActive: boolean;
-  readonly programRunning: boolean;
-  readonly processingStartedAtMs?: number;
-}): ReactElement {
-  const [, forceTick] = useState(0);
-  useEffect(() => {
-    if (!reasoningActive) return undefined;
-    const timer = setInterval(() => forceTick((value) => value + 1), 1000);
-    return () => clearInterval(timer);
-  }, [reasoningActive]);
-  const seconds = reasoningActive && typeof processingStartedAtMs === "number"
-    ? Math.max(0, Math.floor((Date.now() - processingStartedAtMs) / 1000))
-    : undefined;
-  return (
-    <div
-      className="webui-turn-live-activity"
-      data-webui-thinking-live-status={reasoningActive ? "true" : undefined}
-      data-webui-ptc-program-running={programRunning ? "true" : undefined}
-    >
-      <ReplyActivityIndicator />
-      <span className="webui-turn-live-activity-copy">
-        <span className="webui-turn-live-activity-primary">{programRunning ? "运行代码 · 运行中" : "推理中..."}</span>
-        {programRunning && reasoningActive ? <span className="webui-turn-live-activity-secondary">推理中...</span> : null}
-        {typeof seconds === "number" && seconds >= 1 ? <span className="webui-thinking-elapsed">{seconds}s</span> : null}
-      </span>
-    </div>
-  );
-}

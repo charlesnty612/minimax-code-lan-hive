@@ -386,16 +386,7 @@
     font-size: var(--size_14);
     line-height: var(--line_height_22);
   }
-  .webui-turn-live-activity-copy {
-    display: flex;
-    min-width: 0;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--spacing_2) var(--spacing_8);
-  }
-  .webui-turn-live-activity-primary { color: var(--text_default_secondary); }
-  .webui-turn-live-activity-secondary { color: var(--text_default_tertiary); }
+  .webui-turn-live-activity-copy { color: var(--text_default_secondary); }
   .webui-thinking-detail-heading {
     display: flex;
     min-height: 20px;

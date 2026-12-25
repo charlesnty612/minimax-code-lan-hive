@@ -380,7 +380,7 @@ describe("turn live activity", () => {
   const loaderCount = (html: string): number =>
     (html.match(/data-testid="streaming-rose-loader"/gu) ?? []).length;
 
-  it("renders one spinner with the elapsed time for reasoning alone", () => {
+  it("renders one spinner without elapsed time for reasoning alone", () => {
     const html = renderBody(assistantTurn({
       messageId: "reasoning-live",
       answers: ["partial answer"],
@@ -392,7 +392,7 @@ describe("turn live activity", () => {
     expect(html).toContain('data-webui-thinking-live-status="true"');
     expect(html).not.toContain("data-webui-ptc-program-running");
     expect(html).toContain(">推理中...<");
-    expect(html).toMatch(/webui-thinking-elapsed">5s</u);
+    expect(html).not.toContain("webui-thinking-elapsed");
     expect(html).toContain("reasoning detail");
   });
 
@@ -406,11 +406,11 @@ describe("turn live activity", () => {
     expect(loaderCount(html)).toBe(1);
     expect(html).toContain('data-webui-ptc-program-running="true"');
     expect(html).not.toContain('data-webui-thinking-live-status="true"');
-    expect(html).toContain("运行代码 · 运行中");
-    expect(html).not.toContain("推理中...");
+    expect(html).not.toContain("运行代码 · 运行中");
+    expect(html).toContain("推理中...");
   });
 
-  it("keeps code running primary and reasoning secondary with a single spinner", () => {
+  it("shows one reasoning label without elapsed time during overlapping activity", () => {
     const html = renderBody(assistantTurn({
       messageId: "both-live",
       answers: [],
@@ -422,12 +422,9 @@ describe("turn live activity", () => {
     const liveRow = html.match(/<div class="webui-turn-live-activity"[^>]*>/u)?.[0] ?? "";
     expect(liveRow).toContain('data-webui-thinking-live-status="true"');
     expect(liveRow).toContain('data-webui-ptc-program-running="true"');
-    const primary = html.indexOf("运行代码 · 运行中");
-    const secondary = html.indexOf(">推理中...<");
-    expect(primary).toBeGreaterThan(-1);
-    expect(secondary).toBeGreaterThan(primary);
-    expect(html).toContain("webui-turn-live-activity-secondary");
-    expect(html).toMatch(/webui-thinking-elapsed">5s</u);
+    expect(html.match(/>推理中\.\.\.</gu)).toHaveLength(1);
+    expect(html).not.toContain("运行代码 · 运行中");
+    expect(html).not.toContain("webui-thinking-elapsed");
     expect(html).toContain("overlap reasoning");
   });
 

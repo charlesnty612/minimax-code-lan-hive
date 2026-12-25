@@ -116,12 +116,10 @@ test("a live PTC program still running shows the running program row", async ({ 
     ],
   });
 
-  // The hidden outer row leaves the live activity indicator as the only thing
-  // that says the turn is working; this row is the PTC-specific statement of
-  // that state.
+  // Keep the program state observable while using the shared reasoning label.
   const runningRow = page.locator('[data-webui-ptc-program-running="true"]');
   await expect(runningRow).toBeVisible();
-  await expect(runningRow).toContainText("运行代码");
+  await expect(runningRow).toHaveText("推理中...");
 
   // The container's own row is still hidden while it runs — the running row
   // replaces it rather than sitting beside it.
@@ -181,11 +179,7 @@ test("overlapping reasoning and a running PTC program share one live activity ro
   await expect(body.locator('[data-webui-thinking-live-status="true"]')).toHaveCount(1);
   await expect(body.locator('[data-webui-ptc-program-running="true"]')).toHaveCount(1);
   await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(1);
-  await expect(liveRow).toContainText("运行代码 · 运行中");
-  await expect(liveRow).toContainText("推理中...");
-  const text = await liveRow.innerText();
-  expect(text.indexOf("运行代码 · 运行中")).toBeGreaterThan(-1);
-  expect(text.indexOf("运行代码 · 运行中")).toBeLessThan(text.indexOf("推理中..."));
+  await expect(liveRow).toHaveText("推理中...");
 
   const expectActivityBelowContent = async () => {
     await expect.poll(() => liveRow.evaluate((row) => {
@@ -272,7 +266,7 @@ test("the turn-level row owns the only page loader across live part frames until
   await expect(runningRow).toBeVisible();
   await page.waitForTimeout(500);
   await expectSinglePageLoader();
-  await expect(runningRow).toContainText("运行代码 · 运行中");
+  await expect(runningRow).toHaveText("推理中...");
   await page.screenshot({ path: test.info().outputPath("03-code-only.png") });
 
   // Overlap: still one whole-page loader, and the row remains the owner over
@@ -286,8 +280,7 @@ test("the turn-level row owns the only page loader across live part frames until
     await page.waitForTimeout(200);
     await expectSinglePageLoader();
     await expect(liveRow).toHaveCount(1);
-    await expect(liveRow).toContainText("运行代码 · 运行中");
-    await expect(liveRow).toContainText("推理中...");
+    await expect(liveRow).toHaveText("推理中...");
   }
   await page.screenshot({ path: test.info().outputPath("03-overlap-single-loader.png") });
 
@@ -302,8 +295,7 @@ test("the turn-level row owns the only page loader across live part frames until
   // Reasoning only: the body still owns the one animation.
   await emit([thought, text]);
   await expect(page.locator('[data-webui-ptc-program-running="true"]')).toHaveCount(0);
-  await expect(liveRow).toContainText("推理中...");
-  await expect(liveRow).not.toContainText("运行代码");
+  await expect(liveRow).toHaveText("推理中...");
   await expectSinglePageLoader();
 
   // No reasoning and no running code: the transcript fallback is restored.
