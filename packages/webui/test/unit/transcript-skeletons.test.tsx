@@ -431,10 +431,10 @@ describe("turn live activity", () => {
     expect(html).toContain("overlap reasoning");
   });
 
-  it("keeps the single spinner outside the process disclosure", () => {
+  it("keeps the single spinner below the process and answer", () => {
     const html = renderBody(assistantTurn({
       messageId: "folded-live",
-      answers: [],
+      answers: ["latest answer"],
       thinking: "folded reasoning detail",
     }), {
       live: { streaming: true },
@@ -445,8 +445,9 @@ describe("turn live activity", () => {
     // The turn-level row is a sibling outside the process disclosure, so
     // folding the process never hides the spinner or adds a nested one.
     const liveRowIndex = html.indexOf('class="webui-turn-live-activity"');
-    expect(liveRowIndex).toBeGreaterThan(-1);
-    expect(liveRowIndex).toBeLessThan(html.indexOf('data-testid="turn-process-disclosure"'));
+    expect(html).toContain("latest answer");
+    expect(liveRowIndex).toBeGreaterThan(html.indexOf("folded reasoning detail"));
+    expect(liveRowIndex).toBeGreaterThan(html.indexOf("latest answer"));
   });
 
   it("ends with zero spinners while keeping reasoning details and duration", () => {

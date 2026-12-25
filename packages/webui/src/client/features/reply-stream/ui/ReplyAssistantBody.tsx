@@ -225,13 +225,6 @@ function ReplyAssistantBodyView({
       className="webui-assistant-body text-sm"
       data-webui-assistant-body={messageId}
     >
-      {showLiveActivity ? (
-        <ReplyTurnLiveActivity
-          reasoningActive={reasoningActive}
-          programRunning={programRunning}
-          processingStartedAtMs={live.processingStartedAtMs}
-        />
-      ) : null}
       {hasExpandableProcessContent || hasProcessDuration ? (
         <ReplyTurnProcess
           tokenCount={
@@ -276,6 +269,13 @@ function ReplyAssistantBodyView({
       />
       {turn.attachments?.length ? (
         <MessageAttachments attachments={turn.attachments} />
+      ) : null}
+      {showLiveActivity ? (
+        <ReplyTurnLiveActivity
+          reasoningActive={reasoningActive}
+          programRunning={programRunning}
+          processingStartedAtMs={live.processingStartedAtMs}
+        />
       ) : null}
     </WebuiStack>
   );

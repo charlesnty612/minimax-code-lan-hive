@@ -72,9 +72,13 @@ test("a reloaded PTC turn shows the child call and hides the run_code container"
   }));
   await openApp(page, "#session=A");
 
-  // The program's children take its place. The row is inside a collapsed
-  // activity disclosure, so it is asserted as present and carrying the child
-  // label, not as visible without opening the disclosure first.
+  // History mounts child calls only when the reader opens the process.
+  const body = page.locator('[data-webui-assistant-body="ptc-history-assistant"]');
+  const trigger = body.getByTestId("turn-process-trigger");
+  await expect(trigger).toBeVisible();
+  if (await trigger.getAttribute("aria-expanded") === "false") await trigger.click();
+  const group = body.locator(".activity-group-header");
+  if (await group.getAttribute("aria-expanded") === "false") await group.click();
   const childRow = page.locator('[data-webui-tool-call="web_search"]');
   await expect(childRow).toHaveCount(1);
   await expect(childRow).toContainText("网页搜索");
@@ -183,6 +187,15 @@ test("overlapping reasoning and a running PTC program share one live activity ro
   expect(text.indexOf("运行代码 · 运行中")).toBeGreaterThan(-1);
   expect(text.indexOf("运行代码 · 运行中")).toBeLessThan(text.indexOf("推理中..."));
 
+  const expectActivityBelowContent = async () => {
+    await expect.poll(() => liveRow.evaluate((row) => {
+      const siblings = [...row.parentElement.children].filter((child) => child !== row && child.getClientRects().length);
+      return siblings.length > 0 && siblings.every((child) =>
+        child.getBoundingClientRect().bottom <= row.getBoundingClientRect().top + 1);
+    })).toBe(true);
+  };
+  await expect(body).toContainText("Checking the running program.");
+  await expectActivityBelowContent();
   const geometry = await liveRow.evaluate((row) => {
     const loader = row.querySelector('[data-testid="streaming-rose-loader"]');
     const copy = row.querySelector(".webui-turn-live-activity-copy");
@@ -212,7 +225,9 @@ test("overlapping reasoning and a running PTC program share one live activity ro
   await body.getByTestId("turn-process-trigger").click();
   await expect(liveRow).toHaveCount(1);
   await expect(page.getByTestId("streaming-rose-loader")).toHaveCount(1);
-  await expect(body).toContainText("Checking the running program.");
+  await expectActivityBelowContent();
+  await expect(body).toContainText("Program is starting.");
+  await body.screenshot({ path: test.info().outputPath("live-activity-below-answer.png"), animations: "disabled" });
 
   await emitStream(page, "A", { dataJson: "[DONE]" });
   await expect(page.locator(".webui-turn-live-activity")).toHaveCount(0);
