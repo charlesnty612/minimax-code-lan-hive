@@ -22,7 +22,7 @@ test("thinking shares the terminal and file activity layout without a separate p
   const group = page.locator('[data-webui-assistant-body="mixed-activity"] .activity-group-items');
   const thinking = group.locator("[data-webui-thinking-block]");
   await expect(thinking).toBeVisible();
-  await expect(thinking.getByRole("button")).toHaveCount(0);
+  await expect(thinking.getByRole("button", { name: "思考过程" })).toHaveAttribute("aria-expanded", "true");
   const rows = await group.locator(".webui-tool-row-summary").evaluateAll((nodes) => nodes.map((row) => {
     const label = row.querySelector(".webui-tool-label");
     const style = getComputedStyle(label);
@@ -1305,7 +1305,7 @@ test("ordered streamed thinking and quick asset reply stay soft across completio
   await page.waitForTimeout(260);
   const thinking = body.locator('[data-webui-thinking-block]').first();
   await expect(thinking.getByRole("region", { name: "思考过程" })).toBeVisible();
-  await expect(thinking.getByRole("button")).toHaveCount(0);
+  await expect(thinking.getByRole("button", { name: "思考过程" })).toHaveAttribute("aria-expanded", "true");
   await expect(thinking.locator('[data-webui-reply-reveal]')).toHaveCount(0);
   await page.evaluate(async () => {
     window.__fadeEmit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }, { id: "reply", type: "text", content: "完成" }] });

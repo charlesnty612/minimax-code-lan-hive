@@ -347,8 +347,6 @@
     overflow: auto;
     overscroll-behavior-y: contain;
     overflow-anchor: none;
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
   }
   .webui-thinking-detail-content[data-webui-thinking-scroll="live"] {
     height: min(220px, 32dvh);

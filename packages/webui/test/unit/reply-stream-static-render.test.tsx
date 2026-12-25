@@ -75,6 +75,6 @@ describe("reply-stream static render", () => {
     const html = renderToStaticMarkup(createElement(ReplyThinkingBlock, { text: "Shown reasoning", durationMs: 1_500 }));
     expect(html).toContain("Shown reasoning");
     expect(html).toContain('tabindex="0"');
-    expect(html).not.toContain("aria-expanded");
+    expect(html).toContain('aria-expanded="true"');
   });
 });

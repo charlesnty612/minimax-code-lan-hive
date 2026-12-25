@@ -465,6 +465,8 @@ function ReplyThinkingBlockView({
   readonly settled?: boolean;
   readonly revealKey?: string;
 }): ReactElement | null {
+  const [open, setOpen] = useState(true);
+  const disclosureId = useId();
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const hasText = Boolean(text.trim());
@@ -475,27 +477,39 @@ function ReplyThinkingBlockView({
   if (!hasText) return null;
   return (
     <section className="webui-thinking-block" data-webui-thinking-block="true">
-      <div className="webui-tool-row-summary">
+      <WebuiButton
+        variant="plain"
+        size="regular"
+        className="webui-tool-row-summary"
+        aria-expanded={open}
+        aria-controls={disclosureId}
+        onClick={() => setOpen((value) => !value)}
+      >
         <span className="webui-tool-icon webui-tool-icon--thinking" aria-hidden="true"><ReplyToolIcon category="thinking" /></span>
         <span className="webui-tool-label">{summaryLabel}</span>
         {!active && durationMs !== undefined && durationMs > 0 ? (
           <span className="webui-thinking-elapsed">{Math.max(1, Math.floor(durationMs / 1000))}s</span>
         ) : null}
-      </div>
-      <div
-        ref={viewport}
-        className="webui-thinking-detail-content"
-        data-webui-thinking-scroll={active ? "live" : "history"}
-        role="region"
-        aria-label={summaryLabel}
-        tabIndex={0}
-      >
-        <div ref={content} className="webui-thinking-detail">
-          {shownSurfaces && active && revealKey
-            ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active settled={settled === true} shownSurfaces={shownSurfaces} />
-            : <MarkdownDocument source={text} />}
+        <WebuiMotionSlot kind="disclosure-transform" rotation={open ? 180 : 0}>
+          <WebuiIconChevronDown className="webui-tool-chevron" />
+        </WebuiMotionSlot>
+      </WebuiButton>
+      <WebuiDisclosure id={disclosureId} open={open} className="webui-tool-row-disclosure">
+        <div
+          ref={viewport}
+          className="webui-thinking-detail-content scrollbar-hide"
+          data-webui-thinking-scroll={active ? "live" : "history"}
+          role="region"
+          aria-label={summaryLabel}
+          tabIndex={0}
+        >
+          <div ref={content} className="webui-thinking-detail">
+            {shownSurfaces && active && revealKey
+              ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active settled={settled === true} shownSurfaces={shownSurfaces} />
+              : <MarkdownDocument source={text} />}
+          </div>
         </div>
-      </div>
+      </WebuiDisclosure>
     </section>
   );
 }

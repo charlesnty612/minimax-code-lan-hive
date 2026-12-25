@@ -88,7 +88,7 @@ test("burst thinking lists scroll inside the card without moving the transcript 
   await emit(Array.from({ length: 18 }, (_, i) => "思考步骤 " + i).join("\n\n") + "\n\n");
   const thinking = page.locator('.webui-thinking-detail-content');
   await expect(thinking).toBeVisible();
-  await expect(page.locator('[data-webui-thinking-block] button')).toHaveCount(0);
+  await expect(thinking).toHaveCSS("scrollbar-width", "none");
   const cardGap = () => thinking.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
   await expect.poll(cardGap).toBeLessThanOrEqual(1);
   await expect.poll(() => endGap(page)).toBeLessThanOrEqual(1);

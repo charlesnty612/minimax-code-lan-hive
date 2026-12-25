@@ -238,13 +238,23 @@ test("the reasoning card stays the same height from the first line through overf
   const reasoning = page.getByRole("region", { name: "思考过程" });
   await expect(reasoning).toBeVisible();
   const height = await reasoning.evaluate((el) => el.clientHeight);
+  const toggle = page.getByRole("button", { name: "思考过程", exact: true });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(reasoning).toHaveCount(0);
   await emitStream(page, "A", {
     dataJson: JSON.stringify({
       type: "agent_message_chunk",
       agent_message_chunk: { msg_id: "a-fold-1", thinking_content: "\n\nMore reasoning".repeat(24) },
     }),
   });
+  await expect(page.locator("[data-webui-thinking-scroll]")).toContainText("More reasoning");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(reasoning).toBeVisible();
   await expect.poll(() => reasoning.evaluate((el) => el.scrollHeight)).toBeGreaterThan(height);
+  await expect.poll(() => reasoning.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
   expect(await reasoning.evaluate((el) => el.clientHeight)).toBe(height);
   await expect(page.locator(".webui-turn-live-activity")).toHaveCount(1);
 });

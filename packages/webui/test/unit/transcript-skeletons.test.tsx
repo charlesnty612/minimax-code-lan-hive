@@ -95,13 +95,13 @@ describe("TranscriptSkeletons", () => {
 });
 
 describe("Agent activity disclosure", () => {
-  it("renders a scrollable card without a nested disclosure in live and historical turns", () => {
+  it("opens scrollable reasoning by default in live and historical turns", () => {
     for (const active of [true, false]) {
       const html = renderToStaticMarkup(createElement(ReplyThinkingBlock, { text: "Current reasoning", active }));
       expect(html).toContain("Current reasoning");
       expect(html).toContain('role="region"');
-      expect(html).not.toContain("aria-expanded");
-      expect(html).not.toContain("<button");
+      expect(html).toContain('aria-expanded="true"');
+      expect(html).toContain("scrollbar-hide");
     }
   });
 
@@ -250,7 +250,7 @@ describe("Agent activity disclosure", () => {
       expect(expanded).toContain(`file-${index}.ts`);
     }
     expect((expanded.match(/class="webui-tool-resource-path"/gu) ?? []).length).toBe(5);
-    expect((expanded.match(/class="webui-tool-chevron"/gu) ?? []).length).toBe(0);
+    expect(countByClass(expanded, "webui-tool-chevron")).toBe(1);
     expect(expanded).toContain("Reasoning details");
   });
 
