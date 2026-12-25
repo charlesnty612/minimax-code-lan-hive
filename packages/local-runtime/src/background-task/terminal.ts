@@ -166,7 +166,10 @@ function toTerminalProjection(result: LocalSubagentTaskOutcome): TerminalProject
       : {
           lastError: {
             message: result.errorMessage ?? result.status,
-            code: status === 'canceled' ? 'TASK_CANCELED' : 'TASK_FAILED',
+            code:
+              status === 'canceled'
+                ? 'TASK_CANCELED'
+                : (result.errorCode ?? 'TASK_FAILED'),
           },
         }),
   };

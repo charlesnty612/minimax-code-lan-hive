@@ -15,8 +15,20 @@ import type { LocalSessionRecord } from '../sessions/controller.js';
 import { runInjectedConversationTaskTurn } from './injected-conversation-task-turn.js';
 import type { LocalTaskRunnerHostWithSessionLookup } from './local-task-host.js';
 import { requireTaskConversation } from './local-task-host.js';
-import { normalizeLocalTaskInput, taskModelSelectionFor } from './local-task-input.js';
-import { resolveLocalTaskAgentTarget, taskSessionOwner } from './local-task-subagents.js';
+import {
+  isDeterministicTaskFailureCode,
+  normalizeLocalTaskInput,
+  taskErrorCode,
+  taskModelSelectionFor,
+  TOOL_CATALOG_INCONSISTENT_CODE,
+} from './local-task-input.js';
+import {
+  deterministicDispatchFailure,
+  recordDeterministicDispatchFailure,
+  resolveLocalTaskAgentTarget,
+  taskDispatchConfigKey,
+  taskSessionOwner,
+} from './local-task-subagents.js';
 import { resolveV2SessionArtifactPathsSync } from '../persistence/layout/v2-session-artifacts.js';
 
 export type {
@@ -66,6 +78,28 @@ export async function runForegroundLocalTask(input: {
   }
   const agentName = target.resolvedAgentName;
   const taskModelSelection = taskModelSelectionFor(taskInput);
+  const configKey = taskDispatchConfigKey({
+    taskInput,
+    target,
+    parentSession: input.parentSession,
+    toolCtx: input.toolCtx,
+  });
+  const blockedMessage = deterministicDispatchFailure(
+    input.host,
+    input.parentSession.sessionId,
+    input.toolCtx,
+    configKey,
+  );
+  if (blockedMessage !== undefined) {
+    return {
+      status: 'failed',
+      requestedAgentName: target.requestedName,
+      resolvedAgentName: agentName,
+      errorMessage: blockedMessage,
+      errorCode: TOOL_CATALOG_INCONSISTENT_CODE,
+      retryable: false,
+    };
+  }
 
   // A foreground run uses the same task state machine as a background one, so
   // an exception anywhere below still leaves a terminal row with an output the
@@ -144,20 +178,40 @@ export async function runForegroundLocalTask(input: {
     });
     await finalizeForegroundTask(input.host, taskId, result, turnId);
     if (result.status !== 'succeeded') {
+      recordDeterministicDispatchFailure({
+        host: input.host,
+        parentSessionId: input.parentSession.sessionId,
+        toolCtx: input.toolCtx,
+        configKey,
+        errorCode: result.errorCode,
+      });
+    }
+    if (result.status !== 'succeeded') {
       input.toolCtx.pluginSubagentLifecycle?.cancel(childSession.sessionId);
     }
     return { ...result, taskId };
   } catch (error) {
     if (childSession) input.toolCtx.pluginSubagentLifecycle?.cancel(childSession.sessionId);
+    const errorCode = taskErrorCode(error);
+    const errorMessage = error instanceof Error ? error.message : String(error);
     const failure: LocalTaskRunResult = {
       status: 'failed',
       requestedAgentName: target.requestedName,
       resolvedAgentName: agentName,
       ...(childSession ? { subSessionId: childSession.sessionId } : {}),
       subTurnId: turnId,
-      errorMessage: error instanceof Error ? error.message : String(error),
+      errorMessage,
+      ...(errorCode ? { errorCode } : {}),
+      ...(isDeterministicTaskFailureCode(errorCode) ? { retryable: false } : {}),
       taskId,
     };
+    recordDeterministicDispatchFailure({
+      host: input.host,
+      parentSessionId: input.parentSession.sessionId,
+      toolCtx: input.toolCtx,
+      configKey,
+      errorCode,
+    });
     await finalizeForegroundTask(input.host, taskId, failure, turnId);
     return failure;
   }

@@ -15,7 +15,16 @@ import type {
   ReplyMessageActionCapabilities,
   ReplyTranscriptItem,
 } from "./reply-items.js";
-import { describeReplyRuntimeWarning, projectReplyMessage } from "./message-blocks.js";
+import {
+  applyReplySubagentExecutionStatus,
+  describeReplyRuntimeWarning,
+  projectReplyMessage,
+} from "./message-blocks.js";
+
+export type ReplyProcessPartWithIdentity = ReplyProcessPart & { readonly partId?: string };
+export type ReplyProcessSegmentProjection = Omit<ReplyProcessSegment, "parts"> & {
+  readonly parts?: readonly ReplyProcessPartWithIdentity[];
+};
 
 export interface ReplyQueryDuration {
   readonly queryKey: string;
@@ -26,6 +35,7 @@ export interface ReplyQueryDuration {
 export interface ReplyTranscriptGroup {
   readonly messageId: string;
   readonly turnId?: string;
+  readonly sourceMessageId?: string;
   readonly items: ReplyTranscriptItem[];
   readonly totalRequestDurationMs?: number;
   readonly totalOutputTokens?: number;
@@ -69,37 +79,39 @@ function hasReplyNonTextActivity(segments: readonly ReplyProcessSegment[]): bool
 /** Preserve the per-message activity segments the reply rows render. */
 export function projectReplyProcessSegments(
   items: readonly ReplyTranscriptItem[],
-): readonly ReplyProcessSegment[] {
-  const segments: ReplyProcessSegment[] = [];
-  const byMessageId = new Map<string, ReplyProcessSegment>();
+): readonly ReplyProcessSegmentProjection[] {
+  const segments: ReplyProcessSegmentProjection[] = [];
+  const byMessageId = new Map<string, ReplyProcessSegmentProjection>();
   for (const item of items) {
     if (item.kind === "user" || item.kind === "questionnaire_response") continue;
     const current = byMessageId.get(item.messageId) ?? { messageId: item.messageId };
-    let parts: readonly ReplyProcessPart[];
+    const partId = item.partId ? { partId: item.partId } : {};
+    let parts: readonly ReplyProcessPartWithIdentity[];
     if (item.kind === "thinking") {
-      parts = [{ type: "thinking", text: item.text, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}) }];
+      parts = [{ type: "thinking", text: item.text, ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}), ...partId }];
     } else if (item.kind === "tool") {
-      parts = item.tools.map((tool) => ({ type: "tool", tool }));
+      parts = item.tools.map((tool) => ({ type: "tool", tool, ...partId }));
     } else if (item.kind === "assistant") {
-      parts = [{ type: "text", text: item.text }];
+      parts = [{ type: "text", text: item.text, ...partId }];
     } else {
-      if (item.activityType === "delegation") parts = [{ type: "delegation", message: item.detail ?? {} }];
-      else if (item.activityType === "agent_joined") parts = [{ type: "agent_joined", agent: item.detail ?? {} }];
+      if (item.activityType === "delegation") parts = [{ type: "delegation", message: item.detail ?? {}, ...partId }];
+      else if (item.activityType === "agent_joined") parts = [{ type: "agent_joined", agent: item.detail ?? {}, ...partId }];
       else if (item.activityType === "asset_list") {
         parts = [{
           type: "asset_list",
           assets: Array.isArray(item.detail?.assets)
             ? item.detail.assets.flatMap((asset) => asset && typeof asset === "object" && !Array.isArray(asset) ? [asset as unknown as ReplyDeliveredAsset] : [])
             : [],
+          ...partId,
         }];
-      } else if (item.activityType === "cognitive") parts = [{ type: "cognitive", text: item.text ?? "" }];
-      else if (item.activityType === "compaction") parts = [{ type: "compaction", text: item.text ?? "" }];
+      } else if (item.activityType === "cognitive") parts = [{ type: "cognitive", text: item.text ?? "", ...partId }];
+      else if (item.activityType === "compaction") parts = [{ type: "compaction", text: item.text ?? "", ...partId }];
       else if (item.activityType === "runtime_warning" && item.warning) {
         const labels = describeReplyRuntimeWarning(item.warning);
-        parts = [{ type: "runtime_warning", title: labels.title, ...(labels.meta ? { meta: labels.meta } : {}), text: labels.body }];
+        parts = [{ type: "runtime_warning", title: labels.title, ...(labels.meta ? { meta: labels.meta } : {}), text: labels.body, ...partId }];
       } else parts = [];
     }
-    const next: ReplyProcessSegment = item.kind === "thinking"
+    const next: ReplyProcessSegmentProjection = item.kind === "thinking"
       ? {
           ...current,
           thinking: item.text,
@@ -127,6 +139,7 @@ export function groupReplyTranscriptItems(
   type Group = {
     messageId: string;
     turnId?: string;
+    sourceMessageId?: string;
     items: ReplyTranscriptItem[];
     totalRequestDurationMs?: number;
     totalOutputTokens?: number;
@@ -170,9 +183,15 @@ export function groupReplyTranscriptItems(
     if (joinsOpenBlock && last) {
       last.items.push(item);
       if (!last.turnId && item.turnId) last.turnId = item.turnId;
+      if (!last.sourceMessageId && item.sourceMessageId) last.sourceMessageId = item.sourceMessageId;
       addUsage(last, item);
     } else {
-      const group: Group = { messageId: item.messageId, ...(item.turnId ? { turnId: item.turnId } : {}), items: [item] };
+      const group: Group = {
+        messageId: item.messageId,
+        ...(item.turnId ? { turnId: item.turnId } : {}),
+        ...(item.sourceMessageId ? { sourceMessageId: item.sourceMessageId } : {}),
+        items: [item],
+      };
       countedMessages.clear();
       addUsage(group, item);
       out.push(group);
@@ -211,6 +230,7 @@ const replyTurnCache = new WeakMap<ReplyTranscriptItem, {
   readonly mutationsBlocked: boolean;
   readonly messageId: string;
   readonly turnId?: string;
+  readonly sourceMessageId?: string;
   readonly totalRequestDurationMs?: number;
   readonly totalOutputTokens?: number;
   readonly wallClockDurationMs?: number;
@@ -222,7 +242,8 @@ const replyTurnCache = new WeakMap<ReplyTranscriptItem, {
 /** Build the immutable static reply turns for one ordered message list. */
 export function buildReplyTurns(input: BuildReplyTurnsInput): readonly ReplyTurn[] {
   const queryDurations = projectReplyQueryDurations(input.messages, input.queryCollapseViews ?? []);
-  const items = input.messages.flatMap((message) =>
+  const executionMessages = applyReplySubagentExecutionStatus(input.messages);
+  const items = executionMessages.flatMap((message) =>
     projectReplyMessage(message, message.role !== "user" && input.streamingRecords?.has(message.msgId) === true));
   const groups = groupReplyTranscriptItems(items, queryDurations);
   const mutationsBlocked = input.mutationsBlocked === true;
@@ -235,6 +256,7 @@ export function buildReplyTurns(input: BuildReplyTurnsInput): readonly ReplyTurn
       cached.mutationsBlocked === mutationsBlocked &&
       cached.messageId === group.messageId &&
       cached.turnId === group.turnId &&
+      cached.sourceMessageId === group.sourceMessageId &&
       cached.totalRequestDurationMs === group.totalRequestDurationMs &&
       cached.totalOutputTokens === group.totalOutputTokens &&
       cached.wallClockDurationMs === group.wallClockDurationMs &&
@@ -259,6 +281,7 @@ export function buildReplyTurns(input: BuildReplyTurnsInput): readonly ReplyTurn
     const base = {
       id: group.messageId,
       messageId: group.messageId,
+      ...(group.sourceMessageId ? { sourceMessageId: group.sourceMessageId } : {}),
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       ...(group.turnId ? { turnId: group.turnId } : {}),
       ...(timestamp !== undefined ? { timestamp } : {}),
@@ -315,6 +338,7 @@ export function buildReplyTurns(input: BuildReplyTurnsInput): readonly ReplyTurn
         mutationsBlocked,
         messageId: group.messageId,
         turnId: group.turnId,
+        sourceMessageId: group.sourceMessageId,
         totalRequestDurationMs: group.totalRequestDurationMs,
         totalOutputTokens: group.totalOutputTokens,
         wallClockDurationMs: group.wallClockDurationMs,

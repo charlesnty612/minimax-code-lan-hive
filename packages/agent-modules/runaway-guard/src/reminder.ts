@@ -12,7 +12,16 @@ const REMINDER_CANDIDATE_PRIORITY: readonly RunawayGuardReminderSignalKind[] = [
   'same_error_family',
   'exact_action_repeat',
   'polling_repeat',
+  'capability_exploration_streak',
 ];
+
+/**
+ * Turn-local capability exploration streak: one signal at 6 calls and the
+ * shared one-shot reminder at 8 calls. Successful exploration and search hits
+ * are not grants; real execution, trusted host progress or turn end resets it.
+ */
+export const CAPABILITY_EXPLORATION_SIGNAL_OCCURRENCES = 6;
+export const CAPABILITY_EXPLORATION_REMINDER_OCCURRENCES = 8;
 
 export function takePreferredReminder(
   candidates: ReminderCandidates,
@@ -22,7 +31,11 @@ export function takePreferredReminder(
 ): RunawayGuardReminder | undefined {
   for (const signalKind of REMINDER_CANDIDATE_PRIORITY) {
     if (!candidates.has(signalKind)) continue;
-    const content = reminderContent(signalKind, afterOccurrences);
+    const occurrences =
+      signalKind === 'capability_exploration_streak'
+        ? CAPABILITY_EXPLORATION_REMINDER_OCCURRENCES
+        : afterOccurrences;
+    const content = reminderContent(signalKind, occurrences);
     if (!content || state.reminderAttempted) return undefined;
     // Reserve before the adapter calls steer: a failed attempt must not retry.
     state.reminderAttempted = true;
@@ -35,7 +48,7 @@ export function takePreferredReminder(
         agentName: ctx.agentName,
         signalKind,
         stepIndex: state.stepIndex,
-        occurrences: afterOccurrences,
+        occurrences,
         action: 'steer',
       },
     };
@@ -95,6 +108,13 @@ function reminderGuidance(
       `${occurrences} attempts. Do not continue the same route without a concrete expected state ` +
       'change. Inspect the current artifact or state, change strategy, or explain the blocker. ' +
       'Unchanged observed state is not proof that the entire task has failed.'
+    );
+  }
+  if (signalKind === 'capability_exploration_streak') {
+    return (
+      `[runaway guard] Capability exploration has continued for ${occurrences} calls without ` +
+      'a new grant or real execution. Stop searching for more capabilities and act with what is ' +
+      'already available, or state the concrete missing capability and blocker.'
     );
   }
   return undefined;

@@ -338,6 +338,8 @@ export function SchedulingPanel(props: {
   readonly onClose: () => void;
   /** The agent this client runs as, used as the default for a task created here. */
   readonly agentName?: string;
+  /** The task a shell resource action points at; absent opens the first row. */
+  readonly focusTaskId?: string;
   /** Opens the session a run produced; the shell owns navigation. */
   readonly onOpenSession: (sessionId: string) => void;
 }): ReactElement {
@@ -371,12 +373,20 @@ export function SchedulingPanel(props: {
     props.owner.getSnapshot,
     props.owner.getSnapshot,
   );
+  const focusTaskId = props.focusTaskId;
+  const focusMissing =
+    focusTaskId !== undefined &&
+    snapshot.status === "ready" &&
+    !snapshot.tasks.some((task) => task.cronId === focusTaskId);
+  useWebuiToastError(focusMissing ? "未找到该定时任务，可能已被删除。" : undefined, {
+    testId: "scheduling-focus-missing",
+  });
   const [editing, setEditing] = useState<{
     readonly task?: WebuiCronTask;
     readonly seed?: Partial<WebuiCronDraft>;
     readonly open: boolean;
   } | undefined>(undefined);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | undefined>(undefined);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | undefined>(focusTaskId);
   const [confirmingDelete, setConfirmingDelete] = useState<string | undefined>(undefined);
   const [expandedRuns, setExpandedRuns] = useState<string | undefined>(undefined);
   const [runs, setRuns] = useState<ReadonlyMap<string, readonly WebuiCronRun[]>>(new Map());

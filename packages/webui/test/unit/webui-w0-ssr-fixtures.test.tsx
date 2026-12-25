@@ -43,13 +43,16 @@ function render(element: Parameters<typeof renderToStaticMarkup>[0]): string {
 describe("W0 · SSR · ReplyActivityGroup", () => {
   it("renders nothing for an empty tool list", () => {
     expect(
-      render(createElement(ReplyActivityGroup, { tools: [] })),
+      render(createElement(ReplyActivityGroup, { activityItems: [] })),
     ).toBe("");
   });
 
   it("renders the disclosure with a non-empty summary", () => {
     const html = render(
-      createElement(ReplyActivityGroup, { tools: [READ_TOOL], initiallyExpanded: true }),
+      createElement(ReplyActivityGroup, {
+        activityItems: [{ type: "tool", tool: READ_TOOL }],
+        initiallyExpanded: true,
+      }),
     );
 
     expect(html).toContain('data-testid="activity-group"');
@@ -68,7 +71,7 @@ describe("W0 · SSR · ReplyActivityGroup", () => {
   it("marks an active tool group and opens it by default", () => {
     const html = render(
       createElement(ReplyActivityGroup, {
-        tools: [{ ...READ_TOOL, status: "running" }],
+        activityItems: [{ type: "tool", tool: { ...READ_TOOL, status: "running" } }],
       }),
     );
 
@@ -78,14 +81,23 @@ describe("W0 · SSR · ReplyActivityGroup", () => {
 
   it("routes edit tools into the diff card branch", () => {
     const withEdits = render(
-      createElement(ReplyActivityGroup, { tools: [EDIT_TOOL, READ_TOOL], initiallyExpanded: true }),
+      createElement(ReplyActivityGroup, {
+        activityItems: [
+          { type: "tool", tool: EDIT_TOOL },
+          { type: "tool", tool: READ_TOOL },
+        ],
+        initiallyExpanded: true,
+      }),
     );
     expect(withEdits).toContain("webui-diff-card");
     expect(withEdits).toContain("已编辑 1 个文件");
 
     const authoritative = render(
       createElement(ReplyActivityGroup, {
-        tools: [EDIT_TOOL, READ_TOOL],
+        activityItems: [
+          { type: "tool", tool: EDIT_TOOL },
+          { type: "tool", tool: READ_TOOL },
+        ],
         authoritativeDiffAvailable: true,
         initiallyExpanded: true,
       }),
@@ -97,7 +109,6 @@ describe("W0 · SSR · ReplyActivityGroup", () => {
   it("keeps file-edit children in a mixed thinking activity when turn diff is available", () => {
     const html = render(
       createElement(ReplyActivityGroup, {
-        tools: [{ ...EDIT_TOOL, tool_call_name: "write" }],
         activityItems: [
           { type: "thinking", text: "准备修改文件" },
           { type: "tool", tool: { ...EDIT_TOOL, tool_call_name: "write" } },

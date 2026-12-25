@@ -208,6 +208,14 @@ The application reconciles turn delivery and transcript content separately:
 | History pages, request freshness and pagination | `conversation/transcript-history.ts` | Transcript, context inspection and settlement |
 | Final message groups and activity placement | `features/reply-stream/projection/reply-layout.ts` | `WebuiReplyTranscript` and `ReplyTurnRow` |
 
+The turn control plane (`features/turn/contracts/turn-stream.ts`, `TurnStreamState`) owns delivery
+attachment, generation fences, cursor and recovery facts, while `features/reply-stream` owns the
+observed reply records, settlement and rendering. Reply reveal is presentation over committed reply
+state: it never decides completion or persistence. A settled turn keeps its turn record and row
+identity and uses the static `MarkdownDocument` branch; no separate history renderer exists. The
+rendering, incremental-window and reasoning contracts are in
+[`transcript-rendering.md`](transcript-rendering.md).
+
 The settlement owner starts with the application, survives view navigation and ends before
 delivery teardown. It preserves observed content across completed turns while keyed history reads
 catch up. History evidence must cover the actual ordered text and asset identities; matching text

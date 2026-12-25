@@ -1,12 +1,65 @@
 import { expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
-import { attachJsonEvidence, configureFixture, emitAgentMessage, emitStream, openApp, startTurn, switchSession, test } from "./harness.mjs";
+import { attachJsonEvidence, configureFixture, emitAgentMessage, emitStream, liveIndicator, openApp, requestCount, startTurn, switchSession, test } from "./harness.mjs";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => console.error("BROWSER_PAGE_ERROR", error.stack ?? error.message));
   page.on("console", (message) => { if (message.type() === "error") console.error("BROWSER_CONSOLE_ERROR", message.text()); });
 });
+
+async function openHistoryToolRows(page, messageId) {
+  const body = page.locator(`[data-webui-assistant-body="${messageId}"]`);
+  const process = body.getByTestId("turn-process-trigger");
+  await expect(process).toBeVisible();
+  if (await process.getAttribute("aria-expanded") === "false") await process.click();
+  const group = body.locator(".activity-group-header").first();
+  await expect(group).toBeVisible();
+  if (await group.getAttribute("aria-expanded") === "false") await group.click();
+  return body;
+}
+
+async function openToolRowAndReadSections(row) {
+  await row.locator(".webui-tool-row-summary").click();
+  await expect(row.locator(".webui-tool-detail")).toBeVisible();
+  await expect(row.locator(".webui-tool-detail-section").first()).toBeVisible();
+  return row.locator(".webui-tool-detail-section").evaluateAll((sections) => sections.map((section) => ({
+    label: section.querySelector(".webui-tool-detail-label")?.textContent?.trim() ?? "",
+    value: section.querySelector("pre")?.textContent ?? "",
+  })));
+}
+
+async function stageHistoryToolPage(page, messageId, toolCalls) {
+  await page.addInitScript(({ messageId, toolCalls }) => {
+    window.__WEBUI_FIXTURE_SETUP__ ??= [];
+    window.__WEBUI_FIXTURE_SETUP__.push(() => {
+      window.__fixture.setPage("A", {
+        messages: [{
+          msgId: messageId,
+          role: "assistant",
+          msgContent: "Synthetic resource history.",
+          toolCalls,
+          timestamp: 1_700_000_000_050,
+        }],
+        hasMore: false,
+      });
+    });
+  }, { messageId, toolCalls });
+}
+
+async function activateRailSessionLink(page, sessionId) {
+  const link = page.locator(`[data-webui-session-link="${sessionId}"]`).first();
+  await link.focus();
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Enter");
+}
+
+async function expectSkillRow(row, name) {
+  await expect(row.locator(".webui-tool-label")).toHaveText("加载技能");
+  await expect(row.locator(".webui-activity-resource-button")).toHaveText(name);
+  const rowText = await row.innerText();
+  expect(rowText.split(name).length - 1).toBe(1);
+}
 
 test("thinking shares the terminal and file activity layout without a separate panel", async ({ page }) => {
   await openApp(page, "#session=A");
@@ -40,6 +93,945 @@ test("thinking shares the terminal and file activity layout without a separate p
   await expect(thinking).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(thinking).toHaveCSS("border-top-width", "0px");
   await group.screenshot({ path: test.info().outputPath("mixed-activity.png") });
+});
+
+test("tool rows keep description names, formatted results, and a distinct skill type", async ({ page }) => {
+  const describedInput = { command: "printf synthetic", description: "运行合成终端任务" };
+  const structured = { file_path: "synthetic/structured.json", meta: { alpha: 1, tags: ["a", "b"] } };
+  const longResult = { content: "x".repeat(1980), nested: { alpha: 1, beta: ["a", "b"] } };
+  const longPretty = JSON.stringify(longResult, null, 2);
+  expect(longPretty.length).toBeGreaterThan(2000);
+  await configureFixture(page, () => window.__fixture.setPage("A", {
+    messages: [{
+      msgId: "tool-rows-history",
+      role: "assistant",
+      msgContent: "Tool rows.",
+      toolCalls: [
+        {
+          toolName: "bash",
+          toolCallId: "bash-described",
+          toolCallStatus: 2,
+          toolCallArgs: JSON.stringify({ command: "printf synthetic", description: "运行合成终端任务" }),
+          toolCallResultData: JSON.stringify({ file_path: "synthetic/structured.json", meta: { alpha: 1, tags: ["a", "b"] } }),
+        },
+        {
+          toolName: "bash",
+          toolCallId: "bash-fallback",
+          toolCallStatus: 2,
+          toolCallArgs: JSON.stringify({ command: "printf plain" }),
+          toolCallResultData: "first line\n  indented line\n{plain: text}",
+        },
+        {
+          toolName: "read",
+          toolCallId: "read-long",
+          toolCallStatus: 2,
+          toolCallArgs: JSON.stringify({ file_path: "synthetic/long.json" }),
+          toolCallResultData: JSON.stringify({ content: "x".repeat(1980), nested: { alpha: 1, beta: ["a", "b"] } }),
+        },
+        { toolName: "skill", toolCallId: "skill-name", toolCallStatus: 2, toolCallArgs: JSON.stringify({ name: "synthetic-skill" }), toolCallResultData: "Skill loaded." },
+        { toolName: "read_skill", toolCallId: "read-skill", toolCallStatus: 2, toolCallArgs: JSON.stringify({ skillName: "camel-skill" }), toolCallResultData: "Skill loaded." },
+        { toolName: "read_skill_file", toolCallId: "read-skill-file", toolCallStatus: 2, toolCallArgs: JSON.stringify({ skill_name: "snake-skill" }), toolCallResultData: "Skill loaded." },
+        { toolName: "skill", toolCallId: "skill-alias", toolCallStatus: 2, toolCallArgs: JSON.stringify({ skill: "aliased-skill" }), toolCallResultData: "Skill loaded." },
+        { toolName: "skill", toolCallId: "skill-missing", toolCallStatus: 2, toolCallArgs: "{}", toolCallResultData: "Skill missing." },
+      ],
+      timestamp: 1_700_000_000_020,
+    }],
+    hasMore: false,
+  }));
+  await openApp(page, "#session=A");
+  const body = await openHistoryToolRows(page, "tool-rows-history");
+
+  const bashRows = body.locator('[data-webui-tool-call="bash"]');
+  await expect(bashRows).toHaveCount(2);
+  await expect(bashRows.nth(0).locator(".webui-tool-label")).toHaveText("运行合成终端任务");
+  await expect(bashRows.nth(1).locator(".webui-tool-label")).toHaveText("终端");
+
+  const describedSections = await openToolRowAndReadSections(bashRows.nth(0));
+  expect(describedSections.map((section) => section.label)).toEqual(["输入", "结果"]);
+  expect(describedSections[0].value).toBe(JSON.stringify(describedInput, null, 2));
+  expect(describedSections[1].value).toBe(JSON.stringify(structured, null, 2));
+  await body.screenshot({ path: test.info().outputPath("tool-rows-description-result-skill.png"), animations: "disabled" });
+
+  const plainSections = await openToolRowAndReadSections(bashRows.nth(1));
+  expect(plainSections.map((section) => section.label)).toEqual(["输入", "结果"]);
+  expect(plainSections[0].value).toBe(JSON.stringify({ command: "printf plain" }, null, 2));
+  expect(plainSections[1].value).toBe("first line\n  indented line\n{plain: text}");
+
+  const readRow = body.locator('[data-webui-tool-call="read"]');
+  await expect(readRow.locator(".webui-tool-label")).toHaveText("读取文件");
+  await expect(readRow.locator(".webui-tool-icon--file")).toHaveCount(1);
+  await expect(readRow.locator(".webui-tool-resource-path")).toHaveText("long.json");
+  const longSections = await openToolRowAndReadSections(readRow);
+  expect(longSections.map((section) => section.label)).toEqual(["输入", "结果"]);
+  expect(longSections[1].value.length).toBeGreaterThan(2000);
+  expect(() => JSON.parse(longSections[1].value)).not.toThrow();
+  expect(JSON.parse(longSections[1].value)).toEqual(longResult);
+  expect(longSections[1].value).toBe(longPretty);
+  // Closing and reopening mounts the details once and keeps the payload whole,
+  // without the per-glyph reveal path used for short live text.
+  await readRow.locator(".webui-tool-row-summary").click();
+  await expect(readRow.locator(".webui-tool-detail")).toHaveCount(0);
+  await readRow.locator(".webui-tool-row-summary").click();
+  await expect(readRow.locator(".webui-tool-detail")).toBeVisible();
+  await expect(readRow.locator(".webui-tool-detail-section").nth(1).locator("pre")).toHaveText(longPretty);
+  await expect(readRow.locator(".webui-tool-detail-section pre [data-webui-reply-reveal]")).toHaveCount(0);
+
+  const skillRows = body.locator('[data-webui-tool-call="skill"]');
+  await expect(skillRows).toHaveCount(3);
+  await expectSkillRow(skillRows.nth(0), "synthetic-skill");
+  await expectSkillRow(skillRows.nth(1), "aliased-skill");
+  await expect(skillRows.nth(2).locator(".webui-tool-label")).toHaveText("加载技能");
+  await expect(skillRows.nth(2).locator(".webui-activity-resource-button")).toHaveCount(0);
+  await expect(skillRows.nth(2).locator(".webui-tool-resource-path")).toHaveCount(0);
+  const readSkillRow = body.locator('[data-webui-tool-call="read_skill"]');
+  await expectSkillRow(readSkillRow, "camel-skill");
+  const readSkillFileRow = body.locator('[data-webui-tool-call="read_skill_file"]');
+  await expectSkillRow(readSkillFileRow, "snake-skill");
+
+  for (const row of [skillRows.nth(0), skillRows.nth(1), skillRows.nth(2), readSkillRow, readSkillFileRow]) {
+    await expect(row.locator(".webui-tool-icon--skill")).toHaveCount(1);
+    await expect(row.locator(".webui-tool-icon--skill svg")).toHaveCount(1);
+  }
+  const skillMarkup = await skillRows.nth(0).locator(".webui-tool-icon--skill svg").innerHTML();
+  const readMarkup = await readRow.locator(".webui-tool-icon--file svg").innerHTML();
+  expect(skillMarkup).not.toBe(readMarkup);
+});
+
+test("a streaming assistant turn renders description and skill rows while live", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "Stream synthetic tool rows");
+  await expect(liveIndicator(page)).toBeVisible();
+  const streamedResult = { streamed: true, count: 2 };
+  await emitAgentMessage(page, "A", {
+    msg_id: "streaming-tool-rows",
+    parts: [
+      { id: "streaming-text", type: "text", content: "Synthetic streaming answer." },
+      {
+        id: "streaming-bash",
+        type: "tool_call",
+        tool_call: {
+          tool_call_name: "bash",
+          tool_call_id: "stream-bash",
+          tool_call_status: 2,
+          tool_call_args: JSON.stringify({ command: "printf streamed", description: "流式终端任务" }),
+          tool_call_result_data: JSON.stringify(streamedResult),
+        },
+      },
+      {
+        id: "streaming-skill",
+        type: "tool_call",
+        tool_call: {
+          tool_call_name: "skill",
+          tool_call_id: "stream-skill-call",
+          tool_call_status: 2,
+          tool_call_args: JSON.stringify({ name: "stream-skill" }),
+          tool_call_result_data: "Skill loaded.",
+        },
+      },
+    ],
+  });
+  const body = page.locator('[data-webui-assistant-body="streaming-tool-rows"]');
+  await expect(body).toContainText("Synthetic streaming answer.");
+  const process = body.getByTestId("turn-process-trigger");
+  if (await process.getAttribute("aria-expanded") === "false") await process.click();
+  const group = body.locator(".activity-group-header");
+  await expect(group).toBeVisible();
+  if (await group.getAttribute("aria-expanded") === "false") await group.click();
+
+  await expect(body.locator('[data-webui-tool-call="bash"] .webui-tool-label')).toHaveText("流式终端任务");
+  const skillRow = body.locator('[data-webui-tool-call="skill"]');
+  await expectSkillRow(skillRow, "stream-skill");
+  await expect(skillRow.locator(".webui-tool-icon--skill")).toHaveCount(1);
+
+  const bashSections = await openToolRowAndReadSections(body.locator('[data-webui-tool-call="bash"]'));
+  expect(bashSections.map((section) => section.label)).toEqual(["输入", "结果"]);
+  expect(bashSections[1].value).toBe(JSON.stringify(streamedResult, null, 2));
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  await expect(liveIndicator(page)).toHaveCount(0);
+});
+
+test("the same mixed activity stays ordered and keeps row state from live stream to history", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "Run the mixed synthetic activity");
+  await expect(liveIndicator(page)).toBeVisible();
+  const thinking = { id: "mixed-thinking", type: "thinking", content: "先检查综合活动。" };
+  const inserted = {
+    id: "mixed-bash-inserted",
+    type: "tool_call",
+    tool_call: {
+      tool_call_name: "bash",
+      tool_call_id: "call-bash-0",
+      tool_call_status: 2,
+      tool_call_args: JSON.stringify({ command: "printf inserted", description: "前插终端任务" }),
+      tool_call_result_data: "inserted output",
+    },
+  };
+  const described = {
+    id: "mixed-bash-described",
+    type: "tool_call",
+    tool_call: {
+      tool_call_name: "bash",
+      tool_call_id: "call-bash-1",
+      tool_call_status: 2,
+      tool_call_args: JSON.stringify({ command: "echo synthetic", description: "运行合成检查" }),
+      tool_call_result_data: JSON.stringify({ ok: true, lines: 2 }),
+    },
+  };
+  const fallback = {
+    id: "mixed-bash-fallback",
+    type: "tool_call",
+    tool_call: {
+      tool_call_name: "bash",
+      tool_call_id: "call-bash-2",
+      tool_call_status: 2,
+      tool_call_args: JSON.stringify({ command: "printf fallback" }),
+      tool_call_result_data: "fallback output",
+    },
+  };
+  const skill = {
+    id: "mixed-skill",
+    type: "tool_call",
+    tool_call: {
+      tool_call_name: "skill",
+      tool_call_id: "call-skill-1",
+      tool_call_status: 2,
+      tool_call_args: JSON.stringify({ name: "code-review" }),
+      tool_call_result_data: "# Skill: code-review",
+    },
+  };
+  const read = {
+    id: "mixed-read",
+    type: "tool_call",
+    tool_call: {
+      tool_call_name: "read",
+      tool_call_id: "call-read-1",
+      tool_call_status: 2,
+      tool_call_args: JSON.stringify({ file_path: "src/synthetic.txt" }),
+      tool_call_result_data: "line one\nline two",
+    },
+  };
+  const answer = { id: "mixed-answer", type: "text", content: "混合活动回答。" };
+  await emitAgentMessage(page, "A", {
+    msg_id: "mixed-live",
+    parts: [thinking, described, fallback, skill, read, answer],
+  });
+  const body = await openHistoryToolRows(page, "mixed-live");
+  await expect(body.locator("[data-webui-tool-call] .webui-tool-label")).toHaveText([
+    "运行合成检查",
+    "终端",
+    "加载技能",
+    "读取文件",
+  ]);
+  await expectSkillRow(body.locator('[data-webui-tool-call="skill"]'), "code-review");
+  await expect(body.locator("[data-webui-thinking-block]")).toContainText("先检查综合活动。");
+  await expect(body.locator(".activity-group-summary")).toHaveText("思考 1 次，执行 2 条命令，加载 1 个技能，查看 1 个文件");
+
+  const describedRow = body.locator(".webui-tool-row").filter({ hasText: "运行合成检查" });
+  await openToolRowAndReadSections(describedRow);
+  await emitAgentMessage(page, "A", {
+    msg_id: "mixed-live",
+    parts: [thinking, inserted, described, fallback, skill, read, answer],
+  });
+  await expect(body.locator("[data-webui-tool-call] .webui-tool-label")).toHaveText([
+    "前插终端任务",
+    "运行合成检查",
+    "终端",
+    "加载技能",
+    "读取文件",
+  ]);
+  await expectSkillRow(body.locator('[data-webui-tool-call="skill"]'), "code-review");
+  await expect(body.locator(".activity-group-summary")).toHaveText("思考 1 次，执行 3 条命令，加载 1 个技能，查看 1 个文件");
+  // The inserted row shifts indexes, but the expanded row keeps its own state
+  // because row identity is the message + call id.
+  await expect(describedRow.locator(".webui-tool-detail")).toBeVisible();
+  await expect(body.locator(".webui-tool-row").filter({ hasText: "前插终端任务" }).locator(".webui-tool-detail")).toHaveCount(0);
+
+  const historyTools = [
+    {
+      toolName: "bash",
+      toolCallId: "call-bash-0",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ command: "printf inserted", description: "前插终端任务" }),
+      toolCallResultData: "inserted output",
+    },
+    {
+      toolName: "bash",
+      toolCallId: "call-bash-1",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ command: "echo synthetic", description: "运行合成检查" }),
+      toolCallResultData: JSON.stringify({ ok: true, lines: 2 }),
+    },
+    {
+      toolName: "bash",
+      toolCallId: "call-bash-2",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ command: "printf fallback" }),
+      toolCallResultData: "fallback output",
+    },
+    {
+      toolName: "skill",
+      toolCallId: "call-skill-1",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ name: "code-review" }),
+      toolCallResultData: "# Skill: code-review",
+    },
+    {
+      toolName: "read",
+      toolCallId: "call-read-1",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ file_path: "src/synthetic.txt" }),
+      toolCallResultData: "line one\nline two",
+    },
+  ];
+  await page.evaluate((tools) => window.__fixture.setPage("A", {
+    messages: [{
+      msgId: "mixed-live",
+      role: "assistant",
+      msgContent: "混合活动回答。",
+      thinkingContent: "先检查综合活动。",
+      toolCalls: tools,
+      timestamp: 1_700_000_000_030,
+    }],
+    hasMore: false,
+  }), historyTools);
+  const readsBefore = await requestCount(page, "getMessages");
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  await expect.poll(() => requestCount(page, "getMessages")).toBeGreaterThan(readsBefore);
+  const process = body.getByTestId("turn-process-trigger");
+  if (await process.getAttribute("aria-expanded") === "false") await process.click();
+  const group = body.locator(".activity-group-header");
+  if (await group.getAttribute("aria-expanded") === "false") await group.click();
+  await expect(body.locator("[data-webui-tool-call] .webui-tool-label")).toHaveText([
+    "前插终端任务",
+    "运行合成检查",
+    "终端",
+    "加载技能",
+    "读取文件",
+  ]);
+  await expectSkillRow(body.locator('[data-webui-tool-call="skill"]'), "code-review");
+  await expect(body.locator(".activity-group-summary")).toHaveText("思考 1 次，执行 3 条命令，加载 1 个技能，查看 1 个文件");
+  await expect(body.locator(".webui-tool-row").filter({ hasText: "运行合成检查" }).locator(".webui-tool-detail")).toBeVisible();
+});
+
+test("activity details format structured errors and redact credential payloads", async ({ page }) => {
+  await configureFixture(page, () => window.__fixture.setPage("A", {
+    messages: [{
+      msgId: "details-security-history",
+      role: "assistant",
+      msgContent: "Details and credentials.",
+      toolCalls: [
+        {
+          toolName: "bash",
+          toolCallId: "bash-error",
+          toolCallStatus: 3,
+          toolCallArgs: JSON.stringify({ command: "exit 1" }),
+          error: JSON.stringify({ code: "E_SYNTH", message: "合成失败" }),
+        },
+        {
+          toolName: "secret",
+          toolCallId: "secret-redacted",
+          toolCallStatus: 2,
+          toolCallArgs: JSON.stringify({
+            operation: "create",
+            name: "synthetic-key",
+            value: "sk-synthetic-secret-12345",
+            nested: { token: "tok-synthetic-98765" },
+          }),
+          toolCallResultData: "stored sk-synthetic-secret-12345",
+        },
+      ],
+      timestamp: 1_700_000_000_031,
+    }],
+    hasMore: false,
+  }));
+  await openApp(page, "#session=A");
+  const body = await openHistoryToolRows(page, "details-security-history");
+  const errorRow = body.locator('[data-webui-tool-call="bash"]');
+  const errorSections = await openToolRowAndReadSections(errorRow);
+  expect(errorSections.map((section) => section.label)).toEqual(["输入", "错误"]);
+  expect(errorSections[0].value).toBe(JSON.stringify({ command: "exit 1" }, null, 2));
+  expect(errorSections[1].value).toBe(JSON.stringify({ code: "E_SYNTH", message: "合成失败" }, null, 2));
+  await expect(errorRow.locator(".webui-tool-detail-label.is-error")).toHaveText("错误");
+
+  const secretRow = body.locator('[data-webui-tool-call="secret"]');
+  await secretRow.locator(".webui-tool-row-summary").click();
+  await expect(secretRow).toBeVisible();
+  const secretText = await body.innerText();
+  expect(secretText).not.toContain("sk-synthetic-secret-12345");
+  expect(secretText).not.toContain("tok-synthetic-98765");
+  await expect(secretRow).toContainText(/隐藏|脱敏|敏感|省略|redact/iu);
+});
+
+test("file, directory, diff, and multi-result resources open their workspace targets", async ({ page }) => {
+  await stageHistoryToolPage(page, "workspace-resource-history", [
+    {
+      toolName: "read",
+      toolCallId: "resource-read",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ file_path: "src/synthetic.txt", offset: 12, limit: 3 }),
+      toolCallResultData: "line 12\nline 13\nline 14",
+    },
+    {
+      toolName: "edit_file",
+      toolCallId: "resource-edit",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ file_path: "src/synthetic.ts" }),
+      toolCallResultData: "edited",
+    },
+    {
+      toolName: "ls",
+      toolCallId: "resource-ls",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ path: "src/synthetic-dir" }),
+      toolCallResultData: "a.ts\nb.ts",
+    },
+    {
+      toolName: "grep",
+      toolCallId: "resource-grep",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ pattern: "synthetic" }),
+      toolCallResultData: JSON.stringify({
+        files: [{ path: "src/a.ts", line: 3 }, { path: "src/b.ts", line: 8 }],
+      }),
+    },
+  ]);
+  await openApp(page, "#session=A");
+  await page.evaluate(() => {
+    window.__fixture.setResponse("readWorkspaceFile", {
+      type: "text",
+      content: Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n"),
+      mimeType: "text/plain; charset=utf-8",
+    });
+    window.__fixture.setWorkspaceReview(
+      {
+        repositoryId: "repo-1",
+        reviewSnapshotId: "snap-resource",
+        files: [{ fileId: "src/synthetic.ts", path: "src/synthetic.ts", status: "modified", additions: 1, deletions: 0 }],
+        totals: { files: 1, additions: 1, deletions: 0 },
+      },
+      [{
+        fileId: "src/synthetic.ts",
+        diff: {
+          type: "text",
+          diff: "diff --git a/src/synthetic.ts b/src/synthetic.ts\n--- a/src/synthetic.ts\n+++ b/src/synthetic.ts\n@@ -0,0 +1 @@\n+const synthetic = 1;",
+        },
+      }],
+    );
+  });
+  const body = await openHistoryToolRows(page, "workspace-resource-history");
+  const preview = page.getByTestId("workspace-file-preview");
+  const panel = page.getByTestId("workspace-panel");
+
+  const readRow = body.locator('[data-webui-tool-call="read"]');
+  const readSummary = readRow.locator(".webui-tool-row-summary");
+  const readResource = readRow.locator(".webui-activity-resource-button");
+  await expect(readResource).toHaveText("synthetic.txt");
+  const structure = await readRow.evaluate((row) => {
+    const summary = row.querySelector(".webui-tool-row-summary");
+    const resource = row.querySelector(".webui-activity-resource-button");
+    return {
+      summaryTag: summary?.tagName ?? null,
+      resourceTag: resource?.tagName ?? null,
+      sameParent: summary?.parentElement === resource?.parentElement,
+      nested: Boolean(summary && resource && (summary.contains(resource) || resource.contains(summary))),
+    };
+  });
+  expect(structure).toEqual({ summaryTag: "BUTTON", resourceTag: "BUTTON", sameParent: true, nested: false });
+  await expect(readSummary).toHaveAttribute("aria-expanded", "false");
+  await readResource.focus();
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await expect(preview).toHaveAttribute("data-file-path", "src/synthetic.txt");
+  await expect(preview.locator('.webui-file-code-line[data-line="12"]')).toHaveClass(/webui-file-preview-line-active/);
+  await expect(preview.locator('.webui-file-code-line[data-line="14"]')).toHaveClass(/webui-file-preview-line-active/);
+  await expect(preview.locator('.webui-file-code-line[data-line="11"]')).not.toHaveClass(/webui-file-preview-line-active/);
+  await expect(preview.locator('[data-scroll-target-line="true"]')).toHaveAttribute("data-line", "12");
+  await expect(readSummary).toHaveAttribute("aria-expanded", "false");
+  const readRequests = await page.evaluate(() => window.__fixture.requests.filter((request) => request.operation === "readWorkspaceFile").map((request) => request.body));
+  expect(readRequests.at(-1)).toMatchObject({ workspaceDir: "/synthetic/workspace", path: "src/synthetic.txt" });
+
+  const editRow = body.locator('[data-webui-tool-call="edit_file"]');
+  const editResource = editRow.locator(".webui-activity-resource-button");
+  await expect(editResource).toHaveText("synthetic.ts");
+  await editResource.click();
+  await expect(panel).toHaveAttribute("data-active-tab", "review");
+  await expect(page.getByTestId("workspace-review")).toBeVisible();
+  await expect(page.locator('.webui-turn-review-file-heading[aria-current="true"]')).toContainText("synthetic.ts");
+  await expect(editRow.locator(".webui-tool-row-summary")).toHaveAttribute("aria-expanded", "false");
+
+  const lsRow = body.locator('[data-webui-tool-call="ls"]');
+  const lsResource = lsRow.locator(".webui-activity-resource-button");
+  await expect(lsResource).toHaveText("synthetic-dir");
+  await lsResource.focus();
+  await page.keyboard.press("Space");
+  await expect(panel).toHaveAttribute("data-active-tab", "files");
+  await expect(lsRow.locator(".webui-tool-row-summary")).toHaveAttribute("aria-expanded", "false");
+
+  const grepRow = body.locator('[data-webui-tool-call="grep"]');
+  await expect(grepRow.locator(".webui-activity-row-head .webui-activity-resource-button")).toHaveCount(0);
+  const grepSummary = grepRow.locator(".webui-tool-row-summary");
+  await expect(grepSummary).toHaveAttribute("aria-expanded", "false");
+  await grepSummary.click();
+  await expect(grepSummary).toHaveAttribute("aria-expanded", "true");
+  const searchResources = grepRow.locator('[data-webui-activity-resource-list] .webui-activity-resource-button');
+  await expect(searchResources).toHaveText(["a.ts", "b.ts"]);
+  await searchResources.nth(1).click();
+  await expect(preview).toHaveAttribute("data-file-path", "src/b.ts");
+  await expect(preview.locator('.webui-file-code-line[data-line="8"]')).toHaveClass(/webui-file-preview-line-active/);
+  await expect(grepSummary).toHaveAttribute("aria-expanded", "true");
+  await searchResources.nth(0).click();
+  await expect(preview).toHaveAttribute("data-file-path", "src/a.ts");
+  await expect(preview.locator('.webui-file-code-line[data-line="3"]')).toHaveClass(/webui-file-preview-line-active/);
+  await expect(grepSummary).toHaveAttribute("aria-expanded", "true");
+});
+
+test("resource actions stay bound to their own session and message identity", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setSessions([
+      { sessionId: "A", agentName: "synthetic-A", title: "Synthetic session A", createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_001, workspaceDir: "/synthetic/workspace-a" },
+      { sessionId: "B", agentName: "synthetic-B", title: "Synthetic session B", createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_002, workspaceDir: "/synthetic/workspace-b" },
+    ]);
+    window.__fixture.setTree({
+      sessions: [
+        {
+          session: { sessionId: "A", agentName: "synthetic-A", title: "Synthetic session A", createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_001, workspaceDir: "/synthetic/workspace-a" },
+          childSessions: [],
+        },
+        {
+          session: { sessionId: "B", agentName: "synthetic-B", title: "Synthetic session B", createdAt: 1_700_000_000_000, updatedAt: 1_700_000_000_002, workspaceDir: "/synthetic/workspace-b" },
+          childSessions: [],
+        },
+      ],
+      hasMore: false,
+    });
+    window.__fixture.setPage("A", {
+      messages: [{
+        msgId: "isolation-a",
+        role: "assistant",
+        msgContent: "Session A resource.",
+        toolCalls: [{
+          toolName: "read",
+          toolCallId: "shared-read",
+          toolCallStatus: 2,
+          toolCallArgs: JSON.stringify({ file_path: "src/from-a.txt" }),
+          toolCallResultData: "A content",
+        }],
+        timestamp: 1_700_000_000_060,
+      }],
+      hasMore: false,
+    });
+    window.__fixture.setPage("B", {
+      messages: [{
+        msgId: "isolation-b",
+        role: "assistant",
+        msgContent: "Session B resource.",
+        toolCalls: [{
+          toolName: "read",
+          toolCallId: "shared-read",
+          toolCallStatus: 2,
+          toolCallArgs: JSON.stringify({ file_path: "src/from-b.txt" }),
+          toolCallResultData: "B content",
+        }],
+        timestamp: 1_700_000_000_061,
+      }],
+      hasMore: false,
+    });
+  });
+  await openApp(page, "#session=A");
+  await page.evaluate(() => window.__fixture.setResponse("readWorkspaceFile", {
+    type: "text",
+    content: "synthetic content",
+    mimeType: "text/plain; charset=utf-8",
+  }));
+  const preview = page.getByTestId("workspace-file-preview");
+  const bodyA = await openHistoryToolRows(page, "isolation-a");
+  const rowA = bodyA.locator('[data-webui-tool-call="read"]');
+  await expect(rowA.locator(".webui-tool-row-summary")).toHaveAttribute("aria-expanded", "false");
+  await rowA.locator(".webui-activity-resource-button").click();
+  await expect(preview).toHaveAttribute("data-file-path", "src/from-a.txt");
+  const requestA = await page.evaluate(() => window.__fixture.requests.filter((request) => request.operation === "readWorkspaceFile").at(-1)?.body);
+  expect(requestA).toMatchObject({ workspaceDir: "/synthetic/workspace-a", path: "src/from-a.txt" });
+
+  await switchSession(page, "B");
+  await expect(page.locator('[data-webui-transcript="B"]')).toBeVisible();
+  const bodyB = await openHistoryToolRows(page, "isolation-b");
+  const rowB = bodyB.locator('[data-webui-tool-call="read"]');
+  await expect(rowB.locator(".webui-tool-row-summary")).toHaveAttribute("aria-expanded", "false");
+  await expect(rowB.locator(".webui-tool-detail")).toHaveCount(0);
+  await rowB.locator(".webui-activity-resource-button").click();
+  await expect(preview).toHaveAttribute("data-file-path", "src/from-b.txt");
+  const requestB = await page.evaluate(() => window.__fixture.requests.filter((request) => request.operation === "readWorkspaceFile").at(-1)?.body);
+  expect(requestB).toMatchObject({ workspaceDir: "/synthetic/workspace-b", path: "src/from-b.txt" });
+  await expect(rowB.locator(".webui-tool-row-summary")).toHaveAttribute("aria-expanded", "false");
+});
+
+test("unsafe resource data stays readable without acting, and a blocked external link can be retried", async ({ page }) => {
+  await stageHistoryToolPage(page, "unsafe-resource-history", [
+    {
+      toolName: "web_fetch",
+      toolCallId: "url-safe",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ url: "https://example.invalid/synthetic-page" }),
+      toolCallResultData: "ok",
+    },
+    {
+      toolName: "web_fetch",
+      toolCallId: "url-javascript",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ url: "javascript:alert(1)" }),
+      toolCallResultData: "ok",
+    },
+    {
+      toolName: "web_fetch",
+      toolCallId: "url-credentials",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ url: "https://user:pass@example.invalid/private" }),
+      toolCallResultData: "ok",
+    },
+    {
+      toolName: "web_fetch",
+      toolCallId: "url-file",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ url: "file:///etc/passwd" }),
+      toolCallResultData: "ok",
+    },
+    {
+      toolName: "read",
+      toolCallId: "path-escape",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ file_path: "../outside.txt" }),
+      toolCallResultData: "outside",
+    },
+    {
+      toolName: "task",
+      toolCallId: "session-missing",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ description: "委派不存在会话", sub_session_id: "missing-session" }),
+      toolCallResultData: "{}",
+    },
+  ]);
+  await openApp(page, "#session=A");
+  const body = await openHistoryToolRows(page, "unsafe-resource-history");
+  const fetchRows = body.locator('[data-webui-tool-call="web_fetch"]');
+  await expect(fetchRows).toHaveCount(4);
+  const safeResource = fetchRows.nth(0).locator(".webui-activity-resource-button");
+  await expect(safeResource).toHaveText("https://example.invalid/synthetic-page");
+  await expect(fetchRows.nth(1).locator(".webui-activity-resource-button")).toHaveCount(0);
+  await expect(fetchRows.nth(2).locator(".webui-activity-resource-button")).toHaveCount(0);
+  await expect(fetchRows.nth(2).locator(".webui-tool-resource-path")).toBeVisible();
+  await expect(fetchRows.nth(3).locator(".webui-activity-resource-button")).toHaveCount(0);
+
+  const escapeRow = body.locator('[data-webui-tool-call="read"]');
+  await expect(escapeRow.locator(".webui-activity-resource-button")).toHaveCount(0);
+  await expect(escapeRow.locator(".webui-tool-resource-path")).toBeVisible();
+  const missingSessionRow = body.locator('[data-webui-tool-call="task"]');
+  await expect(missingSessionRow.locator(".webui-activity-resource-button")).toHaveCount(0);
+
+  await page.evaluate(() => {
+    window.__activityOpened = [];
+    window.open = () => null;
+  });
+  await safeResource.click();
+  await expect(page.getByTestId("activity-resource-open-failed")).toBeVisible();
+  await expect(safeResource).toBeEnabled();
+  await expect(fetchRows.nth(0).locator(".webui-tool-row-summary")).toHaveAttribute("aria-expanded", "false");
+  await page.evaluate(() => {
+    window.open = () => {
+      const handle = { opener: "not-null", location: { href: "" } };
+      window.__activityOpened.push(handle);
+      return handle;
+    };
+  });
+  await safeResource.click();
+  await expect.poll(() => page.evaluate(() => window.__activityOpened.length)).toBe(1);
+  expect(await page.evaluate(() => ({
+    href: window.__activityOpened[0].location.href,
+    opener: window.__activityOpened[0].opener,
+  }))).toEqual({ href: "https://example.invalid/synthetic-page", opener: null });
+  expect(await page.evaluate(() => window.location.hash)).toBe("#session=A");
+  expect(await page.evaluate(() => window.__fixture.requests.some((request) => request.operation === "readWorkspaceFile"))).toBe(false);
+});
+
+test("session and skill resources open their owners and return to the conversation", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setPage("A", {
+      messages: [{
+        msgId: "owner-resource-history",
+        role: "assistant",
+        msgContent: "Resource owners.",
+        toolCalls: [
+          {
+            toolName: "task",
+            toolCallId: "resource-session",
+            toolCallStatus: 2,
+            toolCallArgs: JSON.stringify({ description: "委派合成会话", sub_session_id: "C", agent_name: "子任务 C" }),
+            toolCallResultData: "{}",
+          },
+          {
+            toolName: "skill",
+            toolCallId: "resource-skill",
+            toolCallStatus: 2,
+            toolCallArgs: JSON.stringify({ name: "code-review" }),
+            toolCallResultData: "# Skill: code-review",
+          },
+        ],
+        timestamp: 1_700_000_000_070,
+      }],
+      hasMore: false,
+    });
+    window.__fixture.setPage("C", {
+      messages: [{ msgId: "child-session-answer", role: "assistant", msgContent: "Child synthetic answer." }],
+      hasMore: false,
+    });
+  });
+  await openApp(page, "#session=A");
+  await page.evaluate(() => window.__fixture.setPluginManagementResult("getSkill", {
+    content: "# Synthetic Skill\n\nSynthetic skill body.",
+  }));
+  await expect.poll(() => page.evaluate(() => window.__fixture.requests.some((request) => request.operation === "getSessionTree"))).toBe(true);
+  let body = await openHistoryToolRows(page, "owner-resource-history");
+  const sessionResource = body.locator('[data-webui-tool-call="task"] .webui-activity-resource-button');
+  await expect(sessionResource).toHaveText("子任务 C");
+  await sessionResource.click();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#session=C");
+  await expect(page.locator('[data-webui-transcript="C"]')).toBeVisible();
+  await expect(page.locator('[data-webui-transcript="C"]')).toContainText("Child synthetic answer.");
+  await activateRailSessionLink(page, "A");
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#session=A");
+  await expect(page.locator('[data-webui-transcript="A"]')).toBeVisible();
+
+  body = await openHistoryToolRows(page, "owner-resource-history");
+  const skillRow = body.locator('[data-webui-tool-call="skill"]');
+  await expectSkillRow(skillRow, "code-review");
+  const skillResource = skillRow.locator(".webui-activity-resource-button");
+  await skillResource.click();
+  await expect(page.getByTestId("plugin-management")).toBeVisible();
+  const skillDialog = page.getByTestId("plugin-skill-detail-dialog");
+  await expect(skillDialog).toBeVisible();
+  await expect(skillDialog.getByTestId("plugin-skill-detail-preview")).toContainText("Synthetic skill body.");
+  const skillRequests = await page.evaluate(() => window.__fixture.requests
+    .filter((request) => request.operation === "pluginManagement" && request.body?.action === "getSkill")
+    .map((request) => request.body));
+  expect(skillRequests.at(-1)).toMatchObject({ action: "getSkill", input: { skillName: "code-review" } });
+});
+
+test("plugin, schedule, and space resources open their existing owners", async ({ page }) => {
+  await stageHistoryToolPage(page, "shell-owner-history", [
+    {
+      toolName: "request_plugin",
+      toolCallId: "resource-plugin",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ plugin_name: "fixture-plugin", display_name: "Synthetic Plugin" }),
+      toolCallResultData: "{}",
+    },
+    {
+      toolName: "cron_read",
+      toolCallId: "resource-cron",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ cron_id: "cron-fixture-held" }),
+      toolCallResultData: JSON.stringify({ cron_id: "cron-fixture-held", cron_name: "队列摘要" }),
+    },
+    {
+      toolName: "space_list",
+      toolCallId: "resource-space",
+      toolCallStatus: 2,
+      toolCallArgs: JSON.stringify({ node_id: "folder-docs" }),
+      toolCallResultData: JSON.stringify({ items: [{ node_id: "folder-docs", name: "Docs", type: "folder", path: "/Docs/" }] }),
+    },
+  ]);
+  await openApp(page, "#session=A");
+  await page.evaluate(() => {
+    window.__fixture.setPluginManagementResult("getMarketplacePlugin", {
+      plugin: {
+        summary: {
+          name: "fixture-plugin",
+          display_name: "Synthetic Plugin",
+          author: "Synthetic",
+          description: "Synthetic plugin details",
+          install_exists: false,
+          enabled: false,
+          capabilities: { app_count: 0, mcp_server_count: 0, skill_count: 0 },
+        },
+        apps: [],
+        mcp_servers: [],
+        skills: [],
+        showcase_config: { items: [] },
+      },
+    });
+    window.__fixture.setResponse("space", {
+      action: "stat",
+      node: { nodeId: "folder-docs", path: "/Docs/", name: "Docs", type: "folder", updatedAt: 1_700_000_000_000, readonly: false, favorited: false },
+    });
+  });
+  let body = await openHistoryToolRows(page, "shell-owner-history");
+
+  const pluginResource = body.locator('[data-webui-tool-call="request_plugin"] .webui-activity-resource-button');
+  await expect(pluginResource).toHaveText("Synthetic Plugin");
+  await pluginResource.click();
+  await expect(page.getByTestId("plugin-management")).toBeVisible();
+  const pluginDialog = page.getByTestId("plugin-detail-dialog");
+  await expect(pluginDialog).toBeVisible();
+  await expect(pluginDialog).toContainText("Synthetic Plugin");
+  const pluginRequests = await page.evaluate(() => window.__fixture.requests
+    .filter((request) => request.operation === "pluginManagement" && request.body?.action === "getMarketplacePlugin")
+    .map((request) => request.body));
+  expect(pluginRequests.at(-1)).toMatchObject({ action: "getMarketplacePlugin", input: { pluginName: "fixture-plugin" } });
+  await page.keyboard.press("Escape");
+  await expect(pluginDialog).toBeHidden();
+
+  await activateRailSessionLink(page, "A");
+  await expect(page.locator('[data-webui-transcript="A"]')).toBeVisible();
+  body = await openHistoryToolRows(page, "shell-owner-history");
+  const cronResource = body.locator('[data-webui-tool-call="cron_read"] .webui-activity-resource-button');
+  await expect(cronResource).toHaveText("队列摘要");
+  await cronResource.click();
+  await expect(page.locator('[data-webui-component="scheduling-panel"]')).toBeVisible();
+  await expect(page.locator('[data-webui-scheduling-detail="cron-fixture-held"]')).toBeVisible();
+
+  await activateRailSessionLink(page, "A");
+  await expect(page.locator('[data-webui-transcript="A"]')).toBeVisible();
+  body = await openHistoryToolRows(page, "shell-owner-history");
+  const spaceResource = body.locator('[data-webui-tool-call="space_list"] .webui-activity-resource-button');
+  await expect(spaceResource).toHaveText("Docs");
+  await spaceResource.click();
+  await expect(page.getByTestId("space-page")).toBeVisible();
+  const spaceRequests = await page.evaluate(() => window.__fixture.requests
+    .filter((request) => request.operation === "space" && request.body?.action === "stat")
+    .map((request) => request.body));
+  expect(spaceRequests.at(-1)).toMatchObject({ action: "stat", nodeId: "folder-docs" });
+});
+
+test("miniapp and browser resources open their existing targets", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setBrowserTabs([
+      { id: "tab-1", title: "Person page", url: "https://person.test/" },
+      { id: "tab-2", title: "Agent page", url: "https://agent.test/", selected: true },
+    ]);
+    window.__fixture.setPage("A", {
+      messages: [{
+        msgId: "apps-browser-resource-history",
+        role: "assistant",
+        msgContent: "Apps and browser resources.",
+        toolCalls: [
+          {
+            toolName: "miniapp",
+            toolCallId: "resource-miniapp",
+            toolCallStatus: 2,
+            toolCallArgs: JSON.stringify({ miniappId: "demo.nodes", displayName: "节点画布" }),
+            toolCallResultData: "{}",
+          },
+          {
+            toolName: "mcp_browser",
+            toolCallId: "resource-browser",
+            toolCallStatus: 2,
+            toolCallArgs: JSON.stringify({ targetId: "tab-2", title: "Agent page" }),
+            toolCallResultData: "{}",
+          },
+        ],
+        timestamp: 1_700_000_000_080,
+      }],
+      hasMore: false,
+    });
+  });
+  await openApp(page, "#session=A");
+  await page.evaluate(() => {
+    window.__fixture.setResponse("listMiniApps", {
+      miniApps: [{
+        pluginId: "demo.nodes",
+        displayName: "节点画布",
+        description: "Synthetic app",
+        source: "local",
+        runtime: { kind: "process", status: "stopped" },
+      }],
+    });
+    window.__miniappOpened = [];
+    window.open = (href, name) => {
+      window.__miniappOpened.push({ href, name });
+      return { opener: null, location: { href: "" } };
+    };
+  });
+  const body = await openHistoryToolRows(page, "apps-browser-resource-history");
+  const miniappResource = body.locator('[data-webui-tool-call="miniapp"] .webui-activity-resource-button');
+  await expect(miniappResource).toHaveText("节点画布");
+  await miniappResource.click();
+  await expect.poll(() => page.evaluate(() => window.__miniappOpened.length)).toBe(1);
+  const opened = await page.evaluate(() => window.__miniappOpened[0]);
+  const openedUrl = new URL(opened.href, page.url());
+  expect(openedUrl.pathname).toBe("/miniapp");
+  expect(openedUrl.searchParams.get("plugin")).toBe("demo.nodes");
+  expect(openedUrl.searchParams.get("session")).toBe("A");
+
+  await page.getByTestId("workspace-panel-controls").getByRole("button", { name: "浏览器" }).click();
+  await expect(page.getByTestId("workspace-panel")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Person page" })).toBeVisible();
+  await page.getByRole("tab", { name: "Person page" }).click();
+  await expect(page.getByTestId("browser-toolbar-url")).toHaveValue("https://person.test/");
+  const browserResource = body.locator('[data-webui-tool-call="mcp_browser"] .webui-activity-resource-button');
+  await expect(browserResource).toHaveText("Agent page");
+  await browserResource.click();
+  await expect(page.getByTestId("browser-toolbar-url")).toHaveValue("https://agent.test/");
+  await expect(body.locator('[data-webui-tool-call="mcp_browser"] .webui-tool-row-summary')).toHaveAttribute("aria-expanded", "false");
+});
+
+test("real history keeps a task navigable when its lifecycle fact arrives before the task", async ({ page }) => {
+  await configureFixture(page, () => {
+    window.__fixture.setPage("A", {
+      messages: [
+        {
+          msgId: "subagent-fact-before-task",
+          role: "assistant",
+          msgType: 3,
+          msgContent: JSON.stringify({
+            eventType: "subagent.execution",
+            parent_session_id: "A",
+            child_session_id: "C",
+            turn_id: "child-turn-history",
+            agent_name: "子任务 C",
+            status: "failed",
+          }),
+          timestamp: 1_700_000_000_081,
+        },
+        {
+          msgId: "real-history-task",
+          role: "assistant",
+          msgContent: "Task result.",
+          toolCalls: [{
+            toolName: "task",
+            toolCallId: "call-history-task",
+            toolCallStatus: 2,
+            toolCallArgs: JSON.stringify({
+              description: "委派真实历史子任务",
+              agent_name: "子任务 C",
+            }),
+            toolCallResultData: JSON.stringify({
+              content: [{
+                type: "text",
+                text: '<task_error task_id="task-history" session_id="C">任务失败</task_error>',
+              }],
+            }),
+          }],
+          timestamp: 1_700_000_000_082,
+        },
+      ],
+      hasMore: false,
+    });
+    window.__fixture.setPage("C", {
+      messages: [{ msgId: "history-child-answer", role: "assistant", msgContent: "子任务真实历史回答。" }],
+      hasMore: false,
+    });
+  });
+  await openApp(page, "#session=A");
+  const body = await openHistoryToolRows(page, "real-history-task");
+  await expect(body).not.toContainText("subagent.execution");
+  await expect(body).not.toContainText("parent_session_id");
+  const taskRow = body.locator('[data-webui-tool-call="task"]');
+  await expect(taskRow).toHaveAttribute("data-webui-tool-status", "error");
+  await expect(taskRow.locator(".webui-tool-label")).toHaveText("委派真实历史子任务 · 失败");
+  const childResource = taskRow.locator(".webui-activity-resource-button");
+  await expect(childResource).toHaveText("子任务 C");
+  await childResource.click();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#session=C");
+  await expect(page.locator('[data-webui-transcript="C"]')).toContainText("子任务真实历史回答。");
 });
 
 test("new answer parts and delivered cards enter once without replaying the earlier answer", async ({ page }) => {

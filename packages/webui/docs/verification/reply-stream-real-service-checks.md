@@ -1,9 +1,10 @@
 # Reply-stream real-service checks
 
-Status: **prepared, not executed** by the S4/S5 reply-stream commits. Those commits changed the
-renderer, its tests and the gates, but did not rebuild `dist-webui`, restart the running service or
-run the browser suite. Every check below needs a rebuilt client served by a running service (or a
-fresh browser-suite run against the rebuilt bundle).
+These checks need a rebuilt client served by a running service (or a fresh browser-suite run
+against the rebuilt bundle). The built-client gate and its absolute 50 ms application budget live
+in [`browser-suite.md`](browser-suite.md); the tables below add the stricter live-service comparison
+and the reveal, rhythm and regression criteria. The behavior being checked is owned by
+[`../client/transcript-rendering.md`](../client/transcript-rendering.md#streaming-reveal).
 
 ## Preconditions
 
@@ -39,7 +40,8 @@ reduced-motion, interrupt or completion; leave collapsed content unmounted.
 
 ## Reveal animation rhythm
 
-For the timing and allocation rules see [the reveal design](../design/reply-stream-rebuild-design-v2.md#5-continuous-reveal-with-a-blue-violet-glow).
+For the timing and allocation rules see
+[the streaming reveal contract](../client/transcript-rendering.md#streaming-reveal).
 
 - Inspect the text of the new `[data-webui-reply-reveal]` nodes after a frozen prefix. Sample successive frames for intermediate opacity and a fading shadow. Check that appending another batch does not restart the first one. A marker elsewhere in the answer is insufficient.
 - Force a budget fallback and a structural upgrade during an append. The original glyph must keep increasing in opacity through both changes. Check the same behavior with a file delivery, including a partial asset tag.

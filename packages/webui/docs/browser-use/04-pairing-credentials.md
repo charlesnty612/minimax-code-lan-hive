@@ -146,17 +146,14 @@ The composition in `packages/oauth-core/src/credential-store/factory.ts:6` retur
 Service, Keychain or DPAPI means either a new dependency with a stated reason or an owned per-platform
 implementation; the repository rule is that a dependency is added only with a reason a review can check.
 
-> **This store is implemented.** `packages/webui/src/server/browser-bridge/credential-store.ts` is in
-> the tree and was reviewed while these documents were being corrected. It implements the rule required
-> here: `save()` throws `BrowserCredentialStoreUnavailableError` with no file, environment-variable or
-> in-memory fallback, `BrowserBridgePairing.issueChallenge()`
+> **This store is implemented and wired.** `packages/webui/src/server/browser-bridge/credential-store.ts`
+> implements the rule required here: `save()` throws `BrowserCredentialStoreUnavailableError` with no
+> file, environment-variable or in-memory fallback, `BrowserBridgePairing.issueChallenge()`
 > (`packages/webui/src/server/browser-bridge/pairing.ts:152`) calls `isAvailable()` first and raises the
 > same error when no store is reachable, and there is no plaintext file path anywhere in the module.
->
-> What is **not** implemented is the path that would reach it: `createPlatformSecureCredentialStore`
-> has no production caller, and the bridge is not wired into the server's WebSocket upgrade path, so
-> pairing cannot currently be exercised end to end from this host. See
-> [`07-review-findings.md`](07-review-findings.md), finding F3.
+> The bridge is wired into the server's WebSocket upgrade path, and the macOS and Windows command
+> forms are asserted through an injected runner; the execution limits are recorded in
+> [`../verification/gates.md`](../verification/gates.md).
 
 ## Who authors the credential — `implemented`
 

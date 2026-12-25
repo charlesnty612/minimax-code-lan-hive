@@ -33,12 +33,18 @@ import { WebuiTranscriptPlanDelivery } from "../../transcript/ui/PlanDelivery.pu
 import { formatWebuiMessageTimestamp } from "../../transcript/projection/message-timestamp.public.js";
 import { isWebuiPlanReviewRequest } from "../../interactions/contracts/plan-mode.js";
 import { MarkdownWorkspaceFileUrlProvider } from "../../markdown/ui/MarkdownDocument.public.js";
+import type { ActivityResource as ProjectedActivityResource } from "../projection/tool-blocks.js";
+import type { ResolveActivityResource as ProcessResolveActivityResource } from "./ReplyProcessBlocks.js";
+
+export type ActivityResource = ProjectedActivityResource;
+export type ResolveActivityResource = ProcessResolveActivityResource;
 
 export interface ReplyTranscriptProps {
   readonly turns: readonly ReplyTurn[];
   readonly workspaceDir?: string;
   readonly onOpenFile?: (input: { readonly sessionId: string; readonly workspaceDir: string; readonly reference: MarkdownFileReference }) => void;
   readonly onOpenTurnReview?: (command: Extract<WorkspacePanelCommand, { type: "open-turn-review" }>) => void;
+  readonly resolveActivityResource?: ResolveActivityResource;
   readonly transcriptCommands?: WebuiTranscriptCommands;
   /** Host-anchored content rendered after the matching turn (plan card). */
   readonly renderTurnAfter?: (turn: ReplyTurn) => ReactNode;
@@ -51,6 +57,7 @@ function ReplyTranscriptView({
   workspaceDir,
   onOpenFile,
   onOpenTurnReview,
+  resolveActivityResource,
   transcriptCommands,
   renderTurnAfter,
   liveByTurnId,
@@ -59,12 +66,13 @@ function ReplyTranscriptView({
   return (
     <>
       {turns.map((turn) => (
-        <Fragment key={turn.id}>
+        <Fragment key={turn.role === "user" && turn.sourceMessageId ? `user-source:${turn.sourceMessageId}` : turn.id}>
           <ReplyTurnRow
             turn={turn}
             workspaceDir={workspaceDir}
             onOpenFile={onOpenFile}
             onOpenTurnReview={onOpenTurnReview}
+            resolveActivityResource={resolveActivityResource}
             transcriptCommands={transcriptCommands}
             live={liveByTurnId?.get(turn.id)}
             shownSurfaces={shownSurfaces}
@@ -142,6 +150,7 @@ export interface WebuiReplyTranscriptProps {
   readonly onOpenFile?: (input: { readonly sessionId: string; readonly workspaceDir: string; readonly reference: MarkdownFileReference }) => void;
   readonly onOpenTurnReview?: (command: Extract<WorkspacePanelCommand, { type: "open-turn-review" }>) => void;
   readonly onOpenPlanFile?: (input: { readonly sessionId: string; readonly path: string; readonly content: string }) => void;
+  readonly resolveActivityResource?: ResolveActivityResource;
   readonly answerPlanBuild?: (request: WebuiQuestionnaireRequest) => Promise<void>;
 }
 
@@ -159,6 +168,7 @@ function WebuiReplyTranscriptView({
   onOpenFile,
   onOpenTurnReview,
   onOpenPlanFile,
+  resolveActivityResource,
 }: WebuiReplyTranscriptProps): ReactElement {
   const historyOwner = useWebuiTranscriptHistoryOwner();
   const transcriptState = useWebuiSessionTranscript(sessionId);
@@ -275,6 +285,7 @@ function WebuiReplyTranscriptView({
             workspaceDir={workspaceDir}
             onOpenFile={onOpenFile}
             onOpenTurnReview={onOpenTurnReview}
+            resolveActivityResource={resolveActivityResource}
             transcriptCommands={transcriptCommands}
             renderTurnAfter={renderPlanAnchorAfterTurn}
             liveByTurnId={liveByTurnId}

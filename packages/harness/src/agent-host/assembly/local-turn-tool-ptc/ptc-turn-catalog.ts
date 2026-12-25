@@ -47,6 +47,10 @@ export function resolvedTurnCatalog(
   readonly reminder: string;
   /** run_code's listed children on a PTC Turn; empty otherwise. */
   readonly childTools: readonly RuntimeTool[];
+  /** The trusted generated run_code object; absent on non-PTC turns. */
+  readonly trustedRunCode?: RuntimeTool;
+  /** True when the generated run_code can reach at least one real child tool. */
+  readonly hasAccessibleChildTools?: boolean;
 } {
   return ptc
     ? buildPtcCatalog(tools, {
@@ -56,7 +60,7 @@ export function resolvedTurnCatalog(
         rules: options.rules,
         gates: options.gates,
       })
-    : { tools, reminder: '', childTools: [] };
+    : { tools, reminder: '', childTools: [], hasAccessibleChildTools: false };
 }
 
 /** The Agent profile facts the PTC catalog reads; the Turn catalog's profile satisfies it. */
@@ -164,6 +168,8 @@ function buildPtcCatalog(
   readonly reminder: string;
   /** run_code's listed children on a PTC Turn; empty otherwise. */
   readonly childTools: readonly RuntimeTool[];
+  readonly trustedRunCode: RuntimeTool;
+  readonly hasAccessibleChildTools: boolean;
 } {
   const { trustedNativeTools, input, coordinator, rules, gates } = options;
   const onDemand = splitPtcOnDemandTools(tools);
@@ -253,7 +259,13 @@ function buildPtcCatalog(
     ),
     tools,
   );
-  return { tools: [runCode, ...directTools], reminder, childTools: listedChildTools };
+  return {
+    tools: [runCode, ...directTools],
+    reminder,
+    childTools: listedChildTools,
+    trustedRunCode: runCode,
+    hasAccessibleChildTools: listedChildTools.length > 0 || onDemand.callable.length > 0,
+  };
 }
 
 /**

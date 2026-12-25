@@ -399,3 +399,19 @@ A change that breaks one of these is a design change, not a refactor:
     because a run with no selection cannot act at all — and the runtime decides it, from the selection
     it owns at the moment the page appears (`runtime/browser/browser-service.ts` — `openWebTab`).
     See §8 for the businesses that own each side.
+12. **A reply has one content model and one block renderer.** Reply content is accumulated from
+    observed records without gating persistence, and both live and settled turns render through the
+    same `ReplyTurnRow` and `MarkdownDocument` block components. The live reveal wrapper falls back
+    to the static `MarkdownDocument` branch for the same turn; a second markdown renderer or a
+    separate history component tree is a design change. The contracts and acceptance tests are in
+    [`../client/transcript-rendering.md`](../client/transcript-rendering.md).
+13. **System events are classified before ordinary reply text, once.** A message's serialized event
+    envelope is parsed at one point; typed internal events (`subagent.execution`, its recovery
+    marker, todo and progress events) never become dialogue bubbles, while `runtime.warning` keeps
+    its warning row and ordinary assistant JSON remains text. Public `subagent.execution` lifecycle
+    facts merge onto task rows only by explicit `tool_call_id` or the child session identity in the
+    task result (including legacy `content[0].text` `<task_error … session_id>`), never by position
+    or agent name. The combined live and history projection preserves the task description, status
+    and child navigation; recovery markers are internal child state and never create or update a
+    parent task row. The field contract lives in
+    [`../client/transcript-rendering.md`](../client/transcript-rendering.md).

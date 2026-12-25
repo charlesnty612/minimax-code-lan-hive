@@ -531,17 +531,33 @@ function toTurnResult(
   messages: readonly DisplayMessageRecord[],
   workspaceDir: string | undefined,
 ): ConversationTurnResult {
+  const failureCode = outcome.status === 'failed' ? turnErrorCode(outcome.error) : undefined;
   return {
     turnId,
     status: outcome.status,
     messages: messages.map(toConversationCommittedMessage),
     ...(workspaceDir ? { workspaceDir } : {}),
     ...(outcome.status === 'failed' ? { error: errorMessage(outcome.error) } : {}),
+    ...(failureCode ? { errorCode: failureCode } : {}),
     ...(outcome.status === 'aborted' && outcome.reason ? { error: outcome.reason } : {}),
     ...(outcome.committedFacts
       ? { committedFacts: toConversationCommittedFacts(outcome.committedFacts) }
       : {}),
   };
+}
+
+function turnErrorCode(error: unknown): string | undefined {
+  if (error === null || typeof error !== 'object') return undefined;
+  const code = Reflect.get(error, 'code');
+  if (typeof code === 'string' && code.trim()) return code.trim();
+  if (error instanceof AggregateError) {
+    for (const nested of error.errors) {
+      const nestedCode = turnErrorCode(nested);
+      if (nestedCode) return nestedCode;
+    }
+  }
+  const cause = Reflect.get(error, 'cause');
+  return cause === error ? undefined : turnErrorCode(cause);
 }
 
 function toConversationCommittedFacts(

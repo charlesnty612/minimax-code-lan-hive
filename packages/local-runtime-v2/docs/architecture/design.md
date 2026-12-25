@@ -71,6 +71,19 @@ exceed the context, through `@mavis/harness` (`agent-host/compaction/` for the t
 `compaction/` for the algorithm); this package owns only the hand-off and the persisted state. A scheduled task enters through `service/cron/`, which asks the same turn
 path to run a request; it does not have a private execution path.
 
+### Session stream replay
+
+`service/session-system/stream/` serves a resumed stream from a bounded ring of original frames plus
+durable message history. Stream frames for uncommitted messages are selected by `(turnId, msgId)`
+from after the most recent terminal or replacement boundary and replayed in their original cursor
+order, even when an unrelated lifecycle or message commit advanced the last durable boundary.
+Frames for a message already committed as a complete durable record are skipped, as are frames of a
+rewound message or a terminated turn, so replay neither creates a second message nor revives an old
+turn. The ring keeps its existing frame and byte budget and overflow resync behavior; evicted
+uncommitted original frames are retained only in a bounded recovery cache with the same budget.
+Streaming writes no per-token database rows, and process crash recovery relies on durable history
+rather than on this in-memory cache.
+
 ## 5. Who owns what data
 
 | Data | Owner | Read by |

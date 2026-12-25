@@ -19,8 +19,20 @@ import {
   type LocalTaskRunnerHostWithSessionLookup,
   requireTaskConversation,
 } from '../api/local-task-host.js';
-import { normalizeLocalTaskInput, taskModelSelectionFor } from '../api/local-task-input.js';
-import { resolveLocalTaskAgentTarget, taskSessionOwner } from '../api/local-task-subagents.js';
+import {
+  isDeterministicTaskFailureCode,
+  normalizeLocalTaskInput,
+  taskErrorCode,
+  taskModelSelectionFor,
+  TOOL_CATALOG_INCONSISTENT_CODE,
+} from '../api/local-task-input.js';
+import {
+  deterministicDispatchFailure,
+  recordDeterministicDispatchFailure,
+  resolveLocalTaskAgentTarget,
+  taskDispatchConfigKey,
+  taskSessionOwner,
+} from '../api/local-task-subagents.js';
 import { admitBackgroundTask, drainBackgroundTasks } from './lifecycle.js';
 
 export async function startBackgroundLocalTask(input: {
@@ -59,6 +71,26 @@ async function startAdmittedBackgroundLocalTask(
   }
   const agentName = target.resolvedAgentName;
   const taskModelSelection = taskModelSelectionFor(taskInput);
+  const configKey = taskDispatchConfigKey({
+    taskInput,
+    target,
+    parentSession: input.parentSession,
+    toolCtx: input.toolCtx,
+  });
+  const blockedMessage = deterministicDispatchFailure(
+    input.host,
+    input.parentSession.sessionId,
+    input.toolCtx,
+    configKey,
+  );
+  if (blockedMessage !== undefined) {
+    return {
+      status: 'failed',
+      errorMessage: blockedMessage,
+      errorCode: TOOL_CATALOG_INCONSISTENT_CODE,
+      retryable: false,
+    };
+  }
 
   const taskId = createBackgroundTaskId();
   // Claim the row for this process before it exists durably, so a Session stop
@@ -134,6 +166,14 @@ async function startAdmittedBackgroundLocalTask(
     // The row exists but the task never reached its start ACK, so the owner is
     // told synchronously through <task_error task_id> and the row is closed
     // here instead of waiting for a background delivery that will never run.
+    const errorCode = taskErrorCode(error);
+    recordDeterministicDispatchFailure({
+      host: input.host,
+      parentSessionId: input.parentSession.sessionId,
+      toolCtx: input.toolCtx,
+      configKey,
+      errorCode,
+    });
     await persistLocalSubagentTaskTerminal({
       host: input.host,
       taskId,
@@ -146,6 +186,8 @@ async function startAdmittedBackgroundLocalTask(
       ...(childSession ? { subSessionId: childSession.sessionId } : {}),
       subTurnId: turnId,
       errorMessage: error instanceof Error ? error.message : String(error),
+      ...(errorCode ? { errorCode } : {}),
+      ...(isDeterministicTaskFailureCode(errorCode) ? { retryable: false } : {}),
     };
   }
 
@@ -159,6 +201,8 @@ async function startAdmittedBackgroundLocalTask(
     target,
     requestedAgentName: target.requestedName,
     toolCtx: input.toolCtx,
+    parentSessionId: input.parentSession.sessionId,
+    configKey,
     signal: shutdownSignal,
   });
   admission.bind(settled);
@@ -232,6 +276,8 @@ async function runBackgroundLocalTaskTurn(input: {
   target: LocalTaskTargetFacts;
   requestedAgentName: string;
   toolCtx: LocalRuntimeToolContext;
+  parentSessionId: string;
+  configKey: string;
   signal: AbortSignal;
 }): Promise<void> {
   let result:
@@ -302,6 +348,19 @@ async function runBackgroundLocalTaskTurn(input: {
   if ('failure' in result || result.status !== 'succeeded') {
     input.toolCtx.pluginSubagentLifecycle?.cancel(input.childSession.sessionId);
   }
+  const errorCode =
+    'failure' in result
+      ? taskErrorCode(result.failure)
+      : result.status === 'succeeded'
+        ? undefined
+        : result.errorCode;
+  recordDeterministicDispatchFailure({
+    host: input.host,
+    parentSessionId: input.parentSessionId,
+    toolCtx: input.toolCtx,
+    configKey: input.configKey,
+    errorCode,
+  });
   // Core terminal persistence is one attempt per execution. In particular, a
   // failed terminal write must not be reclassified as an execution failure and
   // overwrite (or race) the original outcome with a second terminal write.

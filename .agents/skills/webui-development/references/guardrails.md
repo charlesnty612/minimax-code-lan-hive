@@ -55,5 +55,5 @@ truncation. Anything beyond that follows this order:
 3. **A new floating layer** → an entry in `scripts/lib/webui-overlay-inventory.json`: `managed` when it
    registers with `client/ui/overlay-coordinator.tsx`, `borrows-role` when it only uses `role="dialog"` for
    labelling, `exception` with its interaction boundary stated when it cannot join.
-4. **A new effect** → a `distinct` entry with its reason in `packages/webui/docs/design/motion-inventory.json`.
+4. **A new effect** → a `distinct` entry with its reason in `scripts/lib/webui-motion.mjs`.
    The approval for a feature-owned effect comes from a decision record, not from the gate.

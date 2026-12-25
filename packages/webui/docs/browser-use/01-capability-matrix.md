@@ -260,7 +260,7 @@ operation, and the same operation answers three callers: a run's tools (`sendCom
 panel with no run (`sendCommand`), and a web tab's toolbar, which names the page its tab holds
 (`sendCommandToTarget`). All three make the same switch, gate and generation fences — the toolbar is a
 new caller, not a new gate. See [`06-runtime-authorization-trace.md`](06-runtime-authorization-trace.md)
-and finding F5 in [`07-review-findings.md`](07-review-findings.md).
+and [`../verification/gates.md`](../verification/gates.md) for the suites and limits.
 
 **`not yet measured`** — no run sent a real DevTools command through that gate. This is verified by
 reading the source.
@@ -592,16 +592,16 @@ the thing that changes — which is what #207 does.
   `substrate.currentProviderFrameRule` applies the provider's current rule to the frames the spike
   observed, because the provider cannot stream a second page at all. It is arithmetic over a
   measurement, and it is labelled as such in the record.
-- **The toolbar and the two cells are measured against a real browser; the rest of the tab model is
-  not.** The three commands a web tab carries — back, forward, reload — are pressed against a real
-  isolated Chromium in `packages/webui/test/integration/isolated-chromium-two-pages.test.ts`, through
-  the client's own helper, the operation's validator and handler, and the service. So is the separation
-  of the two cells: the Agent working in one page while the person types in another, both delivered on
-  the one page the bootstrap gave a cold run, and a stale input refused rather than dropped — in
-  "the run's selection and the tab in front, on a real browser", in the same file. The tab model, the
-  strip and the new tab page are still exercised only by unit coverage: #208 and #209 covered the tab
-  model, the strip and the new tab page, #210 the toolbar, #211 the two cells, and #212 is where the
-  acceptance record and the documentation sweep happen.
+- **The toolbar, the two cells and the tab model are measured against a real browser.**
+  `packages/webui/test/integration/browser-panel-live-navigation.test.ts` drives the real isolated
+  Chromium, browser service, CDP pointer and keyboard input, target registry and screencast across
+  two temporary HTTP origins: typing, scrolling, same- and cross-origin links, back/forward/reload,
+  stream resubscription after navigation and a cross-origin `target="_blank"` page.
+  `packages/webui/test/integration/workspace-browser-tab-acceptance.test.ts` drives the shipped tab
+  paths: the Agent's `open_tab`, the strip gaining and activating tabs, a person browsing and typing
+  on their own page while the Agent works, the runtime's selection bootstrap, closing a web tab, and
+  generation fences on every page rather than only the launch page. Both suites skip when Chrome is
+  absent; the external bridged surfaces have no tab model (see the last bullet).
 - **Only the foregrounded page renders.** Chrome throttles the pages it is not showing, so a tab in
   the background produces no new frames. A strip shows one tab at a time, so the page in front is the
   one that produces the picture — but whether a background tab should show a *still* picture, and

@@ -9,6 +9,11 @@ import {
 import { markdownAssetSegments } from "../../markdown/projection/incremental-window.public.js";
 import { basenamePath } from "../../../projection/common/paths.js";
 import { flattenPtcParts, ptcToolCallId } from "./ptc-blocks.js";
+import {
+  attachSubagentExecutionsToTool,
+  parseSubagentExecutionFact,
+  type WebuiSubagentExecutionFact,
+} from "./tool-blocks.js";
 import type {
   ReplyQuestionnaireResponseAnswer,
   ReplyQuestionnaireResponseSummary,
@@ -85,12 +90,14 @@ function projectReplySyntheticParts(
       };
       parts.push({
         id: `agent-joined-${message.msgId}`,
+        partId: `${message.msgId}-comm-${infoIndex}`,
         type: "agent_joined",
         agent,
       });
     } else if (type === "communication.message" || type === "delegation.message") {
       parts.push({
         id: `delegation-${message.msgId}`,
+        partId: `${message.msgId}-comm-${infoIndex}`,
         type: "delegation",
         message: data ?? {},
       });
@@ -130,6 +137,7 @@ function projectReplySyntheticParts(
         : [{ question: "Questionnaire", labels: ["(未选择)"] }];
       parts.push({
         id: `questionnaire-response-${message.msgId}-${infoIndex}`,
+        partId: `${message.msgId}-comm-${infoIndex}`,
         type: "questionnaire_response",
         summary: {
           requestId,
@@ -146,18 +154,205 @@ function projectReplySyntheticParts(
   return parts;
 }
 
-/** The workspace progress projection consumes the serialized todo_updated
- *  system event as state; it must not also appear as an assistant message
- *  containing JSON. */
-function isReplyTodoUpdatedEventMessage(message: ReplyMessageForParts): boolean {
-  const content = message.msgContent?.trimStart();
-  if (!content?.startsWith('{"eventType":')) return false;
-  try {
-    const parsed = recordValue(JSON.parse(content));
-    return parsed?.eventType === "todo_updated";
-  } catch {
-    return false;
+const HIDDEN_SYSTEM_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "subagent.execution",
+  "subagent.execution.recovery",
+  "todo_updated",
+  "session.spawned",
+  "session.status_updated",
+  "session.finish",
+  "session.error",
+  "session.abort",
+  "session.aborted",
+  "session_status",
+  "session.status",
+]);
+
+function replyMessageType(message: ReplyMessageForParts): number | undefined {
+  const direct =
+    message.msgType ?? (message as unknown as Record<string, unknown>).msg_type;
+  return typeof direct === "number" && Number.isFinite(direct) ? direct : undefined;
+}
+
+interface ReplyEventEnvelope {
+  readonly eventType: string;
+  readonly payload: Record<string, unknown>;
+}
+
+const replyEnvelopeCache = new WeakMap<
+  ReplyMessageForParts,
+  { readonly content: string; readonly envelope: ReplyEventEnvelope | undefined }
+>();
+const replyEnvelopeContentCache = new Map<string, ReplyEventEnvelope | undefined>();
+
+/** The one JSON parse of a serialized system-event envelope for one message. */
+function parseReplyEventEnvelope(
+  message: ReplyMessageForParts,
+): ReplyEventEnvelope | undefined {
+  const content = message.msgContent?.trimStart() ?? "";
+  const cached = replyEnvelopeCache.get(message);
+  if (cached && cached.content === content) return cached.envelope;
+  if (replyEnvelopeContentCache.has(content)) {
+    const envelope = replyEnvelopeContentCache.get(content);
+    replyEnvelopeCache.set(message, { content, envelope });
+    return envelope;
   }
+  let envelope: ReplyEventEnvelope | undefined;
+  if (content.startsWith("{")) {
+    try {
+      const payload = recordValue(JSON.parse(content));
+      const eventType = stringValue(payload, "eventType", "event_type");
+      if (payload && eventType) envelope = { eventType, payload };
+    } catch {
+      // Ordinary text that starts with a brace is left as text.
+    }
+  }
+  if (replyEnvelopeContentCache.size >= 64) {
+    const oldest = replyEnvelopeContentCache.keys().next().value;
+    if (oldest !== undefined) replyEnvelopeContentCache.delete(oldest);
+  }
+  replyEnvelopeContentCache.set(content, envelope);
+  replyEnvelopeCache.set(message, { content, envelope });
+  return envelope;
+}
+
+export interface ReplySystemEventClassification {
+  readonly eventType: string;
+  readonly payload: Record<string, unknown>;
+  readonly typed: boolean;
+  readonly hidden: boolean;
+  readonly warning?: ReplyRuntimeWarningView;
+}
+
+/** Classify typed system events before ordinary text. Only an explicit
+ *  `msgType: 3`, a system role, or the trusted `subagent-lifecycle` source
+ *  makes a subagent event actionable; user/assistant JSON with the same
+ *  payload stays ordinary text. Legacy runtime.warning and todo_updated
+ *  envelopes without a marker keep their existing projection. */
+export function classifyReplySystemEventMessage(
+  message: ReplyMessageForParts,
+): ReplySystemEventClassification | undefined {
+  const envelope = parseReplyEventEnvelope(message);
+  if (!envelope) return undefined;
+  const msgType = replyMessageType(message);
+  if (msgType !== undefined && msgType !== 3) return undefined;
+  const typed =
+    msgType === 3 ||
+    message.role === "system" ||
+    message.role === "unknown" ||
+    message.source === "subagent-lifecycle";
+  const legacy = envelope.eventType === "runtime.warning" || envelope.eventType === "todo_updated";
+  if (!typed && !legacy) return undefined;
+  if (envelope.eventType === "todo_updated") {
+    return { ...envelope, typed, hidden: true };
+  }
+  if (envelope.eventType === "runtime.warning") {
+    const warning = runtimeWarningViewFromPayload(envelope.payload);
+    return { ...envelope, typed, hidden: false, ...(warning ? { warning } : {}) };
+  }
+  return {
+    ...envelope,
+    typed,
+    hidden: HIDDEN_SYSTEM_EVENT_TYPES.has(envelope.eventType) || typed,
+  };
+}
+
+/** Public `subagent.execution` facts in page order. Recovery markers are
+ *  internal child-session state and never become public facts. */
+export function collectSubagentExecutionFacts(
+  messages: readonly WebuiClientMessage[],
+): readonly WebuiSubagentExecutionFact[] {
+  const facts: WebuiSubagentExecutionFact[] = [];
+  for (const raw of messages) {
+    const message = normalizeWebuiClientMessage(raw);
+    const event = classifyReplySystemEventMessage(message);
+    if (!event || !event.typed || event.eventType !== "subagent.execution") continue;
+    const fact = parseSubagentExecutionFact(event.payload);
+    if (!fact) continue;
+    facts.push(
+      message.timestamp !== undefined
+        ? { ...fact, timestamp: message.timestamp }
+        : fact,
+    );
+  }
+  return facts;
+}
+
+const subagentAnnotatedMessageCache = new WeakMap<
+  WebuiClientMessage,
+  { readonly signature: string; readonly value: WebuiClientMessage }
+>();
+
+function subagentFactsSignature(facts: readonly WebuiSubagentExecutionFact[]): string {
+  return facts
+    .map((fact) => [
+      fact.toolCallId ?? "",
+      fact.childSessionId,
+      fact.status,
+      fact.turnId ?? "",
+      fact.agentName ?? "",
+    ].join("\u0000"))
+    .join("\u0001");
+}
+
+/** Merge public lifecycle facts into task tool calls before reply projection.
+ *  All messages are indexed first, so a fact arriving before the task row (or
+ *  after its result) joins by stable identity in either order. */
+export function applyReplySubagentExecutionStatus(
+  messages: readonly WebuiClientMessage[],
+): readonly WebuiClientMessage[] {
+  const facts = collectSubagentExecutionFacts(messages);
+  if (facts.length === 0) return messages;
+  const signature = subagentFactsSignature(facts);
+  return messages.map((message) => {
+    const cached = subagentAnnotatedMessageCache.get(message);
+    if (cached?.signature === signature) return cached.value;
+    let changed = false;
+    const annotateTool = (value: unknown): unknown => {
+      const tool = recordValue(value);
+      if (!tool) return value;
+      const annotated = attachSubagentExecutionsToTool(tool, facts);
+      if (!annotated) return value;
+      changed = true;
+      return annotated;
+    };
+    let toolCalls = message.toolCalls;
+    if (Array.isArray(message.toolCalls)) {
+      const next = message.toolCalls.map((tool) => annotateTool(tool)) as readonly Record<string, unknown>[];
+      if (next.some((tool, index) => tool !== message.toolCalls![index])) toolCalls = next;
+    }
+    let parts = message.parts;
+    if (Array.isArray(message.parts)) {
+      let partsChanged = false;
+      const next = message.parts.map((part) => {
+        const record = recordValue(part);
+        if (!record) return part;
+        const toolKey = record.tool_call !== undefined
+          ? "tool_call"
+          : record.toolCall !== undefined
+            ? "toolCall"
+            : undefined;
+        if (!toolKey) return part;
+        const before = record[toolKey];
+        const after = annotateTool(before);
+        if (after === before) return part;
+        partsChanged = true;
+        return { ...record, [toolKey]: after };
+      });
+      if (partsChanged) parts = next;
+    }
+    if (!changed) {
+      subagentAnnotatedMessageCache.set(message, { signature, value: message });
+      return message;
+    }
+    const value: WebuiClientMessage = {
+      ...message,
+      ...(toolCalls ? { toolCalls } : {}),
+      ...(parts ? { parts } : {}),
+    };
+    subagentAnnotatedMessageCache.set(message, { signature, value });
+    return value;
+  });
 }
 
 /**
@@ -179,18 +374,10 @@ function isReplyTodoUpdatedEventMessage(message: ReplyMessageForParts): boolean 
  * dropped: it carries allowlisted terminal bytes that only a live TUI surface
  * may execute, and a browser must never render or act on them.
  */
-export function parseReplyRuntimeWarningEventMessage(
-  message: ReplyMessageForParts,
+function runtimeWarningViewFromPayload(
+  parsed: Record<string, unknown>,
 ): ReplyRuntimeWarningView | undefined {
-  const content = message.msgContent?.trim();
-  if (!content?.startsWith("{")) return undefined;
-  let parsed: Record<string, unknown> | undefined;
-  try {
-    parsed = recordValue(JSON.parse(content));
-  } catch {
-    return undefined;
-  }
-  if (parsed?.eventType !== "runtime.warning") return undefined;
+  if (parsed.eventType !== "runtime.warning") return undefined;
   const body = stringValue(parsed, "message")?.trim();
   if (!body) return undefined;
   const category = stringValue(parsed, "category")?.trim();
@@ -206,6 +393,15 @@ export function parseReplyRuntimeWarningEventMessage(
     ...(hookEvent ? { hookEvent } : {}),
     ...(source ? { source } : {}),
   };
+}
+
+export function parseReplyRuntimeWarningEventMessage(
+  message: ReplyMessageForParts,
+): ReplyRuntimeWarningView | undefined {
+  const envelope = parseReplyEventEnvelope(message);
+  return envelope?.eventType === "runtime.warning"
+    ? runtimeWarningViewFromPayload(envelope.payload)
+    : undefined;
 }
 
 /**
@@ -259,7 +455,7 @@ function projectReplyDeliveredAssets(
       const id = segment.type === "container"
         ? `delivered-assets-${messageId}-${parts.length}`
         : `delivered-media-${messageId}-${standaloneIndex++}`;
-      parts.push({ id, type: "asset_list", assets });
+      parts.push({ id, partId: id, type: "asset_list", assets });
     }
   }
   return { content: cleaned, parts };
@@ -306,7 +502,10 @@ function projectReplyMavisThinking(content: string, messageId: string): { conten
   const parts: ReplyMessagePart[] = [];
   const cleaned = content.replace(/<mavis-thinking\b[^>]*>([\s\S]*?)<\/mavis-thinking\s*>/giu, (_match, body: string) => {
     const text = body.trim();
-    if (text) parts.push({ id: `mavis-thinking-${messageId}-${parts.length}`, type: "thinking", content: text });
+    if (text) {
+      const id = `mavis-thinking-${messageId}-${parts.length}`;
+      parts.push({ id, partId: id, type: "thinking", content: text });
+    }
     return "";
   });
   return { content: cleaned, parts };
@@ -317,21 +516,24 @@ export function projectReplyMessageParts(
   message: ReplyMessageForParts,
   streaming = false,
 ): readonly ReplyMessagePart[] {
-  // `todo_updated` is a persisted SystemEvent envelope. Workspace progress
-  // consumes it separately; the rule here is to omit it from the
-  // conversational transcript while retaining actual `todowrite` calls.
-  if (isReplyTodoUpdatedEventMessage(message)) return [];
+  // Typed system events are classified before ordinary text: internal state
+  // (todo, public/recovery lifecycle and progress) produces no dialogue
+  // bubble, while runtime.warning keeps its dedicated row below.
+  const systemEvent = classifyReplySystemEventMessage(message);
+  if (systemEvent?.hidden) return [];
   if (Array.isArray(message.parts) && message.parts.length > 0) {
     const ordered: ReplyMessagePart[] = [];
     for (const [index, raw] of message.parts.entries()) {
       const type = stringValue(raw, "type");
-      const id = stringValue(raw, "id") ?? `part-${index}`;
+      const sourceId = stringValue(raw, "id");
+      const id = sourceId ?? `part-${index}`;
+      const partId = sourceId ?? `${message.msgId}-part-${index}`;
       const content = stringValue(raw, "content") ?? "";
       if (type === "thinking" || type === "cognitive_text" || type === "cognitive" || type === "compaction") {
         const kind = stringValue(raw, "kind");
         ordered.push(type === "thinking"
-          ? { id, type: "thinking", content, ...(kind ? { kind } : {}) }
-          : { id, type: type === "compaction" ? "compaction" : "cognitive", content, ...(kind ? { kind } : {}) });
+          ? { id, partId, type: "thinking", content, ...(kind ? { kind } : {}) }
+          : { id, partId, type: type === "compaction" ? "compaction" : "cognitive", content, ...(kind ? { kind } : {}) });
       } else if (type === "text" && content.trim()) {
         // Persisted messages may already have an ordered parts array,
         // while still carrying renderer-only XML inside a text part. Apply
@@ -343,16 +545,16 @@ export function projectReplyMessageParts(
         );
         ordered.push(...thinkingProjection.parts);
         if (strippedContent.content.trim())
-          ordered.push({ id, type: "text", content: strippedContent.content });
+          ordered.push({ id, partId, type: "text", content: strippedContent.content });
         if (strippedContent.questionnaire)
-          ordered.push({ id: `${id}-questionnaire`, type: "questionnaire_response", summary: strippedContent.questionnaire });
+          ordered.push({ id: `${id}-questionnaire`, partId: `${partId}-questionnaire`, type: "questionnaire_response", summary: strippedContent.questionnaire });
         ordered.push(...assetProjection.parts);
       }
       else if (type === "tool_call") {
         const call = recordValue(raw.tool_call) ?? recordValue(raw.toolCall);
-        if (call) ordered.push({ id, type: "tool_call", toolCall: call });
+        if (call) ordered.push({ id, partId, type: "tool_call", toolCall: call });
       } else if (type === "agent_joined") {
-        ordered.push({ id, type: "agent_joined", agent: recordValue(raw.agent) ?? raw });
+        ordered.push({ id, partId, type: "agent_joined", agent: recordValue(raw.agent) ?? raw });
       } else if (type === "delegation") {
         const data = recordValue(raw.message) ?? recordValue(raw.delegation) ?? raw;
         const delegations: Record<string, unknown>[] = Array.isArray(raw.delegations)
@@ -362,7 +564,12 @@ export function projectReplyMessageParts(
             })
           : [data];
         for (const [delegationIndex, message] of delegations.entries()) {
-          ordered.push({ id: delegations.length > 1 ? `${id}-${delegationIndex}` : id, type: "delegation", message });
+          ordered.push({
+            id: delegations.length > 1 ? `${id}-${delegationIndex}` : id,
+            partId: delegations.length > 1 ? `${partId}-${delegationIndex}` : partId,
+            type: "delegation",
+            message,
+          });
         }
       }
     }
@@ -376,13 +583,18 @@ export function projectReplyMessageParts(
   // branch above has already returned, so a message that carries parts
   // keeps its tool calls and thinking even if its content also looks
   // like an envelope.
-  const runtimeWarning = parseReplyRuntimeWarningEventMessage(message);
-  if (runtimeWarning)
-    return [{ id: `runtime-warning-${message.msgId}`, type: "runtime_warning", warning: runtimeWarning }];
+  if (systemEvent?.warning)
+    return [{
+      id: `runtime-warning-${message.msgId}`,
+      partId: `runtime-warning-${message.msgId}`,
+      type: "runtime_warning",
+      warning: systemEvent.warning,
+    }];
   const parts: ReplyMessagePart[] = [];
   if (message.thinkingContent?.trim()) {
     parts.push({
       id: "thinking",
+      partId: "thinking",
       type: "thinking",
       content: message.thinkingContent,
       ...(typeof message.thinkingDurationMs === "number"
@@ -397,6 +609,7 @@ export function projectReplyMessageParts(
   if (strippedContent.content.trim()) {
     parts.push({
       id: "text",
+      partId: "text",
       type: "text",
       content: strippedContent.content,
     });
@@ -404,6 +617,7 @@ export function projectReplyMessageParts(
   if (strippedContent.questionnaire) {
     parts.push({
       id: `questionnaire-response-${message.msgId}`,
+      partId: `questionnaire-response-${message.msgId}`,
       type: "questionnaire_response",
       summary: strippedContent.questionnaire,
     });
@@ -414,13 +628,13 @@ export function projectReplyMessageParts(
     // only `id` here gave every history call a positional part id, so a PTC
     // child could never match its program after a reload.
     const toolId = ptcToolCallId(toolCall) ?? `tool-${index}`;
-    parts.push({ id: toolId, type: "tool_call", toolCall });
+    parts.push({ id: toolId, partId: toolId, type: "tool_call", toolCall });
   }
   // Wire message type 3 is a file/attachment-only row. Give the ordinary
   // attachment renderer a text-shaped anchor even when the record has no
   // caption; this keeps the attachment visible instead of dropping the row.
   if (parts.length === 0 && (message.attachments?.length ?? 0) > 0)
-    parts.push({ id: `attachments-${message.msgId}`, type: "text", content: "" });
+    parts.push({ id: `attachments-${message.msgId}`, partId: `attachments-${message.msgId}`, type: "text", content: "" });
   return [...flattenPtcParts(parts).parts, ...projectReplySyntheticParts(message)];
 }
 
@@ -693,6 +907,7 @@ export function projectReplyMessage(message: WebuiClientMessage, streaming = fal
   const common = {
     messageId: normalized.msgId,
     ...(normalized.turnId ? { turnId: normalized.turnId } : {}),
+    ...(normalized.sourceMessageId ? { sourceMessageId: normalized.sourceMessageId } : {}),
     ...(normalized.timestamp !== undefined ? { timestamp: normalized.timestamp } : {}),
     ...(messageUsage ? { usage: messageUsage } : {}),
   };
@@ -739,7 +954,7 @@ export function projectReplyMessage(message: WebuiClientMessage, streaming = fal
     } else if (part.type === "runtime_warning") {
       item = { kind: "activity", activityType: "runtime_warning", text: part.warning.message, warning: part.warning, ...common };
     }
-    if (item) orderedItems.push(item);
+    if (item) orderedItems.push(part.partId ? { ...item, partId: part.partId } : item);
   }
   const diff = readReplyMessageDiff(message);
   if (diff && orderedItems.length > 0) {

@@ -4,9 +4,9 @@
 // gaining it, the picture updating, and the person taking over — asserted, not
 // merely described.
 //
-// The cases are the acceptance matrix of issue #212, one `it` per case, and
-// the published matrix (`packages/webui/docs/browser-use/09-acceptance-record.md`)
-// names what each case observed.
+// The cases are the acceptance matrix of issue #212, one `it` per case.
+// `packages/webui/docs/verification/gates.md` maps this suite to its evidence
+// level and records the boundaries it does not establish.
 //
 // The suite drives the shipped paths: the Agent's tool path through the
 // browser tool adapter, the person's launcher path through the server's own

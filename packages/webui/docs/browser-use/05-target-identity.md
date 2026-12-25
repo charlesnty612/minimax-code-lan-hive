@@ -12,8 +12,8 @@
 `packages/webui/src/runtime/browser/target-registry.ts`, `isCurrent` compares the generation
 (`target-registry.ts`), and `WebuiBrowserService.#ensureProvider` subscribes to the provider's
 `onTargetChanged` and calls `raiseGeneration` (`browser-service.ts:620`), so the counter advances when
-the page behind a target is replaced. Finding F2 in
-[`07-review-findings.md`](07-review-findings.md) records what this closes and what remains unmeasured.
+the page behind a target is replaced. The real-browser suites and their limits are mapped in
+[`../verification/gates.md`](../verification/gates.md).
 
 The panel and the Agent must address the same page. That is only true if both sides name a target the
 same way, and if a name recorded against an old page cannot quietly land on the new one. This document
@@ -170,7 +170,7 @@ The rules that decision pins are in [The tab model](#the-tab-model-adr-0022).
 | --- | --- | --- |
 | The panel reports the active run's selection | The person can see which page the Agent is working on, and it is a different page from the one in front | `implemented` — the panel reads the run's selection from the target list (`BrowserPanelHost` → `listBrowserTargets`) and mirrors it into `WebuiBrowserPanelState.runSelection`; the **toolbar** names that page at the quiet end of the row (`webuiBrowserAgentPage`). It **reports** rather than projects: the panel shows the page in front (below) |
 | Changing runs updates what the panel reports | The panel re-reads the newly active run's selection, and the page in front does not move with it | `implemented` — the panel re-reads the list when the run changes; `run-changed` clears `runSelection` and leaves `viewedPage` alone |
-| A frame for a target the panel is not showing is dropped | The frame carries its identity, so a stale or out-of-band frame is detectable and is not displayed as if it were the chosen page. | `implemented` — `WebuiBrowserService.#frameMatchesTarget` (`browser-service.ts:1098`) compares all four identity fields and the stream drops non-matching frames (`browser-service.ts:944`); see finding F6 |
+| A frame for a target the panel is not showing is dropped | The frame carries its identity, so a stale or out-of-band frame is detectable and is not displayed as if it were the chosen page. | `implemented` — `WebuiBrowserService.#frameMatchesTarget` (`browser-service.ts:1098`) compares all four identity fields and the stream drops non-matching frames (`browser-service.ts:944`) |
 | The panel never writes the run's selection | Selection belongs to the Agent; the panel reflects it | `implemented` — the mark in the toolbar is a report of the runtime's mark, with no write behind it: `BrowserPanelProps` has no `onSelectTarget` and nothing in the panel calls `selectBrowserTarget`. The person writes the cell they own — the tab in front — by choosing a tab in the strip |
 
 That last row is the distinction that keeps the panel honest. The run's selection is the Agent's cell,

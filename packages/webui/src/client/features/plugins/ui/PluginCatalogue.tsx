@@ -97,6 +97,12 @@ import { scrollWebuiContainerTo } from "../../../bindings/browser-effects.js";
 import { collectWebuiPages } from "../../../conversation/pagination.js";
 
 type Area = "plugins" | "skills" | "connectors" | "mcp" | "agents";
+
+export interface PluginCatalogueNavigationRequest {
+  readonly kind: "skill" | "plugin";
+  readonly id: string;
+}
+
 type PluginCatalogueSelection = {
   readonly area: Area;
   readonly view: "market" | "personal";
@@ -148,6 +154,8 @@ function skillSourceLabel(sourceType: number | undefined): string | undefined {
 
 export function PluginCatalogue({
   initialArea = "plugins",
+  navigationRequest,
+  onNavigationRequestHandled,
   onChatWithAgent,
   selectedSessionId,
   onStartConversation,
@@ -157,6 +165,9 @@ export function PluginCatalogue({
   onToggleAgentPin,
 }: {
   readonly initialArea?: Area;
+  /** Open one skill or plugin detail once, from a shell resource action. */
+  readonly navigationRequest?: PluginCatalogueNavigationRequest;
+  readonly onNavigationRequestHandled?: () => void;
   readonly onChatWithAgent?: (name: string) => Promise<void>;
   readonly selectedSessionId?: string;
   /**
@@ -513,6 +524,7 @@ export function PluginCatalogue({
     readonly locationUri?: string;
     readonly installUrl?: string;
     readonly added: boolean;
+    readonly error?: string;
     readonly displayName?: string;
     readonly description?: string;
     readonly author?: string;
@@ -543,6 +555,12 @@ export function PluginCatalogue({
     });
     setSkillDownloadError("");
     setSkillDownloading(false);
+    if (target.error) {
+      setSkillContent("");
+      setSkillError(target.error);
+      setSkillLoading(false);
+      return;
+    }
     const known = typeof target.content === "string" ? target.content.trim() : "";
     if (known) {
       setSkillContent(target.content ?? "");
@@ -568,13 +586,52 @@ export function PluginCatalogue({
         if (pluginPreviewRequestRef.current !== request) return;
         const record = result && typeof result === "object" ? (result as Record<string, unknown>) : {};
         const content = typeof record.content === "string" ? record.content : "";
+        const skillRecord =
+          record.skill && typeof record.skill === "object"
+            ? (record.skill as Record<string, unknown>)
+            : undefined;
+        if (skillRecord) {
+          const displayName =
+            typeof skillRecord.displayName === "string" && skillRecord.displayName.trim()
+              ? skillRecord.displayName
+              : undefined;
+          const description =
+            typeof skillRecord.description === "string" && skillRecord.description.trim()
+              ? skillRecord.description
+              : undefined;
+          const locationUri =
+            typeof skillRecord.locationUri === "string" && skillRecord.locationUri.trim()
+              ? skillRecord.locationUri
+              : undefined;
+          setSkillHeader((current) =>
+            current
+              ? {
+                  ...current,
+                  installed: true,
+                  ...(displayName ? { displayName } : {}),
+                  ...(description ? { description } : {}),
+                  ...(locationUri ? { locationUri } : {}),
+                }
+              : current,
+          );
+        }
         setSkillContent(content);
-        if (!content.trim() && target.installUrl) readSkillPackage(target.installUrl, request);
+        if (!content.trim() && target.installUrl) {
+          readSkillPackage(target.installUrl, request);
+        } else if (!content.trim() && !skillRecord) {
+          setSkillHeader((current) => (current ? { ...current, installed: false } : current));
+          setSkillError("未找到该技能或内容为空。");
+        }
       })
       .catch(() => {
         if (pluginPreviewRequestRef.current !== request) return;
         setSkillContent("");
-        if (target.installUrl) readSkillPackage(target.installUrl, request);
+        if (target.installUrl) {
+          readSkillPackage(target.installUrl, request);
+        } else {
+          setSkillHeader((current) => (current ? { ...current, installed: false } : current));
+          setSkillError("无法读取技能详情。");
+        }
       })
       .finally(() => {
         if (pluginPreviewRequestRef.current !== request) return;
@@ -944,6 +1001,80 @@ export function PluginCatalogue({
       target === "mcp" ? "mcp" : target === "agents" ? "agent" : "skill",
     );
   };
+
+  const openSkillNavigation = (skillName: string): void => {
+    const separator = skillName.indexOf(":");
+    if (separator <= 0 || separator === skillName.length - 1) {
+      openSkillDetail({ skillName, added: true });
+      return;
+    }
+    const pluginName = skillName.slice(0, separator).trim();
+    const localSkillName = skillName.slice(separator + 1).trim();
+    if (!pluginName || !localSkillName) {
+      openSkillDetail({ skillName, added: true });
+      return;
+    }
+    const request = pluginPreviewRequestRef.current + 1;
+    pluginPreviewRequestRef.current = request;
+    if (!workflows) {
+      openSkillDetail({ skillName: localSkillName, added: false, error: "插件管理未连接到运行时" });
+      return;
+    }
+    void workflows
+      .getMarketplacePlugin({ pluginName })
+      .then((result) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        const detail = projectWebuiPluginDetail(result);
+        const skill = detail?.skills.find(
+          (candidate) =>
+            candidate.name === localSkillName ||
+            candidate.name === skillName ||
+            candidate.displayName === localSkillName,
+        );
+        if (!detail || !skill) {
+          openSkillDetail({
+            skillName: localSkillName,
+            added: false,
+            error: `未找到插件 ${pluginName} 中的技能 ${localSkillName}。`,
+          });
+          return;
+        }
+        openSkillDetail({
+          skillName: localSkillName,
+          added: detail.installExists,
+          displayName: skill.displayName,
+          ...(skill.description ? { description: skill.description } : {}),
+          ...(skill.content ? { content: skill.content } : {}),
+          ...(detail.author ? { author: detail.author } : {}),
+          locationUri: `插件 ${detail.name}${detail.version ? `@${detail.version}` : ""}`,
+        });
+      })
+      .catch((cause: unknown) => {
+        if (pluginPreviewRequestRef.current !== request) return;
+        openSkillDetail({
+          skillName: localSkillName,
+          added: false,
+          error: cause instanceof Error ? cause.message : `无法读取插件 ${pluginName} 的技能。`,
+        });
+      });
+  };
+
+  useEffect(() => () => {
+    pluginPreviewRequestRef.current += 1;
+  }, []);
+
+  useEffect(() => {
+    if (!navigationRequest) return;
+    if (navigationRequest.kind === "skill") {
+      setArea(navigationRequest.id.includes(":") ? "plugins" : "skills");
+      openSkillNavigation(navigationRequest.id);
+    } else {
+      setArea("plugins");
+      openPluginDetail({ pluginName: navigationRequest.id });
+    }
+    onNavigationRequestHandled?.();
+    // One shell request opens one dialog; its object identity is the request.
+  }, [navigationRequest, onNavigationRequestHandled]);
 
   return (
     <WebuiPage
@@ -1553,7 +1684,7 @@ export function PluginCatalogue({
         onOpenSkill={(skill: WebuiPluginSkillRow) =>
           openSkillDetail({
             skillName: skill.name,
-            added: view === "personal",
+            added: detail?.installExists === true,
             ...(skill.content ? { content: skill.content } : {}),
             ...(skill.description ? { description: skill.description } : {}),
             ...(detail?.author ? { author: detail.author } : {}),

@@ -45,6 +45,25 @@ Do not edit these by hand; regenerate them and commit the result.
 
 Review added, removed, and renamed files before regenerating the inventory: recording a file does not make it suitable for publication. Content-only edits to existing files do not require inventory regeneration. Keep private review material, verification reports, and temporary artifacts outside the repository; the inventory scans the working tree, including untracked files outside its explicit exclusions.
 
+## Documentation scope
+
+Repository documents hold durable guidance, not work records. Temporary designs, review findings,
+acceptance reports, plans, ledgers, work snapshots, one-time scripts, screenshots and measurement
+artifacts stay outside the repository and are cleaned up when the task ends. A reusable tool and a
+long-term gate stay in the tree; a one-off capture or measurement does not.
+
+Before retiring a temporary page, distill the contract the current tree still holds — from the
+source, tests and gates — and write it into the existing long-term document that owns the subject
+(a decision record, architecture or client guide, design-language section or verification guide).
+Update every reference and only then delete the temporary file. Do not keep stage documents beside
+the durable guides or copy one contract into a second page.
+
+Machine-readable contracts and validation data belong with the tool or script that enforces them
+(for example the motion contract checked by `scripts/check-webui-motion.mjs`), not in a separate
+document. Prose links to the owning script instead of restating its table. The repository keeps
+dated history under `docs/history/` and reusable test guidance under
+`packages/<package>/docs/verification/`; neither holds one-off runs.
+
 ## Branches and source synchronization
 
 Use a feature branch and submit a pull request; do not push directly to the default branch. See `CONTRIBUTING.md` for contribution and review requirements.

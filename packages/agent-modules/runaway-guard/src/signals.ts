@@ -6,9 +6,13 @@ import type {
   RunawayGuardRunIdentity,
   RunawayGuardSignalKind,
 } from './contracts.js';
-import type { ProgressView, StepView } from './step-view.js';
+import type { CapabilityExplorationView, ProgressView, StepView } from './step-view.js';
 import { recordMaxOccurrences, type ProgressStreak, type ShadowState } from './state.js';
-import { isReminderSignalKind } from './reminder.js';
+import {
+  CAPABILITY_EXPLORATION_REMINDER_OCCURRENCES,
+  CAPABILITY_EXPLORATION_SIGNAL_OCCURRENCES,
+  isReminderSignalKind,
+} from './reminder.js';
 
 interface DetectionSinks {
   readonly ctx: RunawayGuardRunIdentity;
@@ -64,8 +68,51 @@ export function observeStep(
     remindAfterOccurrences,
     reminderCandidates,
   );
+  observeCapabilityExploration(
+    view.capabilityExploration,
+    sinks,
+    remindAfterOccurrences !== undefined,
+    reminderCandidates,
+  );
   observeAbab(view.detectActionBatchKey, sinks);
   return reminderCandidates;
+}
+
+function observeCapabilityExploration(
+  view: CapabilityExplorationView,
+  sinks: DetectionSinks,
+  remindersEnabled: boolean,
+  reminderCandidates: Set<RunawayGuardReminderSignalKind>,
+): void {
+  const { state } = sinks;
+  if (view.madeProgress) {
+    state.capabilityExplorationStreak = 0;
+    return;
+  }
+  if (view.explorationCalls <= 0) return;
+  const prior = state.capabilityExplorationStreak;
+  const occurrences = prior + view.explorationCalls;
+  state.capabilityExplorationStreak = occurrences;
+  recordMaxOccurrences(state, 'capability_exploration_streak', occurrences);
+  if (
+    prior < CAPABILITY_EXPLORATION_SIGNAL_OCCURRENCES &&
+    occurrences >= CAPABILITY_EXPLORATION_SIGNAL_OCCURRENCES
+  ) {
+    emitObservation(
+      sinks.observer,
+      sinks.ctx,
+      state,
+      'capability_exploration_streak',
+      CAPABILITY_EXPLORATION_SIGNAL_OCCURRENCES,
+    );
+  }
+  if (
+    remindersEnabled &&
+    prior < CAPABILITY_EXPLORATION_REMINDER_OCCURRENCES &&
+    occurrences >= CAPABILITY_EXPLORATION_REMINDER_OCCURRENCES
+  ) {
+    addReminderCandidate(reminderCandidates, 'capability_exploration_streak');
+  }
 }
 
 function observeProgress(

@@ -126,6 +126,150 @@ test("a live PTC program still running shows the running program row", async ({ 
   await expect(page.locator('[data-webui-tool-call="run_code"]')).toHaveCount(0);
 });
 
+test("out-of-order PTC history rows and duplicate child calls render once", async ({ page }) => {
+  await configureFixture(page, () => window.__fixture.setPage("A", {
+    messages: [{
+      msgId: "ptc-out-of-order",
+      role: "assistant",
+      msgContent: "Out of order.",
+      toolCalls: [
+        {
+          toolName: "web_search",
+          toolCallId: "child-out-of-order",
+          parentToolCallId: "outer-out-of-order",
+          toolCallStatus: 2,
+          toolCallArgs: "{}",
+          toolCallResultData: "ok",
+        },
+        {
+          toolName: "run_code",
+          toolCallId: "outer-out-of-order",
+          toolCallStatus: 2,
+          toolCallArgs: JSON.stringify({ description: "out of order program" }),
+          toolCallResultData: "done",
+        },
+        {
+          toolName: "web_search",
+          toolCallId: "child-out-of-order",
+          parentToolCallId: "outer-out-of-order",
+          toolCallStatus: 2,
+          toolCallArgs: "{}",
+          toolCallResultData: "ok",
+        },
+      ],
+      timestamp: 1_700_000_000_040,
+    }],
+    hasMore: false,
+  }));
+  await openApp(page, "#session=A");
+  const body = page.locator('[data-webui-assistant-body="ptc-out-of-order"]');
+  const trigger = body.getByTestId("turn-process-trigger");
+  await expect(trigger).toBeVisible();
+  if (await trigger.getAttribute("aria-expanded") === "false") await trigger.click();
+  const group = body.locator(".activity-group-header");
+  if (await group.getAttribute("aria-expanded") === "false") await group.click();
+
+  const childRow = page.locator('[data-webui-tool-call="web_search"]');
+  await expect(childRow).toHaveCount(1);
+  await expect(childRow).toContainText("网页搜索");
+  await expect(childRow).toHaveAttribute("data-webui-tool-status", "completed");
+  await expect(page.locator('[data-webui-tool-call="run_code"]')).toHaveCount(0);
+  await expect(page.getByText("out of order program")).toHaveCount(0);
+});
+
+test("a failed PTC parent keeps its own error beside child failures without repeating them", async ({ page }) => {
+  await configureFixture(page, () => window.__fixture.setPage("A", {
+    messages: [{
+      msgId: "ptc-parent-failure",
+      role: "assistant",
+      msgContent: "The program failed.",
+      toolCalls: [
+        {
+          toolName: "run_code",
+          toolCallId: "outer-failed",
+          toolCallStatus: 3,
+          toolCallArgs: JSON.stringify({ description: "failed program" }),
+          toolCallResultData: '<ptc_error type="tool">子调用失败文本</ptc_error>',
+          error: "父程序自身错误",
+        },
+        {
+          toolName: "bash",
+          toolCallId: "child-failed",
+          parentToolCallId: "outer-failed",
+          toolCallStatus: 3,
+          toolCallArgs: JSON.stringify({ command: "exit 1" }),
+          error: "子调用失败文本",
+        },
+      ],
+      timestamp: 1_700_000_000_041,
+    }],
+    hasMore: false,
+  }));
+  await openApp(page, "#session=A");
+  const body = page.locator('[data-webui-assistant-body="ptc-parent-failure"]');
+  const trigger = body.getByTestId("turn-process-trigger");
+  await expect(trigger).toBeVisible();
+  if (await trigger.getAttribute("aria-expanded") === "false") await trigger.click();
+  const group = body.locator(".activity-group-header");
+  if (await group.getAttribute("aria-expanded") === "false") await group.click();
+  const rows = body.locator(".webui-tool-row");
+  for (let index = 0; index < await rows.count(); index += 1) {
+    const summary = rows.nth(index).locator(".webui-tool-row-summary");
+    if (await summary.getAttribute("aria-expanded") === "false") await summary.click();
+  }
+  const childRow = body.locator('[data-webui-tool-call="bash"]');
+  await expect(childRow).toHaveCount(1);
+  await expect(childRow).toHaveAttribute("data-webui-tool-status", "error");
+  const text = await body.innerText();
+  expect(text).toContain("父程序自身错误");
+  expect(text.split("子调用失败文本").length - 1).toBe(1);
+});
+
+test("a running PTC program with a completed child keeps one child row and one reasoning row", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "Run a partial PTC program");
+  await emitAgentMessage(page, "A", {
+    msg_id: "ptc-partial-child",
+    parts: [
+      { id: "ptc-partial-text", type: "text", content: "Partial program." },
+      { id: "ptc-partial-thinking", type: "thinking", content: "Checking a partial program." },
+      {
+        id: "ptc-partial-outer",
+        type: "tool_call",
+        tool_call: {
+          tool_call_name: "run_code",
+          tool_call_id: "outer-partial",
+          tool_call_status: 1,
+          tool_call_args: JSON.stringify({ description: "partial program" }),
+        },
+      },
+      {
+        id: "ptc-partial-child",
+        type: "tool_call",
+        tool_call: {
+          tool_call_name: "bash",
+          tool_call_id: "child-partial",
+          parent_tool_call_id: "outer-partial",
+          tool_call_status: 2,
+          tool_call_args: JSON.stringify({ command: "echo partial" }),
+          tool_call_result_data: "partial output",
+        },
+      },
+    ],
+  });
+  const body = page.locator('[data-webui-assistant-body="ptc-partial-child"]');
+  await expect(body).toContainText("Partial program.");
+  const group = body.locator(".activity-group-header");
+  if (await group.getAttribute("aria-expanded") === "false") await group.click();
+  await expect(body.locator('[data-webui-tool-call="bash"]')).toHaveCount(1);
+  await expect(body.locator('[data-webui-tool-call="bash"]')).toContainText("终端");
+  await expect(body.locator('[data-webui-tool-call="run_code"]')).toHaveCount(0);
+  await expect(body.locator(".webui-turn-live-activity")).toHaveCount(1);
+  await expect(body.locator(".webui-turn-live-activity")).toHaveText("推理中...");
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  await expect(page.locator(".webui-turn-live-activity")).toHaveCount(0);
+});
+
 test("a PTC media note renders one attachment and adds no second row", async ({ page }) => {
   // §4.3 item 4: the note is text the model reads, not another attachment. The
   // projection test pins the parts; this pins what the reader actually sees.

@@ -238,9 +238,10 @@ describe("Agent activity disclosure", () => {
     expect(html).toContain("Reasoning details");
 
     const expanded = renderToStaticMarkup(createElement(ReplyActivityGroup, {
-      tools,
       activityItems,
       initiallyExpanded: true,
+      resolveActivityResource: () => () => undefined,
+      resourceContext: { sessionId: "session-1", workspaceDir: "/workspace" },
     }));
     expect(expanded).toContain('class="activity-group" data-testid="activity-group"');
     expect(expanded).toContain('aria-expanded="true"');
@@ -249,8 +250,13 @@ describe("Agent activity disclosure", () => {
     for (let index = 0; index < 5; index += 1) {
       expect(expanded).toContain(`file-${index}.ts`);
     }
-    expect((expanded.match(/class="webui-tool-resource-path"/gu) ?? []).length).toBe(5);
-    expect(countByClass(expanded, "webui-tool-chevron")).toBe(1);
+    expect(countByClass(expanded, "webui-tool-resource-path")).toBe(5);
+    expect(countByClass(expanded, "webui-activity-resource-button")).toBe(5);
+    expect(countByClass(expanded, "webui-activity-row-chevron")).toBe(5);
+    // Five read-file resource rows plus the thinking block all use the
+    // unified row chevron; the five resource rows also expose the sibling
+    // action chevron.
+    expect(countByClass(expanded, "webui-tool-chevron")).toBe(6);
     expect(expanded).toContain("Reasoning details");
   });
 
@@ -279,31 +285,37 @@ describe("Agent activity disclosure", () => {
     expect(html).toContain("Map View.tsx");
   });
 
-  it("shows an absolute read-file path as its basename without a row chevron", () => {
+  it("shows an absolute read-file path as its basename with a unified row chevron", () => {
     const fullPath = "/home/user/workspace/brief-m3-batch-D-composer-state-and-submit.md";
     const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
-      tools: [{ name: "read_file", status: "done", input: { file_path: fullPath } }],
+      activityItems: [{ type: "tool", tool: { name: "read_file", status: "done", input: { file_path: fullPath } } }],
       initiallyExpanded: true,
+      resolveActivityResource: () => () => undefined,
+      resourceContext: { sessionId: "session-1", workspaceDir: "/workspace" },
     }));
-    expect(html).toContain(`<span class="webui-tool-resource-path" title="${fullPath}">brief-m3-batch-D-composer-state-and-submit.md</span>`);
+    expect(html).toContain(`<button type="button" class="webui-mavis-button webui-motion-feedback webui-mavis-button-plain webui-mavis-button-regular webui-tool-resource-path webui-activity-resource-button" title="${fullPath}">brief-m3-batch-D-composer-state-and-submit.md</button>`);
     expect(html).not.toContain("已完成");
-    expect(html).not.toContain('class="webui-tool-chevron"');
+    expect(countByClass(html, "webui-activity-row-chevron")).toBe(1);
+    expect(countByClass(html, "webui-tool-chevron")).toBe(1);
   });
 
   it("extracts a Windows read-file basename while retaining the full path title", () => {
     const fullPath = "C:\\Users\\reviewer\\brief-m3-batch-D-composer-state-and-submit.md";
     const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
-      tools: [{ name: "read_file", status: "done", input: { file_path: fullPath } }],
+      activityItems: [{ type: "tool", tool: { name: "read_file", status: "done", input: { file_path: fullPath } } }],
       initiallyExpanded: true,
+      resolveActivityResource: () => () => undefined,
+      resourceContext: { sessionId: "session-1", workspaceDir: "/workspace" },
     }));
     expect(html).toContain(`title="${fullPath}"`);
-    expect(html).toContain(">brief-m3-batch-D-composer-state-and-submit.md</span>");
-    expect(html).not.toContain('class="webui-tool-chevron"');
+    expect(html).toContain(">brief-m3-batch-D-composer-state-and-submit.md</button>");
+    expect(countByClass(html, "webui-activity-row-chevron")).toBe(1);
+    expect(countByClass(html, "webui-tool-chevron")).toBe(1);
   });
 
   it("keeps a running tool expanded and labels its actual state", () => {
     const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
-      tools: [{ id: "tc-running", name: "bash", tool_call_status: 1, input: "pwd" }],
+      activityItems: [{ type: "tool", tool: { id: "tc-running", name: "bash", tool_call_status: 1, input: "pwd" } }],
     }));
     expect(html).toContain('data-testid="activity-group"');
     expect(html).toContain('aria-expanded="true"');
@@ -314,7 +326,7 @@ describe("Agent activity disclosure", () => {
   it("treats Preparing and Prepared statuses as pending active work", () => {
     for (const status of [4, 5]) {
       const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
-        tools: [{ name: "bash", tool_call_status: status }],
+        activityItems: [{ type: "tool", tool: { name: "bash", tool_call_status: status } }],
       }));
       expect(html).toContain('data-active="true"');
       expect(html).toContain('data-webui-tool-status="pending"');
@@ -324,10 +336,16 @@ describe("Agent activity disclosure", () => {
 
   it("shows the representative category glyph in a folded group and combine for mixed tools", () => {
     const command = renderToStaticMarkup(createElement(ReplyActivityGroup, {
-      tools: [{ name: "bash", status: "done" }, { name: "terminal", status: "done" }],
+      activityItems: [
+        { type: "tool", tool: { name: "bash", status: "done" } },
+        { type: "tool", tool: { name: "terminal", status: "done" } },
+      ],
     }));
     const mixed = renderToStaticMarkup(createElement(ReplyActivityGroup, {
-      tools: [{ name: "bash", status: "done" }, { name: "read_file", status: "done" }],
+      activityItems: [
+        { type: "tool", tool: { name: "bash", status: "done" } },
+        { type: "tool", tool: { name: "read_file", status: "done" } },
+      ],
     }));
     expect(command).toContain('data-webui-activity-icon-category="command"');
     expect(command).not.toContain('data-active="true"');
@@ -336,7 +354,10 @@ describe("Agent activity disclosure", () => {
 
   it("keeps tool input, result, and error details unmounted until the row is opened", () => {
     const html = renderToStaticMarkup(createElement(ReplyActivityGroup, {
-      tools: [{ name: "bash", status: "error", input: "false", result: "exit code 1", error: "command failed" }],
+      activityItems: [{
+        type: "tool",
+        tool: { name: "bash", status: "error", input: "false", result: "exit code 1", error: "command failed" },
+      }],
       initiallyExpanded: true,
     }));
     expect(html).toContain('data-webui-tool-call="bash"');
@@ -357,7 +378,7 @@ describe("Agent activity disclosure", () => {
         { id: "stopped", name: "bash", status: "interrupted" },
       ].map((tool) => createElement(ReplyActivityGroup, {
         key: tool.id,
-        tools: [tool],
+        activityItems: [{ type: "tool", tool }],
         initiallyExpanded: true,
       })),
     ));

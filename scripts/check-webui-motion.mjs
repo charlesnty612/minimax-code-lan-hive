@@ -16,11 +16,11 @@ import { fileURLToPath } from "node:url";
 import { glob } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
+import { WEBUI_MOTION_INVENTORY } from "./lib/webui-motion.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 const clientRoot = path.join(repoRoot, "packages/webui/src/client");
-const inventoryPath = path.join(repoRoot, "packages/webui/docs/design/motion-inventory.json");
 const BUSINESS_MOTION_STYLESHEET_EXCEPTIONS = new Set([
   "features/account/ui/account.css",
   "features/transcript/ui/transcript.css",
@@ -503,7 +503,7 @@ export async function scanClient(root = clientRoot) {
 }
 
 async function main() {
-  const inventory = JSON.parse(readFileSync(inventoryPath, "utf8"));
+  const inventory = WEBUI_MOTION_INVENTORY;
   const scanned = await scanClient();
   const ownership = await checkMotionOwnership(inventory);
   const problems = [...compareMotion(scanned, inventory), ...ownership.problems];

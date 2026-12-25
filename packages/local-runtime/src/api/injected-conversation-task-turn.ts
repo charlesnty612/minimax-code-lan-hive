@@ -10,6 +10,7 @@ import {
   type LocalTaskRunResult,
   type VerificationReport,
 } from '@mavis/agent-tools/desktop';
+import { isDeterministicTaskFailureCode, taskErrorCode } from './local-task-input.js';
 
 export async function runInjectedConversationTaskTurn(input: {
   conversation: Pick<RuntimeConversation, 'ingress'>;
@@ -94,6 +95,8 @@ export async function runInjectedConversationTaskTurn(input: {
       subTurnId: accepted.turnId,
       ...(finalText ? { finalText } : {}),
       ...(verification ? { verification } : {}),
+      ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+      ...(isDeterministicTaskFailureCode(result.errorCode) ? { retryable: false } : {}),
       ...(result.status === 'completed'
         ? {}
         : { errorMessage: result.error ?? `Conversation turn ${result.status}` }),
@@ -101,11 +104,14 @@ export async function runInjectedConversationTaskTurn(input: {
     notifyFinish(taskResult);
     return taskResult;
   } catch (error) {
+    const errorCode = taskErrorCode(error);
     notifyFinish(
       makeResult({
         status: 'failed',
         subTurnId: acceptedTurnId,
         errorMessage: error instanceof Error ? error.message : String(error),
+        ...(errorCode ? { errorCode } : {}),
+        ...(isDeterministicTaskFailureCode(errorCode) ? { retryable: false } : {}),
       }),
     );
     throw error;

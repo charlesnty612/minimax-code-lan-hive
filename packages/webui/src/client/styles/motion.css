@@ -12,7 +12,7 @@
  *
  * The tokens are the only place a duration or an easing is written. A rule that
  * needs a value the families do not carry is a distinct effect, and it is
- * recorded in `docs/design/motion-inventory.json` with the reason it is not one
+ * recorded in `scripts/lib/webui-motion.mjs` with the reason it is not one
  * of the four — `check:webui-motion` fails on a raw duration that is neither.
  *
  * Reduced motion is a policy, not a per-rule accident: the tokens collapse to

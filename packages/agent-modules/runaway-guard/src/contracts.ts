@@ -6,7 +6,8 @@ export type RunawayGuardSignalKind =
   | 'same_error_family'
   | 'abab_action_cycle'
   | 'polling_repeat'
-  | 'unchanged_progress_repeat';
+  | 'unchanged_progress_repeat'
+  | 'capability_exploration_streak';
 
 export type RunawayGuardToolPolicyKind = 'detect' | 'polling' | 'exempt';
 
@@ -212,7 +213,11 @@ export interface RunawayGuard {
 
 export type RunawayGuardReminderSignalKind = Extract<
   RunawayGuardSignalKind,
-  'exact_action_repeat' | 'same_error_family' | 'unchanged_progress_repeat' | 'polling_repeat'
+  | 'exact_action_repeat'
+  | 'same_error_family'
+  | 'unchanged_progress_repeat'
+  | 'polling_repeat'
+  | 'capability_exploration_streak'
 >;
 
 export type ReminderCandidates = ReadonlySet<RunawayGuardReminderSignalKind>;

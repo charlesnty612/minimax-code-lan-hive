@@ -129,6 +129,7 @@ export function formatLocalTaskParentReport(result: LocalTaskRunResult): string 
     'final_text:',
     result.finalText ?? '',
     `error_message: ${result.errorMessage ?? ''}`,
+    ...(result.retryable === false ? [`retryable: false`] : []),
   ].join('\n');
   // Absent when the child saved nothing, so today's report stays byte-identical.
   const savedScripts = formatSavedPtcScripts(result.savedPtcScripts);

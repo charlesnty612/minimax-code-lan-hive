@@ -24,6 +24,8 @@ export interface ReplyMessageForParts {
   readonly turnId?: string;
   readonly queryKey?: string;
   readonly role?: string;
+  readonly msgType?: number;
+  readonly source?: string;
   readonly msgContent?: string;
   readonly thinkingContent?: string;
   readonly thinkingDurationMs?: number;
@@ -35,20 +37,22 @@ export interface ReplyMessageForParts {
 }
 
 export type ReplyMessagePart =
-  | { readonly id: string; readonly type: "thinking"; readonly content: string; readonly kind?: string; readonly durationMs?: number }
-  | { readonly id: string; readonly type: "cognitive"; readonly content: string; readonly kind?: string }
-  | { readonly id: string; readonly type: "compaction"; readonly content: string; readonly kind?: string }
-  | { readonly id: string; readonly type: "text"; readonly content: string }
-  | { readonly id: string; readonly type: "tool_call"; readonly toolCall: Record<string, unknown> }
-  | { readonly id: string; readonly type: "agent_joined"; readonly agent: Record<string, unknown> }
-  | { readonly id: string; readonly type: "delegation"; readonly message: Record<string, unknown> }
-  | { readonly id: string; readonly type: "questionnaire_response"; readonly summary: ReplyQuestionnaireResponseSummary }
-  | { readonly id: string; readonly type: "asset_list"; readonly assets: readonly ReplyDeliveredAsset[] }
-  | { readonly id: string; readonly type: "runtime_warning"; readonly warning: ReplyRuntimeWarningView };
+  | { readonly id: string; readonly partId?: string; readonly type: "thinking"; readonly content: string; readonly kind?: string; readonly durationMs?: number }
+  | { readonly id: string; readonly partId?: string; readonly type: "cognitive"; readonly content: string; readonly kind?: string }
+  | { readonly id: string; readonly partId?: string; readonly type: "compaction"; readonly content: string; readonly kind?: string }
+  | { readonly id: string; readonly partId?: string; readonly type: "text"; readonly content: string }
+  | { readonly id: string; readonly partId?: string; readonly type: "tool_call"; readonly toolCall: Record<string, unknown> }
+  | { readonly id: string; readonly partId?: string; readonly type: "agent_joined"; readonly agent: Record<string, unknown> }
+  | { readonly id: string; readonly partId?: string; readonly type: "delegation"; readonly message: Record<string, unknown> }
+  | { readonly id: string; readonly partId?: string; readonly type: "questionnaire_response"; readonly summary: ReplyQuestionnaireResponseSummary }
+  | { readonly id: string; readonly partId?: string; readonly type: "asset_list"; readonly assets: readonly ReplyDeliveredAsset[] }
+  | { readonly id: string; readonly partId?: string; readonly type: "runtime_warning"; readonly warning: ReplyRuntimeWarningView };
 
 type ReplyItemCommon = {
   readonly messageId: string;
+  readonly partId?: string;
   readonly turnId?: string;
+  readonly sourceMessageId?: string;
   readonly timestamp?: number;
   readonly usage?: Record<string, unknown>;
 };
@@ -88,12 +92,12 @@ export type ReplyTranscriptItem =
     });
 
 export type ReplyActivityPart =
-  | { readonly type: "thinking"; readonly text: string; readonly durationMs?: number }
-  | { readonly type: "text"; readonly text: string }
-  | { readonly type: "cognitive"; readonly text: string }
-  | { readonly type: "compaction"; readonly text: string }
-  | { readonly type: "tool"; readonly tool: Record<string, unknown> }
-  | { readonly type: "delegation"; readonly message: Record<string, unknown> }
-  | { readonly type: "agent_joined"; readonly agent: Record<string, unknown> }
-  | { readonly type: "asset_list"; readonly assets: readonly Record<string, unknown>[] }
-  | { readonly type: "runtime_warning"; readonly title: string; readonly meta?: string; readonly text: string };
+  | { readonly partId?: string; readonly type: "thinking"; readonly text: string; readonly durationMs?: number }
+  | { readonly partId?: string; readonly type: "text"; readonly text: string }
+  | { readonly partId?: string; readonly type: "cognitive"; readonly text: string }
+  | { readonly partId?: string; readonly type: "compaction"; readonly text: string }
+  | { readonly partId?: string; readonly type: "tool"; readonly tool: Record<string, unknown> }
+  | { readonly partId?: string; readonly type: "delegation"; readonly message: Record<string, unknown> }
+  | { readonly partId?: string; readonly type: "agent_joined"; readonly agent: Record<string, unknown> }
+  | { readonly partId?: string; readonly type: "asset_list"; readonly assets: readonly Record<string, unknown>[] }
+  | { readonly partId?: string; readonly type: "runtime_warning"; readonly title: string; readonly meta?: string; readonly text: string };

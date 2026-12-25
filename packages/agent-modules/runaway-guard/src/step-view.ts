@@ -19,6 +19,12 @@ export interface StepView {
   readonly remindableErrorFamilyKeys: ReadonlySet<string>;
   readonly progress: readonly ProgressView[];
   readonly detectActionBatchKey?: string;
+  readonly capabilityExploration: CapabilityExplorationView;
+}
+
+export interface CapabilityExplorationView {
+  readonly explorationCalls: number;
+  readonly madeProgress: boolean;
 }
 
 export type ProgressView = ProgressObservationView | ProgressResetView | ProgressInterruptView;
@@ -71,6 +77,10 @@ export function projectStep(
   const errorFamilyKeys: string[] = [];
   const remindableErrorFamilyKeys = new Set<string>();
   const progress: ProgressView[] = [];
+  const capability = {
+    explorationCalls: 0,
+    madeProgress: false,
+  };
   const resultsByCallId = new Map(toolResults.map((result) => [result.toolCallId, result]));
   const actionKeysByCallId = new Map<string, string>();
   const expectedResultCallIds = new Set<string>();
@@ -113,6 +123,7 @@ export function projectStep(
             detectResultKeys,
             errorFamilyKeys,
             remindableErrorFamilyKeys,
+            capability,
           })
         : undefined;
       const pollingControl = policy === 'polling' ? progressProjection?.polling : undefined;
@@ -130,6 +141,17 @@ export function projectStep(
       // Permission rejection stays excluded from the old detectors, but its
       // trusted task identity must still reset the new polling continuity.
       if (excluded || policy === 'exempt') continue;
+      if (CAPABILITY_EXPLORATION_TOOL_NAMES.has(block.name)) {
+        capability.explorationCalls += 1;
+        if (verifiedProgress && hasPositiveProgress(verifiedProgress)) {
+          capability.madeProgress = true;
+        }
+      } else if (block.name === 'run_code' && childSummary?.hasProjectedChild) {
+        // A trusted PTC envelope makes the container transparent so child
+        // exploration/execution decides progress instead of run_code itself.
+      } else {
+        capability.madeProgress = true;
+      }
       if (result?.isError && isExpectedResultBestEffort(configuredPolicy, toolStep)) {
         expectedResultCallIds.add(block.id);
       }
@@ -238,6 +260,10 @@ export function projectStep(
     errorFamilyKeys,
     remindableErrorFamilyKeys,
     progress,
+    capabilityExploration: {
+      explorationCalls: capability.explorationCalls,
+      madeProgress: capability.madeProgress,
+    },
     detectActionBatchKey:
       detectActionKeys.length > 0
         ? fingerprint(state.secret, `action-batch\u0000${detectActionKeys.join('\u0000')}`)
@@ -251,12 +277,19 @@ interface StepKeySinks {
   readonly detectResultKeys: string[];
   readonly errorFamilyKeys: string[];
   readonly remindableErrorFamilyKeys: Set<string>;
+  readonly capability: CapabilityExplorationSink;
+}
+
+interface CapabilityExplorationSink {
+  explorationCalls: number;
+  madeProgress: boolean;
 }
 
 interface ProjectedChildrenSummary {
   readonly hasStructuredPollingChild: boolean;
   readonly hasDetectChild: boolean;
   readonly hasObservedChildChange: boolean;
+  readonly hasProjectedChild: boolean;
 }
 
 /**
@@ -289,6 +322,13 @@ function projectChildSteps(
     const childPolicy = policies.get(child.toolName);
     const kind = childPolicy?.kind ?? 'detect';
     if (kind === 'exempt') continue;
+    if (policy?.kind !== 'exempt') {
+      if (CAPABILITY_EXPLORATION_TOOL_NAMES.has(child.toolName)) {
+        sinks.capability.explorationCalls += 1;
+      } else {
+        sinks.capability.madeProgress = true;
+      }
+    }
     const childProgress =
       child.progress && validProgressProjection(child.progress) ? child.progress : undefined;
     const childPollingControl = kind === 'polling' ? childProgress?.polling : undefined;
@@ -356,7 +396,12 @@ function projectChildSteps(
   sinks.pollingActionKeys.push(...pollingActions);
   sinks.detectResultKeys.push(...detectResults);
   sinks.errorFamilyKeys.push(...errorFamilies);
-  return { hasStructuredPollingChild, hasDetectChild, hasObservedChildChange };
+  return {
+    hasStructuredPollingChild,
+    hasDetectChild,
+    hasObservedChildChange,
+    hasProjectedChild: children.length > 0,
+  };
 }
 
 /**
@@ -669,3 +714,10 @@ function firstText(content: unknown): string | undefined {
   }
   return undefined;
 }
+
+const CAPABILITY_EXPLORATION_TOOL_NAMES = new Set([
+  'skill',
+  'tool_search',
+  'search_plugins',
+  'request_plugin',
+]);

@@ -54,6 +54,7 @@ export function normalizeWebuiClientMessage(
     return undefined;
   };
   const msgContent = read("msgContent", "msg_content", "content");
+  const msgType = read("msgType", "msg_type");
   const thinkingContent = read(
     "thinkingContent",
     "thinking_content",
@@ -77,6 +78,7 @@ export function normalizeWebuiClientMessage(
   // both directions, so a normalized field is present only when it passed.
   const {
     msgContent: _incomingMsgContent,
+    msgType: _incomingMsgType,
     thinkingContent: _incomingThinkingContent,
     thinkingDurationMs: _incomingThinkingDurationMs,
     toolCalls: _incomingToolCalls,
@@ -98,6 +100,7 @@ export function normalizeWebuiClientMessage(
   return {
     ...remainder,
     ...(typeof msgContent === "string" ? { msgContent } : {}),
+    ...(typeof msgType === "number" && Number.isFinite(msgType) ? { msgType } : {}),
     ...(typeof thinkingContent === "string" ? { thinkingContent } : {}),
     ...(typeof thinkingDurationMs === "number" ? { thinkingDurationMs } : {}),
     ...(Array.isArray(toolCalls) ? { toolCalls } : {}),

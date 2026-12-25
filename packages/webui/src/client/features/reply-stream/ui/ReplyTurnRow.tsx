@@ -40,6 +40,7 @@ import { WebuiField, WebuiTextarea, WebuiTextInput, useWebuiFormValidation } fro
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { useWebuiToastError } from "../../../ui/toast.js";
 import { ReplyAssistantBody } from "./ReplyAssistantBody.js";
+import type { ResolveActivityResource } from "./ReplyProcessBlocks.js";
 
 interface ReplyTurnRowProps {
   readonly turn: ReplyTurn;
@@ -47,6 +48,7 @@ interface ReplyTurnRowProps {
   readonly onOpenFile?: (input: { readonly sessionId: string; readonly workspaceDir: string; readonly reference: MarkdownFileReference }) => void;
   readonly onOpenTurnReview?: (command: Extract<WorkspacePanelCommand, { type: "open-turn-review" }>) => void;
   readonly transcriptCommands?: WebuiTranscriptCommands;
+  readonly resolveActivityResource?: ResolveActivityResource;
   readonly live?: ReplyTurnLive;
   readonly shownSurfaces?: ShownReplySurfaces;
 }
@@ -65,6 +67,7 @@ function areReplyTurnRowPropsEqual(previous: ReplyTurnRowProps, next: ReplyTurnR
     previous.onOpenFile === next.onOpenFile &&
     previous.onOpenTurnReview === next.onOpenTurnReview &&
     previous.transcriptCommands === next.transcriptCommands &&
+    previous.resolveActivityResource === next.resolveActivityResource &&
     previous.turn === next.turn &&
     sameReplyTurnLive(previous.live, next.live) &&
     previous.shownSurfaces === next.shownSurfaces;
@@ -73,6 +76,7 @@ function areReplyTurnRowPropsEqual(previous: ReplyTurnRowProps, next: ReplyTurnR
 function ReplyTurnRowView({
   turn,
   transcriptCommands = {},
+  resolveActivityResource,
   workspaceDir,
   onOpenFile,
   onOpenTurnReview,
@@ -304,6 +308,8 @@ function ReplyTurnRowView({
         onOpenTurnReview={handleOpenTurnReview}
         live={live}
         shownSurfaces={shownSurfaces}
+        sessionId={sessionId}
+        resolveActivityResource={resolveActivityResource}
       />
       {miniappSuggestion && sessionId ? (
         <MiniAppSuggestionCard

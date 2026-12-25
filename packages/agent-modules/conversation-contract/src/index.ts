@@ -380,6 +380,8 @@ export interface ConversationTurnResult {
   readonly messages: readonly ConversationCommittedMessage[];
   readonly workspaceDir?: string;
   readonly error?: string;
+  /** Stable failure code when the runtime classified the turn failure. */
+  readonly errorCode?: string;
   readonly committedFacts?: TurnCommittedFacts;
 }
 

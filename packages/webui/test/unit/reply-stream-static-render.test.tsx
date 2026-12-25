@@ -4,7 +4,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ReplyTranscript } from "../../src/client/features/reply-stream/ui/ReplyTranscript.public.js";
 import { ReplyThinkingBlock, ReplyToolResults } from "../../src/client/features/reply-stream/ui/ReplyProcessBlocks.js";
 import { buildReplyTurns } from "../../src/client/features/reply-stream/projection/reply-blocks.js";
+import { projectToolActivity } from "../../src/client/features/reply-stream/projection/tool-blocks.js";
 import type { WebuiClientMessage } from "../../src/client/features/transcript/contracts/message-view.js";
+
+function resolvedToolEntry(tool: Record<string, unknown>, fallbackId = "fallback-tool") {
+  const activity = projectToolActivity(tool, fallbackId);
+  return { tool, fallbackId, activity, identity: activity.id };
+}
 
 function renderMessages(messages: readonly WebuiClientMessage[], queryCollapseViews?: Parameters<typeof buildReplyTurns>[0]["queryCollapseViews"]): string {
   const turns = buildReplyTurns({ messages, queryCollapseViews, sessionId: "session-1" });
@@ -63,7 +69,7 @@ describe("reply-stream static render", () => {
     // stays unmounted until that row is opened.
     const toolList = renderToStaticMarkup(
       createElement(ReplyToolResults, {
-        tools: [{ name: "bash", status: "completed", input: "echo hi", result: "secret tool output" }],
+        entries: [resolvedToolEntry({ name: "bash", status: "completed", input: "echo hi", result: "secret tool output" })],
       }),
     );
     expect(toolList).toContain('data-webui-tool-call="bash"');

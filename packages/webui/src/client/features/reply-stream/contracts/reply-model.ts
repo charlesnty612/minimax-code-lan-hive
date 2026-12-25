@@ -55,6 +55,8 @@ export interface ReplyTurnBase {
   /** Stable row key: the owning transcript group's first message id. */
   readonly id: string;
   readonly messageId: string;
+  /** Real wire source identity for a queued intent and its canonical message. */
+  readonly sourceMessageId?: string;
   readonly sessionId?: string;
   readonly turnId?: string;
   readonly timestamp?: number;

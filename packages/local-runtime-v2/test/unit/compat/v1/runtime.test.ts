@@ -18,6 +18,11 @@ import {
   createV1RuntimeCompatibility,
   withAgentStorageScope,
 } from "../../../../src/compat/v1/runtime.js";
+import {
+  createSubagentExecutionEvents,
+  type SubagentExecutionTaskRecord,
+} from "../../../../src/service/session-system/session-send/subagent-execution-events.js";
+import { parseSubagentExecutionFact } from "../../../../src/service/session-system/stream/subagent-execution-fact.js";
 
 type ThreadGoalIntegration = CreatedLocalRuntimeHost["apiHost"]["threadGoal"];
 
@@ -1400,5 +1405,292 @@ describe("v1 plugin marketplace release gate", () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("subagent execution tool call identity", () => {
+  const parentSessionId = "parent-session";
+  const childSessionId = "child-session";
+  const taskId = "task-identity";
+  const childTurnId = `turn_task_bg_${taskId}`;
+  const toolCallId = "call_task_identity";
+
+  function fixture(input: {
+    readonly task?: SubagentExecutionTaskRecord;
+    readonly throwOnRead?: boolean;
+    readonly preloadedChildMessage?: {
+      readonly msg_id: string;
+      readonly msg_content: string;
+    };
+  } = {}) {
+    const rows = new Map<string, { sessionId: string; message: Record<string, unknown> }>();
+    const frames: unknown[] = [];
+    const committed: unknown[] = [];
+    const task: SubagentExecutionTaskRecord = input.task ?? {
+      taskId,
+      kind: "subagent",
+      ownerSessionId: parentSessionId,
+      toolCallId,
+      metadata: {
+        parentSessionId,
+        childSessionId,
+        subTurnId: childTurnId,
+      },
+    };
+    if (input.preloadedChildMessage) {
+      rows.set(`${childSessionId}:${input.preloadedChildMessage.msg_id}`, {
+        sessionId: childSessionId,
+        message: { ...input.preloadedChildMessage },
+      });
+    }
+    const messages = {
+      get: async (sessionId: string, msgId: string) =>
+        rows.get(`${sessionId}:${msgId}`)?.message,
+      upsert: async ({
+        sessionId,
+        message,
+      }: {
+        sessionId: string;
+        message: Record<string, unknown>;
+      }) => {
+        const stored = { ...message, timestamp: message.timestamp ?? 1 };
+        const msgId = String(stored.msg_id ?? "");
+        rows.set(`${sessionId}:${msgId}`, { sessionId, message: stored });
+        return {
+          msgId,
+          dataJson: JSON.stringify(stored),
+          createdAtMs: typeof stored.timestamp === "number" ? stored.timestamp : 1,
+        };
+      },
+      list: async (sessionId: string) => ({
+        messages: [...rows.values()]
+          .filter((row) => row.sessionId === sessionId)
+          .map((row) => row.message),
+        hasMore: false,
+      }),
+    };
+    const events = createSubagentExecutionEvents({
+      sessions: {
+        get: async (sessionId: string) => {
+          if (sessionId === childSessionId) {
+            return {
+              sessionId: childSessionId,
+              parentSessionId,
+              agentName: "worker",
+              sessionType: "branch",
+              sessionKind: "task",
+              visibility: "hidden",
+            };
+          }
+          return sessionId === parentSessionId ? { sessionId: parentSessionId } : undefined;
+        },
+        getSessionAgentDefinition: async () => undefined,
+      } as never,
+      messages: messages as never,
+      stream: {
+        write: (frame: unknown) => {
+          frames.push(frame);
+        },
+      } as never,
+      readSubagentTask: async (requestedTaskId) => {
+        if (input.throwOnRead) throw new Error("task store unavailable");
+        return requestedTaskId === taskId ? task : undefined;
+      },
+      onCommitted: (fact) => {
+        committed.push(fact);
+      },
+    });
+    const parentFact = (phase: "started" | "terminal") => {
+      const row = rows.get(
+        `${parentSessionId}:subagent-execution:${childSessionId}:${childTurnId}:${phase}`,
+      );
+      return row
+        ? (JSON.parse(String(row.message.msg_content)) as Record<string, unknown>)
+        : undefined;
+    };
+    const markerFact = (phase: "started" | "terminal") => {
+      const row = rows.get(
+        `${childSessionId}:subagent-execution:${childSessionId}:${childTurnId}:${phase}:recovery`,
+      );
+      if (!row) return undefined;
+      const parsed = JSON.parse(String(row.message.msg_content)) as {
+        readonly fact?: Record<string, unknown>;
+      };
+      return parsed.fact;
+    };
+    return { events, rows, frames, committed, parentFact, markerFact };
+  }
+
+  it("carries the proven task tool_call_id through live facts, markers and recovery", async () => {
+    const live = fixture();
+    await live.events.project({
+      sessionId: childSessionId,
+      turnId: childTurnId,
+      status: "started",
+      origin: { source: "task" },
+    });
+    await live.events.project({
+      sessionId: childSessionId,
+      turnId: childTurnId,
+      status: "completed",
+      origin: { source: "task" },
+    });
+    expect(live.parentFact("started")).toMatchObject({
+      parent_session_id: parentSessionId,
+      child_session_id: childSessionId,
+      turn_id: childTurnId,
+      status: "started",
+      tool_call_id: toolCallId,
+    });
+    expect(live.parentFact("terminal")).toMatchObject({
+      status: "completed",
+      tool_call_id: toolCallId,
+    });
+    expect(live.markerFact("started")).toMatchObject({ tool_call_id: toolCallId });
+    expect(live.markerFact("terminal")).toMatchObject({ tool_call_id: toolCallId });
+    expect(live.committed).toEqual([
+      expect.objectContaining({ status: "started", tool_call_id: toolCallId }),
+      expect.objectContaining({ status: "completed", tool_call_id: toolCallId }),
+    ]);
+    expect(live.frames).toHaveLength(2);
+
+    const legacyFact = {
+      eventType: "subagent.execution",
+      parent_session_id: parentSessionId,
+      child_session_id: childSessionId,
+      turn_id: childTurnId,
+      agent_name: "worker",
+      status: "started",
+    };
+    const recovered = fixture({
+      preloadedChildMessage: {
+        msg_id: `subagent-execution:${childSessionId}:${childTurnId}:started:recovery`,
+        msg_content: JSON.stringify({
+          eventType: "subagent.execution.recovery",
+          fact: legacyFact,
+        }),
+      },
+    });
+    await recovered.events.recover(childSessionId);
+    expect(recovered.parentFact("started")).toMatchObject({
+      status: "started",
+      tool_call_id: toolCallId,
+    });
+    expect(recovered.parentFact("terminal")).toMatchObject({
+      status: "interrupted",
+      tool_call_id: toolCallId,
+    });
+  });
+
+  it.each([
+    [
+      "wrong parent owner",
+      {
+        taskId,
+        kind: "subagent",
+        ownerSessionId: "other-parent",
+        toolCallId,
+        metadata: { parentSessionId, childSessionId, subTurnId: childTurnId },
+      },
+    ],
+    [
+      "wrong metadata parent",
+      {
+        taskId,
+        kind: "subagent",
+        ownerSessionId: parentSessionId,
+        toolCallId,
+        metadata: {
+          parentSessionId: "other-parent",
+          childSessionId,
+          subTurnId: childTurnId,
+        },
+      },
+    ],
+    [
+      "wrong child session",
+      {
+        taskId,
+        kind: "subagent",
+        ownerSessionId: parentSessionId,
+        toolCallId,
+        metadata: {
+          parentSessionId,
+          childSessionId: "other-child",
+          subTurnId: childTurnId,
+        },
+      },
+    ],
+    [
+      "wrong child turn",
+      {
+        taskId,
+        kind: "subagent",
+        ownerSessionId: parentSessionId,
+        toolCallId,
+        metadata: {
+          parentSessionId,
+          childSessionId,
+          subTurnId: "turn_task_bg_other",
+        },
+      },
+    ],
+    [
+      "non-subagent task",
+      {
+        taskId,
+        kind: "bash",
+        ownerSessionId: parentSessionId,
+        toolCallId,
+        metadata: { parentSessionId, childSessionId, subTurnId: childTurnId },
+      },
+    ],
+    [
+      "missing tool call id",
+      {
+        taskId,
+        kind: "subagent",
+        ownerSessionId: parentSessionId,
+        toolCallId: "  ",
+        metadata: { parentSessionId, childSessionId, subTurnId: childTurnId },
+      },
+    ],
+  ])("omits tool_call_id for unproven task rows: %s", async (_label, task) => {
+    const subject = fixture({ task });
+    await subject.events.project({
+      sessionId: childSessionId,
+      turnId: childTurnId,
+      status: "started",
+      origin: { source: "task" },
+    });
+    expect(subject.parentFact("started")).not.toHaveProperty("tool_call_id");
+    expect(subject.markerFact("started")).not.toHaveProperty("tool_call_id");
+  });
+
+  it("omits tool_call_id when the task row cannot be read and sanitizes parsed facts", async () => {
+    const unavailable = fixture({ throwOnRead: true });
+    await unavailable.events.project({
+      sessionId: childSessionId,
+      turnId: childTurnId,
+      status: "started",
+      origin: { source: "task" },
+    });
+    expect(unavailable.parentFact("started")).not.toHaveProperty("tool_call_id");
+    expect(unavailable.markerFact("started")).not.toHaveProperty("tool_call_id");
+
+    const base = {
+      eventType: "subagent.execution",
+      parent_session_id: parentSessionId,
+      child_session_id: childSessionId,
+      turn_id: childTurnId,
+      agent_name: "worker",
+      status: "started",
+    };
+    expect(parseSubagentExecutionFact({ ...base, tool_call_id: " call_1 " })).toMatchObject({
+      tool_call_id: "call_1",
+    });
+    expect(parseSubagentExecutionFact({ ...base, tool_call_id: " " })).not.toHaveProperty(
+      "tool_call_id",
+    );
   });
 });

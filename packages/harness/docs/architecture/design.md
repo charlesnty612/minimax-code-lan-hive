@@ -34,6 +34,20 @@ records it, and a conflict fails the Turn with the typed lease or identity error
 silently re-ordering. Capability preparation is the other authority: a Turn's capability lease is
 taken once and released once, whether the Turn settles, aborts or yields.
 
+## Capability and catalog consistency
+
+The Turn tool catalog (`src/agent-host/assembly/local-turn-tool-catalog.ts`) is the single place that
+authorizes native, MCP, Plugin and host-capability tools against the Agent profile, selectors,
+model constraints and PTC mode. Native (non-PTC) catalogs keep their original explicit-allowlist
+filtering. On a PTC Turn, `resolvedTurnCatalog` identifies the trusted generated `run_code` entry
+and the final catalog keeps it only when it is permitted and either explicitly selected or backed
+by at least one accessible child tool; the reminder, `run_code` description and host prompt blocks
+are generated from that final catalog.
+
+An impossible catalog — a duplicate final tool name, an untrusted tool named `run_code` on a PTC
+Turn, or a disallowed trusted `run_code` with accessible child tools — fails before model dispatch
+with `ToolCatalogInconsistentError`, whose stable `code` is `tool_catalog_inconsistent`.
+
 ## Compaction
 
 Two related halves:

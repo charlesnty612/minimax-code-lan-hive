@@ -42,7 +42,7 @@ facets as directed there. The repository glossary is `CONTEXT.md` at the reposit
 | [`client/submission.md`](client/submission.md) | Creation origins, guarded adoption, the submission decision and completion vocabulary | You are touching send, queue, goal submission or session creation |
 | [`client/composer.md`](client/composer.md) | The Composer's per-field contract | You are changing the input area or its state |
 | [`client/floating-surfaces.md`](client/floating-surfaces.md) | The shared dropdown skeleton: the surface, the motion, the dismissal, the anchor and the placement rules | You are adding a menu, a panel, a list or a fly-out |
-| [`client/transcript-rendering.md`](client/transcript-rendering.md) | Markdown rendering contracts: highlighting, line numbers, file references, math | You are changing transcript markdown |
+| [`client/transcript-rendering.md`](client/transcript-rendering.md) | Transcript rendering contracts: single content renderer, streaming reveal, incremental markdown window, reasoning and process activity, settlement, media, code fences, file references, math | You are changing transcript rendering or the live reply stream |
 
 ## Runtime
 
@@ -50,6 +50,7 @@ facets as directed there. The repository glossary is `CONTEXT.md` at the reposit
 | --- | --- | --- |
 | [`runtime/boot.md`](runtime/boot.md) | Boot order, close order, the process resources, and the service entries | You are changing assembly, credentials, quota, terminal or shutdown |
 | [`runtime/harness-boundary.md`](runtime/harness-boundary.md) | `WebuiHarnessPort`, the adapters, and the roster that must agree with the operation registry | You are adding or removing an operation |
+| [`runtime/miniapp-host-boundary.md`](runtime/miniapp-host-boundary.md) | Mini App manifest permissions, host/files/notifications channels, origin isolation modes, revocation convergence, security boundary and acceptance suites | You change a Mini App manifest, permission, bridge channel, proxy origin or its verification |
 | [`runtime/owner-identity.md`](runtime/owner-identity.md) | The `webui` runtime-owner row and what each differing cell means | You are changing how the client identifies itself to the harness |
 | [`runtime/remote-control.md`](runtime/remote-control.md) | The phone pairing link: who signs the binding HTTP, where the lease comes from, and how a restarted service relinks | You are changing the 远程控制 tab, the pairing pipeline or the credential |
 
@@ -65,9 +66,9 @@ facets as directed there. The repository glossary is `CONTEXT.md` at the reposit
 | --- | --- | --- |
 | [`verification/gates.md`](verification/gates.md) | The gates, what each proves, the evidence levels, and the comparison methods | You are about to claim work is verified |
 | [`verification/browser-suite.md`](verification/browser-suite.md) | The built-client browser suite: fixture, determinism, server behaviour | You are changing or debugging `test/browser/` |
-| [`verification/reply-stream-real-service-checks.md`](verification/reply-stream-real-service-checks.md) | The checks that need a rebuilt client on a running service: render latency budgets, streaming long tasks, burst coalescing, reveal rhythm and visual baselines | You are about to run or report reply-stream performance and visual verification |
+| [`verification/reply-stream-real-service-checks.md`](verification/reply-stream-real-service-checks.md) | The reusable running-service checks for the live reply stream: reveal rhythm, long tasks, burst coalescing, performance comparison and visual regressions | You are about to run or report reply-stream performance and visual verification |
 | [`known-gaps.md`](known-gaps.md) | Capabilities the WebUI does not have, verified against the tree | Something looks missing and you want to know whether it is known |
-| [`browser-use/`](browser-use/) | The Browser Use validation evidence: the capability matrix, the bridge protocol, the extension admission rules, the pairing credentials, the target identity, the runtime authorization trace, the Browser Core layer, and the review record | You are changing a browser contract, or you want to know what was measured and what is still open |
+| [`browser-use/`](browser-use/) | The Browser Use contracts: the capability matrix, the bridge protocol, the extension admission rules, the pairing credentials, the target identity, the runtime authorization trace, and the Browser Core layer; [`verification/gates.md`](verification/gates.md) maps the suites to evidence levels and gaps | You are changing a browser contract, or you want to know what was measured and what is still open |
 | [`open-questions.md`](open-questions.md) | Decisions deliberately left to the operator | You are about to pick a behaviour nobody has picked |
 | [`releasing.md`](releasing.md) | The npm preview release of `@minimax-webui/minimax-code` | You are changing packaging or the publish workflow |
 

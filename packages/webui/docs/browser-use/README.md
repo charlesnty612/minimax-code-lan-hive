@@ -11,70 +11,47 @@ status line of its own:
 
 Where a document mixes the three, they are separated inline rather than merged into one sentence.
 
-**Read [`07-review-findings.md`](07-review-findings.md) before anything else.** **Twelve review rounds**
-have run against this change — nine by a `codex` `gpt-6-luna` reviewer reading the source rather
-than the description, a seventh that was the final acceptance pass against the finished tree, an
-eleventh raised by the tab-model review, and a twelfth raised by the Browser Core integration. That
-document records every finding and states, for each, whether it is closed or still open. **The first
-twelve rounds are closed**; the ones that changed a decision are recorded in the decision record's
-amendments, and the ones that could not be closed on this machine are marked `fixed, platform
-unverified` rather than rounded up.
-
 The decision record for this programme is
 [`../adr/0019-webui-browser-use-surfaces-and-external-browser-bridge.md`](../adr/0019-webui-browser-use-surfaces-and-external-browser-bridge.md),
 amended by **A8** for the tab model, whose own decision record is
 [`../adr/0022-webui-workspace-panel-is-a-browser-tab-strip.md`](../adr/0022-webui-workspace-panel-is-a-browser-tab-strip.md).
-This directory holds the evidence and the pinned contracts that ADR 0019 left as validation work:
-what was actually measured, what was deliberately not measured, and the exact wire shapes the tab
-strip, the Agent's browser tools and the extension must agree on.
+This directory holds the pinned contracts and measurements ADR 0019 left as validation work: what
+each surface can do, the exact wire shapes, the admission and credential rules, target identity, the
+runtime authorization trace and the Browser Core layer. The suites that assert these behaviors and
+the boundaries they do not establish are mapped in
+[`../verification/gates.md`](../verification/gates.md).
 
-Nothing here describes shipped, released behavior. The isolated-Chromium surface has a provider, a
-service and a panel path in this branch, and the extension bridge is wired into the server's upgrade
-path; the external handshake completes against a real Chrome and a real Edge, and the acceptance
-matrix records what each run observed. The tab model that ADR 0022 decides is **in this tree** except for
-its acceptance record: the rows that have code behind them say `implemented` and name the file. Where a
-document states a rule that has no implementing code, it says so in place rather than in a footnote.
+The isolated-Chromium surface has a provider, a service and a panel path in this tree, the extension
+bridge is wired into the server's upgrade path, and the external handshake completes against a real
+Chrome and a real Edge. The tab model ADR 0022 decides is implemented and covered by the real
+Chromium tab acceptance suite. Where a document states a rule that has no implementing code, it says
+so in place rather than in a footnote.
 
 ## Implementation status was re-checked against the tree
 
-These documents originally said the runtime did not exist. It does now, and every implementation
-statement in this directory has been re-read against the working tree of this branch. Where a document
-still says something is not implemented, that is because it is not — the per-row evidence is in
-[`06-runtime-authorization-trace.md`](06-runtime-authorization-trace.md).
+Every implementation statement in this directory was re-read against the current tree. Where a
+document still says something is not implemented or not yet measured, that is why; the per-row
+evidence is in [`06-runtime-authorization-trace.md`](06-runtime-authorization-trace.md) and the
+documents that own each contract.
 
 | Path | State now | Where it is documented |
 | --- | --- | --- |
 | `packages/webui/src/runtime/browser/authorization.ts` | `implemented` — the surface gate is enforced by the browser service | `06` |
-| `packages/webui/src/runtime/browser/target-registry.ts` | `implemented`, and fed from `provider.onTargetChanged` (F2) | `05` |
+| `packages/webui/src/runtime/browser/target-registry.ts` | `implemented`, and fed from `provider.onTargetChanged` | `05` |
 | `packages/webui/src/runtime/browser/browser-service.ts` | `implemented` — owns authorization, providers, the registry and the per-run frame streams | `06` |
 | `packages/webui/src/runtime/browser/isolated-chromium/provider.ts` | `implemented` — including the attachment retry; it drives one page per web tab, and every page is addressable. Its profile outlives the browser, so a restart keeps what the person signed into (ADR 0019 A13) | `01` |
 | `packages/browser-core/` | `implemented` — the provider-neutral core that owns the **semantics** of a browser action. The WebUI consumes it on **both** surfaces over a `BrowserTransport` adapter each | `10` |
 | `packages/webui/src/runtime/browser/isolated-chromium/core-transport.ts` | `implemented` — the core's transport over the isolated Chromium's own CDP connection | `10` |
 | `packages/webui/src/server/browser-bridge/core-transport.ts` | `implemented` — the core's transport over the bridge's `cdp` frame, with the extension's pushed visible-tab frame as the screenshot source | `10` |
-| `packages/webui/src/server/browser-bridge/credential-store.ts` | `implemented`, rewritten mid-review; the three per-OS forms are in place, and the macOS and Windows forms are asserted through an injected runner rather than executed | `04` |
-| `packages/webui/src/server/browser-bridge/admission.ts`, `pairing.ts`, `session.ts`, `registry.ts`, `reconnect.ts` | `implemented` and **wired** into the server's upgrade path and the browser service; target-ownership routing fixed (F4) | `02`, `03` |
-| `packages/webui/src/shared/operation-names.ts` | `implemented` — eight browser operations registered, including `sendBrowserCommand` (F5) | `06` |
+| `packages/webui/src/server/browser-bridge/credential-store.ts` | `implemented`; the three per-OS forms are in place, and the macOS and Windows forms are asserted through an injected runner rather than executed | `04` |
+| `packages/webui/src/server/browser-bridge/admission.ts`, `pairing.ts`, `session.ts`, `registry.ts`, `reconnect.ts` | `implemented` and **wired** into the server's upgrade path and the browser service; target ownership routes commands to the session that owns the target | `02`, `03` |
+| `packages/webui/src/shared/operation-names.ts` | `implemented` — eight browser operations registered, including `sendBrowserCommand` | `06` |
 | `packages/browser-extension/` | `implemented` — MV3 service worker, `chrome.storage.local` credential, Web Crypto signing | `02`, `04` |
-| The tab model of ADR 0022 | `implemented` for the strip, the surface-switcher deletion, the launcher content kind, the tab's toolbar, the tile launcher and the run-vs-tab split — the workspace's reducer carries a `launcher` content, the strip renders tool tabs and web tabs in one row, `BrowserPanelHost` is keyed by a target rather than a switchable surface, and the run's selection and the tab the person is looking at are two cells with one writer each plus one runtime-decided bootstrap; what remains is the acceptance record | `01`, `05`, `07` |
+| The tab model of ADR 0022 | `implemented` for the strip, the surface-switcher deletion, the launcher content kind, the tab's toolbar, the tile launcher and the run-vs-tab split — the workspace's reducer carries a `launcher` content, the strip renders tool tabs and web tabs in one row, `BrowserPanelHost` is keyed by a target rather than a switchable surface, and the run's selection and the tab the person is looking at are two cells with one writer each plus one runtime-decided bootstrap; covered by `workspace-browser-tab-acceptance.test.ts` | `01`, `05` |
 
 The *measurements* in these documents were never affected by the tree moving. They come from the probe
 artifacts, not from the source. What moved was the implementation status, and that is what this pass
 corrected.
-
-The tree moved through **four review waves** while this pass was running:
-
-1. `packages/webui/src/server/browser-bridge/credential-store.ts` was rewritten from `cmdkey` to a DPAPI
-   round trip, with the secret on stdin rather than in `argv`.
-2. `browser-service.ts` and `server/browser-bridge/registry.ts` gained the fixes for F2, F4, F5 and F6.
-3. The bridge stopped switching surfaces on by itself, the runtime started reaching it through the
-   member it actually exposes, external frames stopped being relabelled, and a host restart started
-   restoring its pairing credential instead of rotating it.
-4. The bridge gained the `cdp` / `cdp-result` frame pair and the extension gained its allowlist, so
-   Full CDP reached the external surfaces (F6 and N4); and the **Browser Core** integration landed,
-   moving the semantics of a restricted action out of the providers and into `@mavis/browser-core`.
-
-Every line number cited in these documents was re-verified against this branch. The findings that are
-still open are listed in [`07-review-findings.md`](07-review-findings.md).
 
 ## Documents
 
@@ -86,9 +63,7 @@ still open are listed in [`07-review-findings.md`](07-review-findings.md).
 | [`04-pairing-credentials.md`](04-pairing-credentials.md) | Credential lifecycle, the per-OS secure store on each platform, and the explicit-failure rule when no store exists | You implement pairing, credential storage, revocation or re-enable |
 | [`05-target-identity.md`](05-target-identity.md) | The three-part target identity and its generation, what invalidates a generation, and how a stale reference is rejected | You work with targets, input forwarding, tab selection or run scoping |
 | [`06-runtime-authorization-trace.md`](06-runtime-authorization-trace.md) | Each of the four authorization switches traced to the place it must be enforced, with the current implementation status of each check | You implement an authorization check, or you are auditing whether one exists |
-| [`07-review-findings.md`](07-review-findings.md) | All the findings from the twelve review rounds, what was done about each, and what is still open | You want to know what is known to be broken, or what has been corrected |
 | [`packages/browser-extension/STORE-DISCLOSURES.md`](../../../browser-extension/STORE-DISCLOSURES.md) | The store disclosures for the Chrome Web Store and the Edge Add-ons, and the differences between a packaged build and a development build | You are preparing a store submission, or you need to know what a packaged build is |
-| [`09-acceptance-record.md`](09-acceptance-record.md) | The acceptance matrix: every surface, every case, the browser version, the operating system, the settings and the observed result — written from the records the suites produce | You want to know what was actually run, and where the evidence is thin |
 | [`10-browser-core-integration.md`](10-browser-core-integration.md) | The Browser Core layer: who owns the semantics of a browser action, the `BrowserTransport` seam, the two adapters, and what each surface still cannot do | You change a browser action, an element reference, or the bridge's command path |
 
 ## How to read these documents
@@ -109,8 +84,7 @@ nothing about macOS or Windows, which were never probed.
 
 **Overstatement is the failure mode these documents exist to prevent.** Where the evidence did not
 support a statement, the document says what was not measured rather than reasoning around the gap.
-Finding F7 was exactly this failure in these documents, and it is recorded in
-[`07-review-findings.md`](07-review-findings.md).
+Each status row states its evidence level instead of rounding an unexecuted boundary up.
 
 ## Evidence provenance
 
@@ -121,13 +95,7 @@ the validation host, and from the acceptance suites that assert their cases as t
 | --- | --- | --- |
 | the CDP probe, run by hand on the validation host | a record under the name the sections below cite | Which CDP commands a real Chrome accepted, whether real input and image capture work, and whether a renderer-attachment race exists |
 | the credential-store probe, run by hand on the validation host | a record under the name the sections below cite | Which OS secure credential store **the one Linux host it ran on** actually offers. Nothing about any other platform |
-| `packages/webui/test/browser/*` (Playwright) and `packages/webui/test/integration/browser-use-real-input.test.ts` (Vitest) | the accepted run, recorded in [`09-acceptance-record.md`](09-acceptance-record.md) | The acceptance matrix: the browser version, the operating system, the settings and the observed result, for every surface |
-
-The development plans, the boards and the per-run acceptance records that once lived in `.plan/` are
-no longer part of the repository. The published acceptance matrix is
-[`09-acceptance-record.md`](09-acceptance-record.md): it names the run it records, and the suites that
-produce it assert every case, so a case that stops holding fails its suite instead of leaving a stale
-row behind.
+| `packages/webui/test/integration/{workspace-browser-tab-acceptance,browser-use-real-input,browser-panel-live-navigation,browser-core-agent-actions}.test.ts` (Vitest) and `test/browser/browser-bridge-real-*.spec.ts` (Playwright) | each suite asserts its cases as it runs; the suite map and remaining gaps are in [`../verification/gates.md`](../verification/gates.md) | The browser, operating system, settings and observed result for each covered case; a skipped or missing browser leaves that case unverified |
 
 The hand-run probes are not part of that projection, and neither are the records they wrote: they
 were run against the validation host and were never committed to this repository. What the repository

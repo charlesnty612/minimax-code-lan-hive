@@ -17,7 +17,7 @@ It is not complete because:
 | Floating layers inventoried | 54 |
 | Floating layers managed by the coordinator | 52 |
 | Business-authored alerts left (all exempt) | 2 |
-| Motion distinct effects with a recorded reason | 4 |
+| Motion distinct effects with a recorded reason | 5 |
 | Accessibility findings recorded as debt | 0 |
 | Accessibility exceptions | 0 |
 | Accessibility manual reviews open | 0 |
@@ -67,7 +67,7 @@ Passing runs, skipped platforms and native-runtime acceptance require the corres
 
 ### The motion inventory
 
-- 4 durations and one keyframe are recorded as distinct effects, each with the reason it is not one of the four families (`docs/design/motion-inventory.json`).
+- 5 durations and one keyframe are recorded as distinct effects, each with the reason it is not one of the four families (`scripts/lib/webui-motion.mjs`).
 
 ## Families whose contract is still partly a business's own
 

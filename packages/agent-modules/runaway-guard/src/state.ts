@@ -27,6 +27,7 @@ export interface ShadowState {
   detectResultStreaks: Map<string, number>;
   errorFamilyStreaks: Map<string, number>;
   progressStreaks: Map<string, ProgressStreak>;
+  capabilityExplorationStreak: number;
   recentActionBatches: string[];
   activeAbabKey?: string;
 }
@@ -44,6 +45,7 @@ export function clearDetectionStreaks(state: ShadowState): void {
   state.detectResultStreaks.clear();
   state.errorFamilyStreaks.clear();
   state.progressStreaks.clear();
+  state.capabilityExplorationStreak = 0;
   state.recentActionBatches = [];
   state.activeAbabKey = undefined;
 }
@@ -84,6 +86,7 @@ function snapshotSignalStats(
     abab_action_cycle: { ...stats.abab_action_cycle },
     polling_repeat: { ...stats.polling_repeat },
     unchanged_progress_repeat: { ...stats.unchanged_progress_repeat },
+    capability_exploration_streak: { ...stats.capability_exploration_streak },
   };
 }
 
@@ -113,6 +116,7 @@ export function newShadowState(): ShadowState {
     detectResultStreaks: new Map(),
     errorFamilyStreaks: new Map(),
     progressStreaks: new Map(),
+    capabilityExplorationStreak: 0,
     recentActionBatches: [],
   };
 }
@@ -125,6 +129,7 @@ function createSignalStats(): ShadowState['signalStats'] {
     abab_action_cycle: emptySignalStats(),
     polling_repeat: emptySignalStats(),
     unchanged_progress_repeat: emptySignalStats(),
+    capability_exploration_streak: emptySignalStats(),
   };
 }
 

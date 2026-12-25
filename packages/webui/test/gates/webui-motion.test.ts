@@ -7,6 +7,7 @@
 
 import { readFileSync } from "node:fs";
 import { checkMotionOwnership } from "../../../../scripts/check-webui-motion.mjs";
+import { WEBUI_MOTION_INVENTORY } from "../../../../scripts/lib/webui-motion.mjs";
 import { describe, expect, it } from "vitest";
 import { compareMotion, disabledTransitionOwnershipProblems, featureInteractionTransformOwnershipProblems, featureRotationOwnershipProblems, featureSmoothScrollOwnershipProblems, scanStylesheet, sharedFeedbackControlProblems, sourceMotionOwnershipProblems } from "../../../../scripts/check-webui-motion.mjs";
 
@@ -27,7 +28,7 @@ const inventory = {
 
 describe("the motion inventory", () => {
   it("recognizes shared owners and asset imports with Windows glob paths", async () => {
-    const approved = JSON.parse(readFileSync(new URL("../../docs/design/motion-inventory.json", import.meta.url), "utf8"));
+    const approved = WEBUI_MOTION_INVENTORY;
     async function* windowsPaths(pattern: string) {
       // Exercise the scanner with real shared implementations, approved
       // feature styles and the asset owner, without parsing the whole client

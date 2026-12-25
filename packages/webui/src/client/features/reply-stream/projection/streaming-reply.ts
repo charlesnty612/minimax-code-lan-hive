@@ -11,6 +11,14 @@ function text(value: Record<string, unknown>, keys: readonly string[]): string {
   return "";
 }
 
+function numberField(value: Record<string, unknown>, keys: readonly string[]): number | undefined {
+  for (const key of keys) {
+    const field = value[key];
+    if (typeof field === "number" && Number.isFinite(field)) return field;
+  }
+  return undefined;
+}
+
 function usageRecord(value: Record<string, unknown>): Record<string, unknown> | undefined {
   const direct = value.usage ?? value.Usage;
   if (direct && typeof direct === "object" && !Array.isArray(direct))
@@ -49,6 +57,9 @@ function upsertRecord(
     : undefined;
   const usage = usageRecord(value);
   const contextUsage = contextUsageRecord(value);
+  const msgType = numberField(value, ["msg_type", "msgType", "message_type", "messageType"]);
+  const explicitRole = value.role === "system" ? "system" : value.role === "user" ? "user" : undefined;
+  const role = explicitRole ?? (id.startsWith("msg-user-") ? "user" : undefined);
   const sourceMessageId = text(value, ["source_message_id", "sourceMessageId"]) || undefined;
   const index = records.findIndex((record) => record.id === id);
   if (index < 0)
@@ -63,13 +74,16 @@ function upsertRecord(
         ...(parts ? { parts } : {}),
         ...(usage ? { usage } : {}),
         ...(contextUsage ? { contextUsage } : {}),
-        ...(id.startsWith("msg-user-") ? { role: "user" as const } : {}),
+        ...(msgType !== undefined ? { msgType } : {}),
+        ...(role ? { role } : {}),
       },
     ];
   const previous = records[index]!;
   if (
     !chunk && !calls && !usage && !parts && !contextUsage &&
     (!sourceMessageId || sourceMessageId === previous.sourceMessageId) &&
+    (msgType === undefined || msgType === previous.msgType) &&
+    (role === undefined || role === previous.role) &&
     previous.answer === answer && previous.thinking === thinking
   ) return records;
   const next = [...records];
@@ -86,7 +100,10 @@ function upsertRecord(
     ...(contextUsage || previous.contextUsage
       ? { contextUsage: contextUsage ?? previous.contextUsage }
       : {}),
-    ...(previous.role ? { role: previous.role } : {}),
+    ...(msgType !== undefined || previous.msgType !== undefined
+      ? { msgType: msgType ?? previous.msgType }
+      : {}),
+    ...(role ?? previous.role ? { role: role ?? previous.role } : {}),
     ...(previous.timestamp !== undefined ? { timestamp: previous.timestamp } : {}),
     ...(previous.isGoal ? { isGoal: true } : {}),
   };

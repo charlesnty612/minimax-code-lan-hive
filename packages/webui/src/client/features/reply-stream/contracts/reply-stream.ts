@@ -18,8 +18,10 @@ export interface ReplyObservedRecord {
   readonly usage?: Record<string, unknown>;
   /** Runtime context-window snapshot attached to the assistant message. */
   readonly contextUsage?: Record<string, unknown>;
+  /** Wire message type: 3 marks a durable/Live SystemEvent envelope. */
+  readonly msgType?: number;
   /** The server replays the user's own line as `msg-user-*`, rendered as a bubble. */
-  readonly role?: "user";
+  readonly role?: "user" | "system";
 }
 
 export interface ReplyStreamState {

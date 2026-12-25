@@ -85,6 +85,10 @@ product's version, and it does not raise the Mini App engines gate, which keeps 
 | 50 | `readSkillFile` | owner (one file inside a skill's root) | `plugins` |
 | 51 | `submitPluginFeedback` | owner; plugin detail feedback form | `plugins` |
 
+The plugin detail header menu offers `报告问题` through `submitPluginFeedback` for official sources in
+both installed and uninstalled states. A detail without an actionable feedback handler omits the
+menu rather than opening it empty.
+
 ### Surface `skills` — the skill catalogue (7)
 
 | # | action | caller | owner |
@@ -154,7 +158,7 @@ handler:
 | --- | --- |
 | wire name and spec | `packages/webui/src/shared/operation-names.ts` (`READ_SKILL_PACKAGE_CONTENT_OPERATION_NAME`, `OperationSpec.readSkillPackageContent`) |
 | server handler and descriptor | `packages/webui/src/server/operation/handlers/skill-package-content.ts` |
-| the read and its bounds | `packages/webui/src/server/skill-package.ts` (https only, 10 MB, one `SKILL.md`, 30-entry cache, failures never cached) |
+| the read and its bounds | `packages/webui/src/server/skill-package.ts` (https only, public addresses on every hop, pinned validated address, 10 MB, at most five redirects, one non-empty `SKILL.md`, 30-entry cache, failures never cached) |
 | registration | `packages/webui/src/server/operation/operations.ts` |
 | client port member | `packages/webui/src/client/features/plugins/contracts/plugin-port.ts` (`readSkillPackageContent?`) |
 | client transport | `packages/webui/src/client/platform/transport.ts` |
@@ -164,6 +168,11 @@ handler:
 It never reaches the runtime host: unlike every other member of this port, its answer is produced by
 the process serving the page, and a host without it answers "skill package reading is not available"
 rather than an empty body.
+
+The address guard runs before any socket opens and refuses a hop that resolves to a private,
+loopback or link-local range with `PRIVATE_ADDRESS`. A legitimate proxied network that maps public
+names into a private range is therefore refused as well; an explicit trusted-proxy allowance is
+not implemented.
 
 ## Two facts worth keeping
 

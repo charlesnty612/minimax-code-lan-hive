@@ -9,6 +9,7 @@ export { FsLocalTaskOutputStore, SqliteLocalBackgroundTaskStore } from './store.
 export { abortAllBackgroundLocalBashTasks } from './bash-runner.js';
 export { createUserStopCascade } from './user-stop-cascade.js';
 export { backgroundTaskNotificationReceiptId } from './conversation-delivery.js';
+export { taskIdFromTurnId } from './turn-id.js';
 export { isTaskDeliverySuppressed } from './user-stop-suppression.js';
 export type {
   UserStopCascade,

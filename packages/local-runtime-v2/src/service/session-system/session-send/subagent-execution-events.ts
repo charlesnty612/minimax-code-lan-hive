@@ -1,4 +1,5 @@
 import { MsgType } from '@mavis/agent-core/protocol/agent-message';
+import { taskIdFromTurnId } from '@mavis/local-runtime';
 import {
   formatSourceQualifiedModel,
   sourceQualifiedModel,
@@ -14,6 +15,18 @@ import {
   type SubagentExecutionFact as ExecutionFact,
   type SubagentExecutionStatus,
 } from '../stream/subagent-execution-fact.js';
+
+export interface SubagentExecutionTaskRecord {
+  readonly taskId: string;
+  readonly kind: string;
+  readonly ownerSessionId: string;
+  readonly toolCallId?: string;
+  readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
+export type ReadSubagentExecutionTask = (
+  taskId: string,
+) => Promise<SubagentExecutionTaskRecord | undefined>;
 
 export type { SubagentExecutionStatus };
 export interface SubagentExecutionCommittedFact extends ExecutionFact {
@@ -60,9 +73,37 @@ export function createSubagentExecutionEvents(options: {
     Partial<Pick<SessionRepository, 'getSessionAgentDefinition'>>;
   messages: Pick<MessageRepository, 'get' | 'upsert' | 'list'>;
   stream?: Pick<SessionStreamWriter, 'write'>;
+  readSubagentTask?: ReadSubagentExecutionTask;
   onCommitted?: (fact: SubagentExecutionCommittedFact) => void;
 }): SubagentExecutionEvents {
+  const resolveToolCallId = async (
+    fact: Pick<ExecutionFact, 'parent_session_id' | 'child_session_id' | 'turn_id'>,
+  ): Promise<string | undefined> => {
+    if (!options.readSubagentTask) return undefined;
+    const taskId = taskIdFromTurnId(fact.turn_id);
+    if (!taskId) return undefined;
+    try {
+      const task = await options.readSubagentTask(taskId);
+      if (!task || task.taskId !== taskId || task.kind !== 'subagent') return undefined;
+      if (task.ownerSessionId !== fact.parent_session_id) return undefined;
+      const metadata = task.metadata;
+      if (!metadata || typeof metadata !== 'object') return undefined;
+      if (metadata['parentSessionId'] !== fact.parent_session_id) return undefined;
+      if (metadata['childSessionId'] !== fact.child_session_id) return undefined;
+      if (metadata['subTurnId'] !== fact.turn_id) return undefined;
+      const toolCallId = typeof task.toolCallId === 'string' ? task.toolCallId.trim() : '';
+      return toolCallId || undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const write = async (fact: ExecutionFact) => {
+    const toolCallId = await resolveToolCallId(fact);
+    const { tool_call_id: _discarded, ...withoutToolCallId } = fact;
+    const incoming: ExecutionFact = {
+      ...withoutToolCallId,
+      ...(toolCallId ? { tool_call_id: toolCallId } : {}),
+    };
     const phase = fact.status === 'started' ? 'started' : 'terminal';
     const identity = `subagent-execution:${fact.child_session_id}:${fact.turn_id}:${phase}`;
     // The child copy is a recovery marker, deliberately not the public event:
@@ -72,7 +113,7 @@ export function createSubagentExecutionEvents(options: {
     let marker = existing ?? {
       msg_id: markerId,
       msg_type: MsgType.SystemEvent,
-      msg_content: JSON.stringify({ eventType: 'subagent.execution.recovery', fact }),
+      msg_content: JSON.stringify({ eventType: 'subagent.execution.recovery', fact: incoming }),
     };
     if (!existing) {
       const persistedMarker = await options.messages.upsert({
@@ -84,27 +125,35 @@ export function createSubagentExecutionEvents(options: {
     }
     const authoritative = markerFact(marker);
     if (!authoritative) throw new Error('Invalid persisted subagent execution fact');
+    const resolvedFact =
+      !authoritative.tool_call_id &&
+      toolCallId &&
+      authoritative.parent_session_id === fact.parent_session_id &&
+      authoritative.child_session_id === fact.child_session_id &&
+      authoritative.turn_id === fact.turn_id
+        ? { ...authoritative, tool_call_id: toolCallId }
+        : authoritative;
     // The frozen parent may have been deleted while the child ran: keep only the child
     // marker instead of leaving orphan rows, notifications or frames for that Session.
-    if (!(await options.sessions.get(authoritative.parent_session_id))) {
+    if (!(await options.sessions.get(resolvedFact.parent_session_id))) {
       logger.info(
         {
-          sessionId: authoritative.child_session_id,
-          parentSessionId: authoritative.parent_session_id,
+          sessionId: resolvedFact.child_session_id,
+          parentSessionId: resolvedFact.parent_session_id,
         },
         'Subagent execution parent no longer exists; skipping parent fact',
       );
       return;
     }
     // First terminal fact wins, including on replay after a process restart.
-    if (await options.messages.get(authoritative.parent_session_id, identity)) return;
+    if (await options.messages.get(resolvedFact.parent_session_id, identity)) return;
     const persisted = await options.messages.upsert({
-      sessionId: authoritative.parent_session_id,
+      sessionId: resolvedFact.parent_session_id,
       source: 'subagent-lifecycle',
       message: {
         msg_id: identity,
         msg_type: MsgType.SystemEvent,
-        msg_content: JSON.stringify(authoritative),
+        msg_content: JSON.stringify(resolvedFact),
         ...(typeof marker.timestamp === 'number' ? { timestamp: marker.timestamp } : {}),
       },
     });
@@ -112,8 +161,8 @@ export function createSubagentExecutionEvents(options: {
     // change the child Turn outcome; a reload reads the same stable message.
     try {
       options.onCommitted?.({
-        ...authoritative,
-        sessionId: authoritative.parent_session_id,
+        ...resolvedFact,
+        sessionId: resolvedFact.parent_session_id,
         msgId: persisted.msgId,
         timestamp: persisted.createdAtMs,
       });
@@ -121,8 +170,8 @@ export function createSubagentExecutionEvents(options: {
       logger.warn(
         {
           error: error instanceof Error ? error.message : String(error),
-          sessionId: authoritative.parent_session_id,
-          turnId: authoritative.turn_id,
+          sessionId: resolvedFact.parent_session_id,
+          turnId: resolvedFact.turn_id,
         },
         'Subagent execution notification failed after persistence',
       );
@@ -130,7 +179,7 @@ export function createSubagentExecutionEvents(options: {
     options.stream?.write({
       sessionEventType: 'subagent.execution',
       identity,
-      sessionId: authoritative.parent_session_id,
+      sessionId: resolvedFact.parent_session_id,
       kind: 'message-committed',
       data: { messages: [JSON.parse(persisted.dataJson)] },
     });

@@ -208,11 +208,11 @@ claims must be checked against the source.
 
 ## Amendments
 
-Implementation and the review rounds recorded in
-[`../browser-use/07-review-findings.md`](../browser-use/07-review-findings.md)
-raised questions the original text did not settle. These are the answers,
+Implementation raised questions the original text did not settle. These are the answers,
 recorded here because they change how the bridge is built rather than only how
-it is documented.
+it is documented. The current contracts and their verification map are in
+[`../browser-use/README.md`](../browser-use/README.md) and
+[`../verification/gates.md`](../verification/gates.md).
 
 ### A1 — How the extension obtains the host's pairing credential
 

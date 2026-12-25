@@ -479,6 +479,8 @@ export interface LocalTaskRunResult {
   errorMessage?: string;
   /** Stable model-visible failure code when the runtime has one. */
   errorCode?: string;
+  /** False when retrying the identical task configuration cannot change the outcome. */
+  retryable?: boolean;
   eventCount?: number;
   verification?: VerificationReport;
   /**
@@ -498,6 +500,8 @@ export interface LocalTaskBackgroundStartResult {
   errorMessage?: string;
   /** Stable model-visible failure code when the runtime has one. */
   errorCode?: string;
+  /** False when retrying the identical task configuration cannot change the outcome. */
+  retryable?: boolean;
   /** Present only where the Runtime enforces a per-Session child-Agent limit. */
   concurrency?: { readonly active: number; readonly limit: number };
 }

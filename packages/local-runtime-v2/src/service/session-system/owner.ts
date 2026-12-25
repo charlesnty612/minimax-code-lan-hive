@@ -106,6 +106,7 @@ import {
 } from './sessions/recovery/recovery-service.js';
 import {
   createSubagentExecutionEvents,
+  type ReadSubagentExecutionTask,
   type SubagentExecutionCommittedFact,
 } from './session-send/subagent-execution-events.js';
 import {
@@ -146,6 +147,8 @@ import {
 export interface InitializeSessionSystemOptions {
   /** Best-effort product notification of a committed parent timeline lifecycle message. */
   readonly onSubagentExecutionCommitted?: (fact: SubagentExecutionCommittedFact) => void;
+  /** Reads the background-task row that proves a child Turn's parent and tool call. */
+  readonly readSubagentTask?: ReadSubagentExecutionTask;
   readonly db: AppDb;
   /**
    * Assignment task rows. They live in the Bunny store (`bunny/data/bunny.sqlite`), which the
@@ -406,7 +409,16 @@ export function initializeSessionSystem(options: InitializeSessionSystemOptions)
       records,
       root: roots,
       activation,
-      recovery: createRecoveryService({ sessions, messages, canonicalHistory, stream }, options),
+      recovery: createRecoveryService(
+        {
+          sessions,
+          messages,
+          canonicalHistory,
+          stream,
+          ...(options.readSubagentTask ? { readSubagentTask: options.readSubagentTask } : {}),
+        },
+        options,
+      ),
       state: createSessionStateWriter(sessions),
       execution: createSessionExecutionSource(sessions, legacy),
       interactionMode,
@@ -812,6 +824,7 @@ function createRecoveryService(
       sessions: deps.sessions,
       messages: deps.messages,
       stream,
+      ...(deps.readSubagentTask ? { readSubagentTask: deps.readSubagentTask } : {}),
       onCommitted: options.onSubagentExecutionCommitted,
     }),
   });
@@ -839,6 +852,9 @@ function createAgentCapabilities(input: {
       sessions: input.sessions,
       messages: input.messages,
       stream: input.stream,
+      ...(input.options.readSubagentTask
+        ? { readSubagentTask: input.options.readSubagentTask }
+        : {}),
       onCommitted: input.options.onSubagentExecutionCommitted,
     }),
     state: createSessionStateWriter(input.sessions),

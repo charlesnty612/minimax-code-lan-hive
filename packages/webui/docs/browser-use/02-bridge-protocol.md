@@ -15,8 +15,8 @@ command is routed to the session that **owns** the target rather than to the mos
 
 **It has been exercised in real browsers.** The handshake completes and an unprovisioned peer is
 refused, each on its own surface: the `chrome` surface in Chrome and the `edge` surface in Edge. See
-[`07-review-findings.md`](07-review-findings.md) and
-`packages/webui/test/browser/browser-bridge-real-browser.spec.ts`.
+`packages/webui/test/browser/browser-bridge-real-browser.spec.ts` and
+[`../verification/gates.md`](../verification/gates.md) for the suite map and limits.
 
 The bridge is the only way this process reaches the person's own browser. It is a WebSocket on
 loopback, but it is **not** the WebUI's own WebSocket: it has its own path, its own admission and its
@@ -101,9 +101,9 @@ table and refused — never guessed — in three distinct ways:
 | The announced generation is behind the command's | `target "…" moved on: command generation N, announced generation M` |
 | The owning session has gone | refused rather than delivered to a stale socket |
 
-Ownership is dropped when a session ends (`registry.ts:256`). Finding F4 in
-[`07-review-findings.md`](07-review-findings.md) records what this replaced: routing to the most
-recently admitted session, which could deliver a command to the wrong browser.
+Ownership is dropped when a session ends (`registry.ts:256`). Routing a command to the most recently
+admitted session instead of the session that owns the target could deliver it to the wrong browser;
+the owner table is what prevents that.
 
 ### The extension's image path is not CDP
 
@@ -362,7 +362,7 @@ local storage — which survives the worker — and answers the fresh challenge.
 while an image stream is running, by closing its target — which is what the browser does when it
 reclaims an idle worker. The host sees the session drop, the surface goes down, the worker is
 woken by the next event, and a DevTools command against the live tab answers again afterwards.
-See [`09-acceptance-record.md`](09-acceptance-record.md).
+See [`../verification/gates.md`](../verification/gates.md) for the suite map and limits.
 
 ### Opening a tab in the person's browser — `required`
 

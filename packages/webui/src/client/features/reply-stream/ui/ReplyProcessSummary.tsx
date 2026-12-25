@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { WebuiDisclosure, WebuiMotionSlot } from "../../../ui/page.js";
@@ -32,54 +31,6 @@ export function ReplyDeliveredAssets({ assets, workspaceDir, onOpenFile, surface
     const label = <WebuiInline as="span" inline gap="tight"><span className="webui-delivered-asset-icon" aria-hidden="true"><WebuiIconFileForName fileName={src} /></span><span>{name}</span></WebuiInline>;
     return <li key={`${src}-${index}`} className="webui-delivered-asset" data-deleted={asset.deleted === true ? "true" : undefined}>{reference && onOpenFile ? <a className="webui-message-file-link" href={reference.path} title={reference.path} data-webui-file-reference={reference.path} onClick={(event) => { event.preventDefault(); onOpenFile(reference); }}>{label}</a> : <span>{label}</span>}{caption ? <span className="webui-delivered-asset-caption"> — {caption}</span> : null}{asset.deleted === true ? <span className="webui-delivered-asset-deleted">已删除</span> : null}{reference ? <MarkdownFileMedia path={reference.path} /> : null}</li>;
   })}</WebuiStack>;
-}
-
-export function ReplyAgentJoinedGroup({
-  agents,
-}: {
-  readonly agents: readonly Record<string, unknown>[];
-}): ReactElement | null {
-  const [expanded, setExpanded] = useState(false);
-  const disclosureId = useId();
-  if (agents.length === 0) return null;
-  return (
-    <section className="webui-agent-joined-group" data-webui-agent-activity="agent-joined-group">
-      <WebuiButton
-        variant="plain"
-        size="regular"
-        className="webui-agent-joined-toggle"
-        aria-expanded={expanded}
-        aria-controls={disclosureId}
-        aria-label="分配任务"
-        onClick={() => setExpanded((value) => !value)}
-      >
-        <span>分配任务</span>
-        <WebuiMotionSlot kind="disclosure-transform" rotation={expanded ? 0 : -90}>
-          <WebuiIconChevronDown className="webui-agent-joined-chevron" aria-hidden="true" />
-        </WebuiMotionSlot>
-      </WebuiButton>
-      <WebuiDisclosure id={disclosureId} open={expanded} className="webui-agent-joined-disclosure" mountOnOpen>
-        <div className="webui-agent-joined-list" data-testid="agent-task-list">
-          {agents.map((agent, index) => {
-            const name = String(agent.agentName ?? agent.name ?? "Agent");
-            const title = String(agent.title ?? name);
-            return (
-              <div
-                className="webui-agent-joined-row"
-                key={String(agent.sessionId ?? `${name}-${index}`)}
-                data-testid="agent-task-row"
-                data-webui-agent-task-session={typeof agent.sessionId === "string" ? agent.sessionId : undefined}
-              >
-                <WebuiAgentAvatar agent={agent} size="compact" />
-                <span className="webui-agent-joined-name">@{name}</span>
-                <span className="webui-agent-joined-title">{title}</span>
-              </div>
-            );
-          })}
-        </div>
-      </WebuiDisclosure>
-    </section>
-  );
 }
 
 export function ReplyTurnProcess({

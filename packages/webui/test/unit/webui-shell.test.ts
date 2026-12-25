@@ -81,6 +81,7 @@ import type {
 import { createWebuiTurnLifecycleCommands } from "../../src/client/features/turn/application/turn-lifecycle-commands.js";
 import { projectReplyMessage } from "../../src/client/features/reply-stream/projection/message-blocks.js";
 import { projectReplyLayout } from "../../src/client/features/reply-stream/projection/reply-layout.js";
+import { projectToolActivity } from "../../src/client/features/reply-stream/projection/tool-blocks.js";
 import { buildWebuiQuestionnaireAnswers } from "../../src/client/features/interactions/projection/questionnaire-state.js";
 import { groupReplyTranscriptItems } from "../../src/client/features/reply-stream/projection/reply-blocks.js";
 import { reduceReplyStreamFrame } from "../../src/client/features/reply-stream/projection/streaming-reply.js";
@@ -116,6 +117,11 @@ const LIFECYCLE_PHASES = {
   recovering: "reconnecting",
   complete: "done",
 } as const;
+
+function resolvedToolEntry(tool: Record<string, unknown>, fallbackId = "fallback-tool") {
+  const activity = projectToolActivity(tool, fallbackId);
+  return { tool, fallbackId, activity, identity: activity.id };
+}
 
 /**
  * An inert delivery sink with the given members replaced.
@@ -586,7 +592,7 @@ describe("WebUI shell", () => {
   it("projects every persisted message facet independently", () => {
     expect(
       projectReplyMessage({ msgId: "thinking", thinkingContent: "Reasoning" }),
-    ).toEqual([{ kind: "thinking", text: "Reasoning", messageId: "thinking" }]);
+    ).toEqual([{ kind: "thinking", text: "Reasoning", messageId: "thinking", partId: "thinking" }]);
     expect(
       projectReplyMessage({ msgId: "tools", toolCalls: [{ name: "read" }] })[0]
         .kind,
@@ -3214,7 +3220,7 @@ describe("WebUI composer transcriptIncomplete", () => {
     // The second tool group is folded in settled history; its row mounts only
     // after the reader opens the group.
     expect(html).not.toContain('data-webui-tool-call="search"');
-    expect(html).toContain("执行 1 个操作");
+    expect(html).toContain("查看 1 个文件，搜索 1 次");
     expect(html).toContain("First answer");
     expect(html).toContain("Second answer");
     expect(html).toContain("group-output.txt");
@@ -3269,14 +3275,14 @@ describe("WebUI composer transcriptIncomplete", () => {
   it("renders the edited-files card for edit tools", () => {
     const html = renderToStaticMarkup(
       createElement(ReplyToolResults, {
-        tools: [
-          {
+        entries: [
+          resolvedToolEntry({
             tool_call_name: "edit_file",
             tool_call_args: JSON.stringify({ file_path: "src/app.ts" }),
             tool_call_result_data:
               "--- a/src/app.ts\n+++ b/src/app.ts\n+one\n+two\n-zero\n",
-          },
-          { tool_call_name: "read", tool_call_args: "README.md" },
+          }, "fallback-edit"),
+          resolvedToolEntry({ tool_call_name: "read", tool_call_args: "README.md" }, "fallback-read"),
         ],
       }),
     );
@@ -3288,7 +3294,7 @@ describe("WebUI composer transcriptIncomplete", () => {
 
     const noEdits = renderToStaticMarkup(
       createElement(ReplyToolResults, {
-        tools: [{ tool_call_name: "read", tool_call_args: "README.md" }],
+        entries: [resolvedToolEntry({ tool_call_name: "read", tool_call_args: "README.md" })],
       }),
     );
     expect(noEdits).not.toContain("webui-diff-card");

@@ -171,6 +171,11 @@ typeface pin does not fix is the rasterizer: every platform draws the same outli
 and two machines of one platform still differ by a handful, so screenshot baselines are platform-specific
 and the pixel budget stays tight; review actual native captures before adding them.
 
+The committed subset is also not a complete Chinese font: a glyph outside it renders as a
+substitute or missing shape in a baseline screenshot even though the layout is correct (for example
+U+8005 in `开发者`). Geometry assertions in the spec remain authoritative for layout; verify glyph
+coverage with a host-font capture kept outside the repository.
+
 Chromium uses its normal frame scheduling and graphics path. Live Markdown coalescing
 is measured at the browser's paint opportunities rather than an artificially unbounded frame rate.
 Application work retains an absolute 50 ms budget. Frame pacing diagnostics compare active

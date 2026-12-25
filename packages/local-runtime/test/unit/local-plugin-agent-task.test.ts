@@ -32,15 +32,23 @@ function sessionRecord(sessionId: string, overrides: Partial<LocalSessionRecord>
   } as LocalSessionRecord;
 }
 
-function createHost(completion: Promise<unknown>) {
+function createHost(
+  completion: Promise<unknown> | (() => Promise<unknown>),
+) {
+  const nextCompletion = typeof completion === 'function' ? completion : () => completion;
   const createInputs: Record<string, unknown>[] = [];
+  const terminalPatches: unknown[] = [];
+  const submit = vi.fn(async () => ({ turnId: 'turn-task', completion: nextCompletion() }));
   const unknownAgent = async (): Promise<never> => {
     throw Object.assign(new Error('unknown agent'), { code: 'UNKNOWN_AGENT_NAME' });
   };
   const backgroundTaskService = {
     create: vi.fn(async (task: unknown) => task),
     patch: vi.fn(async () => ({})),
-    patchIfNotTerminal: vi.fn(async () => ({ task: {}, patched: true })),
+    patchIfNotTerminal: vi.fn(async (_taskId: string, patch: unknown) => {
+      terminalPatches.push(patch);
+      return { task: {}, patched: true };
+    }),
     appendOutput: vi.fn(async () => ({
       taskId: 'task',
       kind: 'session_transcript' as const,
@@ -60,7 +68,7 @@ function createHost(completion: Promise<unknown>) {
     },
     runtimeConversation: {
       ingress: {
-        submit: vi.fn(async () => ({ turnId: 'turn-task', completion })),
+        submit,
       },
     },
     agentRoutes: {
@@ -75,7 +83,13 @@ function createHost(completion: Promise<unknown>) {
     resolveDefaultWorkspaceDir: () => '/fallback',
     acquireSessionTurnLock: async () => undefined,
   } as unknown as LocalTaskRunnerHostWithSessionLookup;
-  return { host, createInputs, backgroundTaskService };
+  return {
+    host,
+    createInputs,
+    backgroundTaskService,
+    terminalPatches,
+    submit,
+  };
 }
 
 function toolContext(pluginAgents?: { list(): unknown[]; resolve(name: string): unknown }) {
@@ -174,5 +188,160 @@ describe('Plugin Agent Task runners', () => {
 
     expect(result).toMatchObject({ status: 'failed', errorMessage: 'Unknown agent: review:security' });
     expect(createInputs).toHaveLength(0);
+  });
+
+  it('propagates tool_catalog_inconsistent and blocks redispatch with rewritten task text', async () => {
+    const failed = () =>
+      Promise.resolve({
+        turnId: 'turn-task',
+        status: 'failed' as const,
+        messages: [],
+        error: 'Tool catalog is inconsistent',
+        errorCode: 'tool_catalog_inconsistent',
+      });
+    const { host, createInputs, submit } = createHost(failed);
+    const baseInput = {
+      agent_name: 'Review:Security',
+      description: 'Audit auth',
+      prompt: 'Audit the auth change',
+    };
+    const baseCtx = toolContext(roster) as never;
+
+    const first = await runForegroundLocalTask({
+      host,
+      parentSession: sessionRecord('parent'),
+      toolCtx: baseCtx,
+      taskInput: baseInput,
+    });
+    const second = await runForegroundLocalTask({
+      host,
+      parentSession: sessionRecord('parent'),
+      toolCtx: baseCtx,
+      taskInput: {
+        ...baseInput,
+        description: 'Try the audit again',
+        prompt: 'Please audit the same auth change again',
+      },
+    });
+
+    expect(first).toMatchObject({
+      status: 'failed',
+      errorCode: 'tool_catalog_inconsistent',
+      retryable: false,
+    });
+    expect(second).toMatchObject({
+      status: 'failed',
+      errorCode: 'tool_catalog_inconsistent',
+      retryable: false,
+    });
+    expect(second.taskId).toBeUndefined();
+    expect(createInputs).toHaveLength(1);
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows changed model, changed permissions, a new parent Turn, and ordinary transient failures', async () => {
+    const failedCatalog = () =>
+      Promise.resolve({
+        turnId: 'turn-task',
+        status: 'failed' as const,
+        messages: [],
+        error: 'Tool catalog is inconsistent',
+        errorCode: 'tool_catalog_inconsistent',
+      });
+    const input = {
+      agent_name: 'Review:Security',
+      description: 'Audit auth',
+      prompt: 'Audit the auth change',
+    };
+    const { host, createInputs, submit } = createHost(failedCatalog);
+    const first = await runForegroundLocalTask({
+      host,
+      parentSession: sessionRecord('parent'),
+      toolCtx: toolContext(roster) as never,
+      taskInput: input,
+    });
+    expect(first.errorCode).toBe('tool_catalog_inconsistent');
+
+    const changedModel = await runForegroundLocalTask({
+      host,
+      parentSession: sessionRecord('parent'),
+      toolCtx: toolContext(roster) as never,
+      taskInput: { ...input, model: 'provider/other', effort: 'high' },
+    });
+    expect(changedModel.errorCode).toBe('tool_catalog_inconsistent');
+
+    const changedPermissionsRoster = {
+      list: () => [{ ...PLUGIN_AGENT, tools: ['read', 'write'] }],
+      resolve: (name: string) =>
+        name.trim().toLowerCase() === PLUGIN_AGENT.scopedName
+          ? { ...PLUGIN_AGENT, tools: ['read', 'write'] }
+          : undefined,
+    };
+    const changedPermissions = await runForegroundLocalTask({
+      host,
+      parentSession: sessionRecord('parent'),
+      toolCtx: toolContext(changedPermissionsRoster) as never,
+      taskInput: input,
+    });
+    expect(changedPermissions.errorCode).toBe('tool_catalog_inconsistent');
+
+    const newTurn = await runForegroundLocalTask({
+      host,
+      parentSession: sessionRecord('parent'),
+      toolCtx: { ...toolContext(roster), turnId: 'turn-parent-2' } as never,
+      taskInput: input,
+    });
+    expect(newTurn.errorCode).toBe('tool_catalog_inconsistent');
+    expect(createInputs).toHaveLength(4);
+    expect(submit).toHaveBeenCalledTimes(4);
+
+    const transient = createHost(
+      Promise.resolve({
+        turnId: 'turn-task',
+        status: 'failed' as const,
+        messages: [],
+        error: 'Transient provider error',
+      }),
+    );
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await runForegroundLocalTask({
+        host: transient.host,
+        parentSession: sessionRecord('parent'),
+        toolCtx: toolContext(roster) as never,
+        taskInput: { agent_name: 'Review:Security', description: 'Audit auth', prompt: 'Audit auth' },
+      });
+      expect(result.errorCode).toBeUndefined();
+      expect(result.retryable).toBeUndefined();
+    }
+    expect(transient.createInputs).toHaveLength(2);
+    expect(transient.submit).toHaveBeenCalledTimes(2);
+  });
+
+  it('propagates a thrown tool_catalog_inconsistent Error and blocks the same configuration', async () => {
+    const { host, createInputs, submit } = createHost(async () => {
+      throw Object.assign(new Error('Tool catalog is inconsistent'), {
+        code: 'tool_catalog_inconsistent',
+      });
+    });
+    const base = {
+      host,
+      parentSession: sessionRecord('parent'),
+      toolCtx: toolContext(roster) as never,
+      taskInput: { agent_name: 'Review:Security', description: 'Audit auth', prompt: 'Audit auth' },
+    };
+    const first = await runForegroundLocalTask(base);
+    const second = await runForegroundLocalTask(base);
+    expect(first).toMatchObject({
+      status: 'failed',
+      errorCode: 'tool_catalog_inconsistent',
+      retryable: false,
+    });
+    expect(second).toMatchObject({
+      status: 'failed',
+      errorCode: 'tool_catalog_inconsistent',
+      retryable: false,
+    });
+    expect(createInputs).toHaveLength(1);
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 });

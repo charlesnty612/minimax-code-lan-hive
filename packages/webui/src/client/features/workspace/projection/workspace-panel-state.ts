@@ -1,6 +1,15 @@
 import type { WebuiTurnDiffView } from "../../../../shared/contracts/session.js";
 import type { WebuiBrowserTargetId } from "../../../../shared/contracts/browser.js";
-import { absoluteFileLocation, basenamePath, isAbsolutePath } from "../../../projection/common/paths.js";
+import { parseMarkdownFileReference } from "../../markdown/contracts/file-reference.js";
+import {
+  absoluteFileLocation,
+  basenamePath,
+  isAbsolutePath,
+  resolveAbsolutePath,
+  resolveSegments,
+  segmentsWithinRoot,
+} from "../../../projection/common/paths.js";
+import { isWebuiDiffPathWithinWorkspace } from "../../../projection/common/diff-workspace-boundary.js";
 
 // ---------------------------------------------------------------------------
 // The tab-kind registry. The kinds used to be enumerated in three places — the
@@ -31,6 +40,7 @@ export type WebuiWorkspaceTabContent =
       readonly kind: "files" | "canvas" | "terminal";
       readonly sessionId?: string;
       readonly workspaceDir?: string;
+      readonly selectedPath?: string;
     }
   | {
       readonly kind: "file-preview";
@@ -505,6 +515,88 @@ function replaceTabContent(
   return updateWorkspacePanelTab(state, tabId, () => ({ ...tab, content }));
 }
 
+const WEBUI_WORKSPACE_DIRECTORY_PROBE = ".webui-workspace-directory-probe.ts";
+
+function workspaceRelativePath(value: string, workspaceDir: string): string | undefined {
+  if (!isAbsolutePath(value)) {
+    const segments = resolveSegments(value);
+    return segments && segments.length > 0 ? segments.join("/") : undefined;
+  }
+  const file = resolveAbsolutePath(value);
+  const root = resolveAbsolutePath(workspaceDir);
+  if (!file || !root || file.kind !== root.kind) return undefined;
+  if (!segmentsWithinRoot(file.segments, root.segments)) return undefined;
+  return file.segments.slice(root.segments.length).join("/");
+}
+
+function workspaceDirectoryPath(value: string, workspaceDir: string): string | undefined {
+  const normalized = value.replace(/[\\/]+$/u, "");
+  if (!normalized) {
+    if (!isWebuiDiffPathWithinWorkspace(workspaceDir, value)) return undefined;
+    return workspaceRelativePath(value, workspaceDir);
+  }
+  if (normalized === ".") return "";
+  const probe = parseMarkdownFileReference(
+    `${normalized}/${WEBUI_WORKSPACE_DIRECTORY_PROBE}`,
+    workspaceDir,
+  );
+  if (!probe || probe.lineStart !== undefined || probe.lineEnd !== undefined) return undefined;
+  if (!isWebuiDiffPathWithinWorkspace(workspaceDir, probe.path)) return undefined;
+  const relative = workspaceRelativePath(probe.path, workspaceDir);
+  if (relative === undefined) return undefined;
+  const suffix = `/${WEBUI_WORKSPACE_DIRECTORY_PROBE}`;
+  if (relative === WEBUI_WORKSPACE_DIRECTORY_PROBE) return "";
+  if (!relative.endsWith(suffix)) return undefined;
+  return relative.slice(0, -suffix.length);
+}
+
+/**
+ * Resolve an activity file, directory or diff path through the same Markdown
+ * reference and workspace boundary rules the panels already use.
+ *
+ * The returned path is workspace-relative; an empty directory path names the
+ * workspace root. Different Windows drives and UNC roots are compared as root
+ * kinds, not string prefixes, so an outside path cannot masquerade as inside.
+ */
+export function resolveWebuiWorkspaceActivityPath(input: {
+  readonly resource: "file" | "directory" | "diff";
+  readonly path: string;
+  readonly workspaceDir: string;
+  readonly lineStart?: number;
+  readonly lineEnd?: number;
+}): { readonly path: string; readonly lineStart?: number; readonly lineEnd?: number } | undefined {
+  const workspaceDir = input.workspaceDir.trim();
+  if (!workspaceDir) return undefined;
+  const rawPath = input.path.trim();
+  if (!rawPath) return undefined;
+  if (input.resource === "directory") {
+    if (input.lineStart !== undefined || input.lineEnd !== undefined) return undefined;
+    const path = workspaceDirectoryPath(rawPath, workspaceDir);
+    return path === undefined ? undefined : { path };
+  }
+  let suffix = "";
+  if (input.lineStart !== undefined || input.lineEnd !== undefined) {
+    if (input.lineStart === undefined || !Number.isSafeInteger(input.lineStart) || input.lineStart < 1) {
+      return undefined;
+    }
+    if (input.lineEnd !== undefined && (!Number.isSafeInteger(input.lineEnd) || input.lineEnd < input.lineStart)) {
+      return undefined;
+    }
+    suffix = input.lineEnd === undefined ? `:${input.lineStart}` : `:${input.lineStart}-${input.lineEnd}`;
+  }
+  const parsed = parseMarkdownFileReference(`${rawPath}${suffix}`, workspaceDir);
+  if (!parsed) return undefined;
+  if (parsed.lineStart !== input.lineStart || parsed.lineEnd !== input.lineEnd) return undefined;
+  if (!isWebuiDiffPathWithinWorkspace(workspaceDir, parsed.path)) return undefined;
+  const path = workspaceRelativePath(parsed.path, workspaceDir);
+  if (!path) return undefined;
+  return {
+    path,
+    ...(parsed.lineStart !== undefined ? { lineStart: parsed.lineStart } : {}),
+    ...(parsed.lineEnd !== undefined ? { lineEnd: parsed.lineEnd } : {}),
+  };
+}
+
 export function reduceWorkspacePanelState(state: WorkspacePanelState, command: WorkspacePanelCommand): WorkspacePanelState {
   switch (command.type) {
     case "open-file": {
@@ -679,6 +771,7 @@ export function reduceWorkspacePanelState(state: WorkspacePanelState, command: W
         kind: "files",
         ...(command.sessionId ? { sessionId: command.sessionId } : {}),
         ...(command.workspaceDir ? { workspaceDir: command.workspaceDir } : {}),
+        ...(command.selectedPath ? { selectedPath: command.selectedPath } : {}),
       };
       // The files view is a singleton per session and directory, and that is
       // an explicit rule now: the id no longer implies it, because the id

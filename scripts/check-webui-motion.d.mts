@@ -1,32 +1,23 @@
 // Types for `scripts/check-webui-motion.mjs`, used by the motion gate test.
 
+import type {
+  AnimationAssetEntry,
+  MotionDurationEntry,
+  MotionKeyframeEntry,
+} from "./lib/webui-motion.mjs";
+
+export type { AnimationAssetEntry, MotionDurationEntry, MotionKeyframeEntry };
+
 export interface ScannedStylesheet {
   readonly durations: readonly string[];
   readonly keyframes: readonly string[];
 }
 
-export interface MotionDurationEntry {
-  readonly value: string;
-  readonly family: string;
-  readonly reason?: string;
-}
-
-export interface MotionKeyframeEntry {
-  readonly name: string;
-  readonly family: string;
-  readonly reason?: string;
-}
-
-export interface AnimationAssetEntry {
-  readonly owner: string;
-  readonly renderer: string;
-  readonly reason: string;
-}
-
 export interface MotionInventory {
-  readonly tokens: Record<string, string | undefined>;
-  readonly files: Record<string, { readonly durations?: readonly MotionDurationEntry[]; readonly keyframes?: readonly MotionKeyframeEntry[] }>;
-  readonly animationAssets?: Record<string, AnimationAssetEntry>;
+  readonly families?: Readonly<Record<string, string>>;
+  readonly tokens: Readonly<Record<string, string | undefined>>;
+  readonly files: Readonly<Record<string, { readonly durations?: readonly MotionDurationEntry[]; readonly keyframes?: readonly MotionKeyframeEntry[] }>>;
+  readonly animationAssets?: Readonly<Record<string, AnimationAssetEntry>>;
 }
 
 export function scanStylesheet(text: string): ScannedStylesheet;

@@ -392,15 +392,13 @@ test("the reference-shaped detail is measured against 687×680", async ({ page }
   expect(geometry.icon?.w).toBe(46);
   // Desktop's case band: 24/16 padding, 16 between three 34px cases.
   expect(geometry.band).toBe(182);
-  // The evidence a person compares against the user's capture, recorded with the
-  // same numbers in docs/verification/evidence/plugin-detail-vs-reference.md.
+  // The geometry assertions pin the reference-shaped surface. When an output
+  // directory is named, write the same measurements there for comparison; the
+  // screenshot below is this client's regression baseline, not the user's capture.
   const directory = process.env.WEBUI_PLUGIN_DETAIL_SCREENSHOT_DIR;
   if (directory) {
     writeFileSync(join(directory, "plugin-detail-reference-shape.json"), `${JSON.stringify(geometry, null, 2)}\n`);
   }
-  // And the rendered surface is kept as a baseline next to the spec, so the
-  // comparison the user asked for is reviewable in the repository rather than in
-  // a temporary directory nobody keeps.
   await expect(dialog).toHaveScreenshot("plugin-detail-reference-shape.png", {
     maxDiffPixels: 8,
   });

@@ -22,14 +22,17 @@
 // the live one. The module never invents a parent.
 
 import {
-  toolCallInputText,
-  toolCallName,
+  isPtcOuterCall,
+  toolCallDescription,
+  toolCallId,
+  toolParentCallId,
   toolCallResultText,
   toolCallStatus,
 } from "./tool-blocks.js";
 
-const OUTER_TOOL_NAME = "run_code";
 const PTC_ERROR_TAG = /<ptc_error[^>]*>([\s\S]*?)<\/ptc_error>/g;
+
+export { isPtcOuterCall };
 
 /** The part shape this projection reads. Kept structural so the caller's own
  *  part union survives the round trip. */
@@ -61,34 +64,14 @@ function toolOf(part: WebuiPtcPart & WithToolCall): Record<string, unknown> | un
  *  live payload may carry `id`/`tool_call_id`, and the client's own part id is
  *  only a fallback. Parent ids always reference this call id, never a part id. */
 export function ptcToolCallId(tool: Record<string, unknown>): string | undefined {
-  const value = tool.toolCallId ?? tool.id ?? tool.tool_call_id;
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  return toolCallId(tool);
 }
 
 /** The parent call id of a PTC child call, in either wire spelling. */
 export function ptcParentToolCallId(
   tool: Record<string, unknown>,
 ): string | undefined {
-  const value = tool.parentToolCallId ?? tool.parent_tool_call_id;
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function hasPluginProvenances(tool: Record<string, unknown>): boolean {
-  const value = tool.pluginProvenances ?? tool.plugin_provenances;
-  return Array.isArray(value) && value.length > 0;
-}
-
-/**
- * The outer program call: `run_code`, not itself a child, and not a plugin's
- * own provenance-bearing call. Desktop's rule is exactly these three clauses;
- * a plugin call that happens to be named `run_code` keeps its normal row.
- */
-export function isPtcOuterCall(tool: Record<string, unknown>): boolean {
-  return (
-    toolCallName(tool).toLowerCase() === OUTER_TOOL_NAME &&
-    ptcParentToolCallId(tool) === undefined &&
-    !hasPluginProvenances(tool)
-  );
+  return toolParentCallId(tool);
 }
 
 /** The program's own title: the model's `description` argument, or `undefined`
@@ -96,20 +79,7 @@ export function isPtcOuterCall(tool: Record<string, unknown>): boolean {
 export function ptcRunCodeTitle(
   tool: Record<string, unknown>,
 ): string | undefined {
-  if (!isPtcOuterCall(tool)) return undefined;
-  const raw = toolCallInputText(tool);
-  if (!raw) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const description = (parsed as Record<string, unknown>).description;
-      if (typeof description === "string" && description.trim())
-        return description.trim();
-    }
-  } catch {
-    // A non-JSON argument string carries no description field.
-  }
-  return undefined;
+  return isPtcOuterCall(tool) ? toolCallDescription(tool) : undefined;
 }
 
 /**
@@ -192,7 +162,8 @@ function mergePartsById<T extends WebuiPtcPart>(parts: readonly T[]): Map<string
  *
  * - no outer call: the input array is returned as-is;
  * - an outer call with children: children take its place, the container row is
- *   dropped (and so are the children's own later positions);
+ *   dropped (and so are the children's own later positions); an outer call
+ *   that carries its own distinct error stays visible as well;
  * - an outer call that failed with no child row: the container row stays, so
  *   the failure is readable;
  * - an outer call that produced no child and no error: dropped.
@@ -251,6 +222,18 @@ export function flattenPtcParts<T extends WebuiPtcPart>(
         childrenByParent.get(part.id) ??
         [];
       if (children.length > 0) {
+        const parentError = ptcErrorText(callTool);
+        const childErrors = children.flatMap((child) => {
+          const childTool = toolOf(child as T & WithToolCall);
+          if (!childTool) return [];
+          const error = ptcErrorText(childTool);
+          return error ? [error] : [];
+        });
+        const hasDistinctParentError =
+          status === "error" &&
+          (parentError === undefined || !childErrors.includes(parentError));
+        if (hasDistinctParentError || (parentError !== undefined && !childErrors.includes(parentError)))
+          flattened.push(call);
         flattened.push(...children);
         continue;
       }

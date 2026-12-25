@@ -20,7 +20,7 @@ which workflows are active, which are archived, and what a green WebUI run there
 | `pnpm check:webui-presentation` | Every client UI source module (`features/*/ui/`, `shell/`, the shared `ui/`) is classified in `scripts/lib/webui-presentation-inventory.json`, and the inventory agrees with the modules on disk | An unclassified module, an entry whose module is gone, an undefined disposition, kind or family, a business exception without a reason, a module classified as newly-adopted-contract that renders or calls nothing from the shared home |
 | `pnpm check:webui-overlays` | Every client source that produces a floating layer is inventoried in `scripts/lib/webui-overlay-inventory.json` as `managed`, `borrows-role` or a reviewed exception, and `--strict` fails while any entry is still pending | An unlisted dialog or dropdown, a `managed` entry whose source registers nothing, an exception without its interaction boundary, a pending entry without its reason |
 | `pnpm check:webui-feedback` | Every client source that still authors its own announcement is recorded in `scripts/lib/webui-feedback-budget.json`, per file and per channel | A source that starts authoring `role="alert"`, `role="status"`, `role="log"`, `role="progressbar"` or `aria-live`, or a migration that lands without lowering the entry |
-| `pnpm check:webui-motion` | Every duration and every `@keyframes` in the client's stylesheets is inventoried per file in `docs/design/motion-inventory.json` against a named family (feedback, surface, disclosure, loading) or recorded as a distinct effect with its reason; and, in source, that motion belongs to a shared component — shared `ui/` components opt into the feedback family, and feature code owns no timing, rotation, interaction transform, smooth scroll or raw motion utility. The approved feature exceptions are `features/account/ui/account.css`, `features/transcript/ui/transcript.css`, the sign-in success effect, the transcript message entrance and turn-jump highlight, and the rose-loader Lottie asset | A new raw duration or keyframe, a recorded entry that has gone, a value that claims a family but is not that family's token, a distinct effect with no reason, a feature stylesheet declaring motion without an approved exception, a raw motion utility or inline motion style in a component, a hand-rolled `role="button"`, `data-webui-motion` outside the shared components, a native `<details>`, inline SVG animation, an animation-engine import outside `ui/feedback.tsx`, a `WebuiDialog` without an explicit `open` state, or a shared control that forgets to opt into the feedback family |
+| `pnpm check:webui-motion` | Every duration and every `@keyframes` in the client's stylesheets is checked against the motion contract in `scripts/check-webui-motion.mjs`, per file, against a named family (feedback, surface, disclosure, loading) or recorded as a distinct effect with its reason; and, in source, that motion belongs to a shared component — shared `ui/` components opt into the feedback family, and feature code owns no timing, rotation, interaction transform, smooth scroll or raw motion utility. The script owns the exact exception and animation-asset lists | A new raw duration or keyframe, a recorded entry that has gone, a value that claims a family but is not that family's token, a distinct effect with no reason, a feature stylesheet declaring motion without an approved exception, a raw motion utility or inline motion style in a component, a hand-rolled `role="button"`, `data-webui-motion` outside the shared components, a native `<details>`, inline SVG animation, an animation-engine import outside `ui/feedback.tsx`, a `WebuiDialog` without an explicit `open` state, or a shared control that forgets to opt into the feedback family |
 | `pnpm build:webui` | The client and server bundles build, and prints input counts | A module that is written but not wired (counts do not move) |
 | `pnpm check:webui-boundary` | The combined client/server build graph contains required entries and inputs within declared package roots; direct WebUI workspace imports use exported subpaths; the artifact integrity record matches current inputs and outputs | A retired source path, the terminal renderer, a private direct workspace import, a forbidden internal reference, or a stale/modified build artifact |
 | `pnpm test:webui-package` | Installs the candidate and checks startup and the browser bridge. On Windows, tests the automatically opened page, the manually opened launcher URL and the desktop host's handoff URL in separate browser profiles. From each home page it selects and cancels a foreground system dialog, then finds the new session under its chosen project both before and after reloading. | A broken entry, a background-only dialog, a dropped selection, a stale project list or a session that fails to persist |
@@ -153,6 +153,34 @@ asserts the bridge's refusal, so that capability difference is unpinned.
 
 See [`../browser-use/10-browser-core-integration.md`](../browser-use/10-browser-core-integration.md).
 
+### The Browser Use suites
+
+The Browser Use contracts in [`../browser-use/`](../browser-use/README.md) are exercised at several
+levels; a passing row must name the suite and the platform it ran on.
+
+| Suite | Level | What it proves |
+| --- | --- | --- |
+| `test/unit/browser-bridge-*.test.ts` (admission, pairing, registry, reconnect, session, upgrade, credential store, trusted extensions, CDP) | 1–2 | The bridge's decisions and wire handling with an in-memory store or injected runner: admission checks and refusals, installation-key proof, pairing lifecycle, target routing and ownership, reconnect ladder, and CDP frame validation. |
+| `test/unit/browser-bridge-adversarial.test.ts` | 2 | Against a real `ws` server and client: oversized and malformed frames close the socket while the host survives; a duplicate extension connection replaces the earlier session; a revocation during an in-flight action fails rather than hangs; one identity on both allowlists lands each browser on its own surface; a peer naming an unknown browser or proving another surface's key is refused; a second browser on a held surface is refused. |
+| `test/unit/browser-bridge-credential-secrecy.test.ts` | 2 | The whole pairing runs with console, both process streams and every host frame captured: the credential never appears in raw, base64, hex, decimal or object form, and never travels in the clear. The capture is checked against itself so a capture that found nothing cannot pass. |
+| `test/unit/browser-bridge-core-actions.test.ts` | 2 | The bridge routes core actions over its `cdp` frames with the extension as a **test double**: `inspect`/`click`/`type` semantics and stale-reference refusals are wired; a screenshot uses the pushed visible-tab frame and refuses a tab not in front with `browser_capability_denied`. This proves wiring, not a browser. |
+| `test/integration/browser-core-agent-actions.test.ts` | 5 — real Chromium, **fails** when Chrome is absent | The Agent's `inspect` → `click` → `type` path through the core against a real browser, and refusal of a reference recorded before navigation. Unlike the optional Chrome suites it does not skip. |
+| `test/integration/browser-use-real-input.test.ts`, `browser-panel-live-navigation.test.ts`, `workspace-browser-tab-acceptance.test.ts` | 5 — real isolated Chromium; skip when Chrome is absent | Input reaches the page and stale input is refused; real panel navigation across two origins; the tab model's Agent `open_tab`, person browsing alongside, per-tab/per-page generation fences, launcher URL and closing a web tab closes its page. |
+| `test/browser/browser-bridge-real-browser.spec.ts` | 5 — real Chrome and installed Edge, real extension | Handshake completes once the extension proves the installation key, and an unprovisioned extension is refused; the host reports no connected surface on refusal. Edge cases skip with a reason when Edge is absent. |
+| `test/browser/browser-bridge-real-external.spec.ts` | 5 — real Chrome and installed Edge, real extension and page | Text input reaches the page, the page's image frame reaches the host, a DevTools command in the allowed set answers, one outside it is refused, and an MV3 service-worker termination recovers. |
+| `test/browser/browser-bridge-real-packaged.spec.ts` | 5 — real Chrome and installed Edge, store-key identity | For each store: the id the browser assigns equals the id derived from the generated public key; the packaged host admits it through the store allowlist and refuses it when named only in the development allowlist. |
+
+The packaged entry and identity rules are in
+[`../browser-use/03-extension-admission.md`](../browser-use/03-extension-admission.md). What these
+suites do **not** establish: macOS and Windows credential-store forms (asserted through an injected
+runner, not executed on those platforms, and no macOS/Windows behavior was measured); a store
+submission (the identity key is generated per run because no store id exists yet); the Full CDP
+runtime gate against a real browser (the bridge allowlist is measured, the runtime switch is unit
+covered); the Agent's browser tools on the external bridged surfaces; or a real pairing through the
+installed package (the installed entry's admission is checked, while full pairing is exercised
+against a packaged host). `upload_files` on the bridge remains a capability difference with no test
+pinning its refusal; the restricted vocabulary is pinned by `test/unit/browser-restricted-commands.test.ts`.
+
 ### The scheduled-task suites
 
 Seven test files cover the surface at three levels, and the level decides what a claim about it may
@@ -249,6 +277,23 @@ evidence — not a marketplace download, a real zip fetch, or a live installatio
 claims a production-runtime-to-installed-plugin or live MCP journey. The action inventory records
 the supported action set, names the independent `readSkillPackageContent` operation, and marks
 `listSkillFiles`/`readSkillFile` as the reads a surface does not call yet.
+
+`plugin-detail.spec.mjs` pins the reference-shaped detail surface by geometry as well as screenshot:
+600 px wide, 46 px icon, 182 px showcase band, a 700–720 px height range and the Desktop showcase
+panel's padding/gap rules; its committed snapshot (`plugin-detail.spec.mjs-snapshots/`) is a
+regression baseline of this client, not a capture of the user's reference. A committed font subset
+can lack a glyph (for example U+8005 in `开发者`): verify the glyph with a host-font capture kept
+outside the repository, never by adding that capture to the tree. The 报告问题 header action is
+offered for official sources in both installed and uninstalled states and omitted when a detail has
+no feedback handler; `submitPluginFeedback` is one of the 51 actions in
+[`../reference/plugin-action-inventory.md`](../reference/plugin-action-inventory.md).
+
+`readSkillPackageContent` is a server-local read with the bounds in `reference/plugin-action-inventory.md`.
+`test/unit/skill-package-network.test.ts` is opt-in (`WEBUI_SKILL_PACKAGE_NETWORK_URL`): it answers
+`PACKAGE_UNREADABLE` when the production transport reached a real host, or `PRIVATE_ADDRESS` when
+the address guard refused a non-public resolution before opening a socket. Only the first outcome
+proves the production TLS handshake; the second proves the guard. A legitimate proxied network that
+maps public names into a private range is refused too, and no trusted-proxy allowance exists.
 
 The add Skill, create Agent, add MCP Server and Git repository import controls are clicked in the
 built browser suite. Those cases assert dialog semantics, full-viewport fixed overlay and centered

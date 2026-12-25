@@ -56,6 +56,7 @@ export {
 } from './history/durable-canonical-history-store.js';
 export {
   ADVISOR_TOOL_NAME,
+  ToolCatalogInconsistentError,
   buildLocalTurnToolCatalog,
   createLocalAgentCapabilitySelector,
   filterLocalTurnCapabilityInventory,

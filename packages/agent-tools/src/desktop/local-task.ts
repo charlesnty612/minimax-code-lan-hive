@@ -54,7 +54,7 @@ export class LocalTaskTool implements ToolImpl<
       const started = await this.adapter.startBackground(ctx, input, signal);
       if (started.status !== 'started' || !started.taskId) {
         const errorMessage = started.errorMessage ?? 'Local background task failed to start';
-        const text = `<task_error${taskIdAttribute(started.taskId)}${sessionIdAttribute(started.subSessionId)}${errorCodeAttribute(started.errorCode)}>${errorMessage}</task_error>`;
+        const text = `<task_error${taskIdAttribute(started.taskId)}${sessionIdAttribute(started.subSessionId)}${errorCodeAttribute(started.errorCode)}${retryableAttribute(started.retryable)}>${errorMessage}</task_error>`;
         const failedStart: ToolResult = {
           tool_name: LocalTaskToolDef.name,
           text,
@@ -67,10 +67,12 @@ export class LocalTaskTool implements ToolImpl<
             ...(started.subSessionId ? { sub_session_id: started.subSessionId } : {}),
             ...(started.subTurnId ? { sub_turn_id: started.subTurnId } : {}),
             ...(started.errorCode ? { error_code: started.errorCode } : {}),
+            ...(started.retryable === false ? { retryable: false } : {}),
           },
           isError: true,
         };
-        return started.errorCode === 'SUBAGENT_CONCURRENCY_LIMIT'
+        return started.errorCode === 'SUBAGENT_CONCURRENCY_LIMIT' ||
+          started.errorCode === 'tool_catalog_inconsistent'
           ? markToolRejection(failedStart, 'business')
           : failedStart;
       }
@@ -119,7 +121,7 @@ export class LocalTaskTool implements ToolImpl<
     });
     if (run.status !== 'succeeded') {
       const errorMessage = run.errorMessage ?? 'Agent task failed';
-      const text = `<task_error${taskIdAttribute(run.taskId)}${sessionIdAttribute(run.subSessionId)}${errorCodeAttribute(run.errorCode)}>\n${formatLocalTaskParentReport(
+      const text = `<task_error${taskIdAttribute(run.taskId)}${sessionIdAttribute(run.subSessionId)}${errorCodeAttribute(run.errorCode)}${retryableAttribute(run.retryable)}>\n${formatLocalTaskParentReport(
         {
           ...run,
           errorMessage,
@@ -143,11 +145,13 @@ export class LocalTaskTool implements ToolImpl<
           ...(run.verification ? { verification: run.verification } : {}),
           error_message: errorMessage,
           ...(run.errorCode ? { error_code: run.errorCode } : {}),
+          ...(run.retryable === false ? { retryable: false } : {}),
           ...savedPtcScriptDetails(run),
         },
         isError: true,
       };
-      return run.errorCode === 'SUBAGENT_CONCURRENCY_LIMIT'
+      return run.errorCode === 'SUBAGENT_CONCURRENCY_LIMIT' ||
+        run.errorCode === 'tool_catalog_inconsistent'
         ? markToolRejection(failedRun, 'business')
         : failedRun;
     }
@@ -219,6 +223,10 @@ function concurrencyAttributes(concurrency: LocalTaskBackgroundStartResult['conc
 
 function errorCodeAttribute(errorCode: string | undefined): string {
   return errorCode ? ` code="${escapeXmlAttribute(errorCode)}"` : '';
+}
+
+function retryableAttribute(retryable: boolean | undefined): string {
+  return retryable === false ? ' retryable="false"' : '';
 }
 
 function escapeXmlAttribute(value: string): string {

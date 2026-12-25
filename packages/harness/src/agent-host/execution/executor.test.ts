@@ -67,7 +67,7 @@ import {
   type LocalRuntimeTurnRunnerResult,
 } from './executor.js';
 import { LocalPluginHooks } from '../assembly/local-turn-plugin-hooks.js';
-import { readPtcTurnReminder } from './ptc/catalog.js';
+import { readPtcChildTools, readPtcTurnReminder } from './ptc/catalog.js';
 import { AutomaticContextCompactor } from '../../compaction/automatic-context-compactor.js';
 import { CHECKPOINT_SYSTEM_PROMPT } from '../../compaction/execution/checkpoint-prompt.js';
 import { fitsReminderInFinalRequest } from '../runner/reminder/reminder-admission.js';
@@ -1422,6 +1422,195 @@ describe('LocalRuntimeTurnExecutor PTC program Bash promotion', () => {
       ).execute({ ...input, assembly: { ...input.assembly, tools: catalog.tools } });
     },
   );
+});
+
+describe('LocalTurn tool catalog capability assembly', () => {
+  const catalogProfile = (
+    overrides: Partial<LocalTurnAgentProfileFacts> = {},
+  ): LocalTurnAgentProfileFacts => ({
+    trustedBuiltin: false,
+    surface: 'interactive',
+    capabilityCeiling: {
+      personaEnabled: true,
+      features: { mavis: true, delegation: true, webSearch: true },
+    },
+    ...overrides,
+  });
+  const catalogTool = (name: string, source: RuntimeTool['source'] = 'builtin'): RuntimeTool => ({
+    ...defineRuntimeTool({
+      name,
+      description: `${name} tool`,
+      schema: Type.Object({}),
+      execute: async () => ({
+        tool_name: name,
+        text: `${name} ok`,
+        content: [{ type: 'text' as const, text: `${name} ok` }],
+      }),
+    }),
+    source,
+  });
+  const buildCatalog = (input: {
+    readonly raw: readonly string[];
+    readonly ptc: boolean;
+    readonly selection?: readonly string[];
+    readonly disallowed?: readonly string[];
+    readonly profile?: Partial<LocalTurnAgentProfileFacts>;
+    readonly mcpEntries?: Parameters<typeof buildLocalTurnToolCatalog>[0]['sources']['mcpEntries'];
+    readonly capabilities?: NonNullable<Parameters<typeof buildLocalTurnToolCatalog>[0]['desktopCapabilities']>;
+    readonly promptBlocks?: Parameters<typeof buildLocalTurnToolCatalog>[0]['promptBlocks'];
+  }) => buildLocalTurnToolCatalog({
+    sessionId: 'session-1',
+    skillReceipts: new ManagedSkillReceipts(),
+    sources: {
+      nativeTools: input.raw.map((name) => catalogTool(name)),
+      mcpEntries: input.mcpEntries ?? [],
+      threadGoalTools: [],
+      cuRuntimeAvailable: false,
+    },
+    ...(input.capabilities ? { desktopCapabilities: input.capabilities } : {}),
+    ...(input.promptBlocks ? { promptBlocks: input.promptBlocks } : {}),
+    agentProfile: catalogProfile({
+      ...input.profile,
+      ...(input.selection === undefined && input.disallowed === undefined
+        ? {}
+        : {
+            configSelection: {
+              ...(input.selection === undefined ? {} : { tools: [...input.selection] }),
+              ...(input.disallowed === undefined ? {} : { disallowedTools: [...input.disallowed] }),
+            },
+          }),
+    }),
+    llmModel: { provider: 'provider', id: 'model', contextWindow: 100_000 },
+    env: {},
+    ptcEnabled: input.ptc,
+  });
+  const names = (catalog: ReturnType<typeof buildCatalog>) =>
+    catalog.tools.map((tool) => tool.def.name);
+  const children = (catalog: ReturnType<typeof buildCatalog>) =>
+    readPtcChildTools(catalog.tools)?.map((tool) => tool.def.name) ?? [];
+  const catalogError = (run: () => unknown): unknown => {
+    try {
+      run();
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  };
+
+  it('keeps an explicit empty selection empty with PTC off and on', () => {
+    for (const ptc of [false, true]) {
+      const catalog = buildCatalog({ raw: ['read', 'bash'], ptc, selection: [] });
+      expect(names(catalog)).toEqual([]);
+      expect(catalog.userPromptPrefix).not.toContain('run_code');
+      expect(catalog.userPromptPrefix).not.toContain('PTC is enabled');
+    }
+  });
+
+  it('keeps a skill-only selection without synthesizing run_code', () => {
+    for (const ptc of [false, true]) {
+      const catalog = buildCatalog({ raw: ['read', 'skill'], ptc, selection: ['skill'] });
+      expect(names(catalog)).toEqual(['skill']);
+      expect(children(catalog)).toEqual([]);
+      expect(catalog.userPromptPrefix).not.toContain('run_code');
+    }
+  });
+
+  it('rejects an explicitly disallowed run_code before dispatch when children exist', () => {
+    const error = catalogError(() =>
+      buildCatalog({
+        raw: ['read', 'bash'],
+        ptc: true,
+        selection: ['read', 'bash'],
+        disallowed: ['run_code'],
+      }),
+    );
+    expect(error).toMatchObject({ code: 'tool_catalog_inconsistent' });
+  });
+
+  it('rejects an untrusted run_code namesake on a PTC turn', () => {
+    const fake = catalogTool('run_code', 'configured');
+    const error = catalogError(() =>
+      buildCatalog({
+        raw: [],
+        ptc: true,
+        mcpEntries: [{ tool: fake, source: 'configured', serverName: 'fake' }],
+      }),
+    );
+    expect(error).toMatchObject({ code: 'tool_catalog_inconsistent' });
+    const native = buildCatalog({ raw: ['run_code'], ptc: false });
+    expect(names(native)).toContain('run_code');
+  });
+
+  it('retains a Worker allowlist under PTC and derives instructions from the final catalog', () => {
+    const profile: Partial<LocalTurnAgentProfileFacts> = {
+      trustedBuiltin: true,
+      canonicalRole: 'worker',
+      surface: 'task-child',
+    };
+    const workerOff = buildCatalog({
+      raw: ['read', 'bash', 'grep', 'write', 'skill'],
+      ptc: false,
+      selection: ['read', 'bash', 'skill'],
+      profile,
+    });
+    expect(names(workerOff)).toEqual(['read', 'bash', 'skill']);
+
+    const observed: Parameters<NonNullable<Parameters<typeof buildLocalTurnToolCatalog>[0]['promptBlocks']>>[0][] = [];
+    const workerOn = buildCatalog({
+      raw: ['read', 'bash', 'grep', 'write', 'skill'],
+      ptc: true,
+      selection: ['read', 'bash', 'skill'],
+      profile,
+      promptBlocks: (catalog) => {
+        observed.push(catalog);
+        return [];
+      },
+    });
+    expect(names(workerOn)).toEqual(['run_code', 'skill']);
+    expect(children(workerOn)).toEqual(['read', 'bash']);
+    expect(workerOn.userPromptPrefix).toContain('read, bash');
+    expect(workerOn.userPromptPrefix).not.toContain('grep');
+    expect(workerOn.userPromptPrefix).not.toContain('write');
+    expect(observed[0]?.tools.map((tool) => tool.def.name)).toEqual(['run_code', 'skill']);
+    expect(observed[0]?.childTools.map((tool) => tool.def.name)).toEqual(['read', 'bash']);
+  });
+
+  it('preserves native-mode allowlist filtering for miniapp while keeping MCP scope', () => {
+    const miniapp = catalogTool('miniapp', 'configured');
+    const mcpSearch = catalogTool('mcp__demo__search', 'configured');
+    const view = {
+      revision: 'rev-1',
+      plugins: [],
+      skills: [],
+      runtimeTools: [miniapp],
+      runtimeToolBindings: [
+        { kind: 'mcp' as const, source: 'miniapp', pluginName: 'miniapp', tool: miniapp },
+      ],
+    };
+    const mcpEntries = [{ tool: mcpSearch, source: 'configured' as const, serverName: 'demo' }];
+    const nativeOff = buildCatalog({
+      raw: ['read', 'skill'],
+      ptc: false,
+      selection: ['read'],
+      capabilities: view,
+      mcpEntries,
+    });
+    expect(names(nativeOff)).not.toContain('miniapp');
+    expect(names(nativeOff)).not.toContain('tool_search');
+    expect(names(nativeOff)).not.toContain('mcp_invoke');
+    expect(names(nativeOff)).toContain('read');
+
+    const nativeOn = buildCatalog({
+      raw: ['read', 'skill'],
+      ptc: true,
+      selection: ['read'],
+      capabilities: view,
+      mcpEntries,
+    });
+    expect(names(nativeOn)).toEqual(['run_code']);
+    expect(children(nativeOn)).toEqual(expect.arrayContaining(['read', 'mcp__demo__search']));
+    expect(names(nativeOn)).not.toContain('miniapp');
+  });
 });
 
 describe('LocalRuntimeTurnExecutor Plugin Agent roster', () => {

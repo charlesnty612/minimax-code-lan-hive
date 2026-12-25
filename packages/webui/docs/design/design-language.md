@@ -480,8 +480,9 @@ contract; `client/ui/page.tsx` implements it.
 ## Motion
 
 The client's motion is one vocabulary with four families, declared in `client/styles/motion.css` and
-recorded in `docs/design/motion-inventory.json`. A surface that moves says which family it belongs to
-instead of choosing a number.
+enforced by [`scripts/check-webui-motion.mjs`](../../../../scripts/check-webui-motion.mjs). The gate's
+validation data lives beside it in `scripts/lib/webui-motion.mjs`. A surface that moves says which
+family it belongs to instead of choosing a number.
 
 | Family | When | Tokens |
 | --- | --- | --- |
@@ -512,10 +513,13 @@ instead of choosing a number.
   once. A rule that hard-codes a duration escapes that block, which is one reason the inventory gate
   exists.
 - **Feature-owned motion is the exception and is named.** The approved ones are the account sign-in
-  success effect, the transcript's message entrance, turn-jump highlight and rose-loader art, and the
-  two feature stylesheets that carry them (`features/account/ui/account.css`,
-  `features/transcript/ui/transcript.css`). Static feature rotation, interaction transforms and smooth
-  scrolling are not approved anywhere.
+  success effect, the transcript's turn-jump highlight and rose-loader art, carried by
+  `features/account/ui/account.css`, `features/transcript/ui/transcript.css` and the shared
+  `ui/feedback.tsx` Lottie renderer. Static feature rotation, interaction transforms and smooth
+  scrolling are not approved anywhere. The reply-stream reveal glow in `styles/markdown.css` is a
+  recorded distinct effect: newly appended glyphs fade in once and settle back to inherited text
+  without moving; [`../client/transcript-rendering.md`](../client/transcript-rendering.md#streaming-reveal)
+  owns its timing and behavior.
 
 The home shell owns a decorative Canvas effect in `shell/HomeOctoCameo.tsx`. Blue-to-purple pixels
 grow from the middle of a large `MINIMAX CODE` wordmark along its letter shapes over six seconds.
@@ -536,13 +540,14 @@ The effect starts on entry, pauses while the document is hidden, follows the cur
 clears when reduced motion is requested or the home surface unmounts. This illustration has its
 own spatial timing rather than a control-feedback or loading duration.
 
-`pnpm check:webui-motion` compares the stylesheets and the inventory in both directions — a duration or
-`@keyframes` the inventory does not know fails, a recorded entry that has gone fails, and a value that
-claims a family while carrying another number fails — and rejects feature-owned timing declarations,
-raw motion utilities, `role="button"` on a hand-rolled control, `data-webui-motion` outside the shared
-components, native `<details>`, inline SVG animation, a `WebuiDialog` without an explicit `open` state,
-and an animation-engine import outside `ui/feedback.tsx`. It proves the vocabulary, not the rendered
-result: a passing gate is not evidence that anything animates correctly in a browser.
+`pnpm check:webui-motion` compares the stylesheets with the contract in
+`scripts/check-webui-motion.mjs` in both directions — a duration or `@keyframes` the contract does not
+know fails, a recorded entry that has gone fails, and a value that claims a family while carrying
+another number fails — and rejects feature-owned timing declarations, raw motion utilities,
+`role="button"` on a hand-rolled control, `data-webui-motion` outside the shared components, native
+`<details>`, inline SVG animation, a `WebuiDialog` without an explicit `open` state, and an
+animation-engine import outside `ui/feedback.tsx`. It proves the vocabulary, not the rendered result:
+a passing gate is not evidence that anything animates correctly in a browser.
 
 ## The eight families
 

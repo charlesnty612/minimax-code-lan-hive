@@ -10,6 +10,7 @@ import { persistLocalSubagentTaskTerminal } from '../background-task/terminal.js
 import { taskTurnId } from '../background-task/turn-id.js';
 import { logger } from '../common/logger.js';
 import type { LocalTaskRunnerHostWithSessionLookup } from './local-task-host.js';
+import { isDeterministicTaskFailureCode } from './local-task-input.js';
 
 /**
  * This process's claim on an activated append: the same claim `runner.ts` and
@@ -287,6 +288,8 @@ function toAppendRunResult(
     ...(result.status === 'completed'
       ? {}
       : { errorMessage: result.error ?? `Conversation turn ${result.status}` }),
+    ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+    ...(isDeterministicTaskFailureCode(result.errorCode) ? { retryable: false } : {}),
   };
 }
 

@@ -60,6 +60,20 @@ import type {
 /** The zero-parameter tool that forwards the conversation to the Session's advisor model. */
 export const ADVISOR_TOOL_NAME = 'advisor';
 
+/**
+ * A Turn's final tool catalog cannot be represented consistently. Raised
+ * before model dispatch so the failure is deterministic and carries a stable
+ * contract code for task-result propagation.
+ */
+export class ToolCatalogInconsistentError extends Error {
+  override readonly name = 'ToolCatalogInconsistentError';
+  readonly code = 'tool_catalog_inconsistent' as const;
+
+  constructor(message: string) {
+    super(message);
+  }
+}
+
 export interface LocalTurnRawToolSources {
   readonly nativeTools: readonly RuntimeTool[];
   readonly mcpEntries: readonly McpToolEntry[];
@@ -595,6 +609,11 @@ export function buildLocalTurnToolCatalog(
     ? nativeTools.map((tool) => merged.attributed?.get(tool) ?? tool)
     : nativeTools;
   const rules = input.sources.catalog;
+  if (ptc && merged.tools.some((tool) => tool.def.name === 'run_code')) {
+    throw new ToolCatalogInconsistentError(
+      "Tool catalog contains an untrusted 'run_code' tool on a PTC turn.",
+    );
+  }
   const catalog = resolvedTurnCatalog(merged.tools, ptc, {
     trustedNativeTools,
     input,
@@ -615,24 +634,41 @@ export function buildLocalTurnToolCatalog(
         }),
     },
   });
-  // A disclosure tool (`mcp_invoke`) or a host capability tool (`miniapp`) is
-  // added after the per-turn filter. An explicit tool allow list, including the
-  // empty list that means "no tools", still has to bound the final table.
+  const trustedRunCode = catalog.trustedRunCode;
+  if (
+    trustedRunCode &&
+    inventory.selector.deniesTool('run_code') &&
+    catalog.hasAccessibleChildTools
+  ) {
+    throw new ToolCatalogInconsistentError(
+      "PTC turn requires the trusted generated 'run_code' tool, but it is explicitly disallowed.",
+    );
+  }
   const explicitToolSelection =
     input.agentProfile?.configSelection?.tools !== undefined;
-  const finalTools = explicitToolSelection
-    ? catalog.tools.filter((tool) => inventory.selector.allowsTool(tool.def.name))
-    : catalog.tools;
+  const keepRunCode =
+    trustedRunCode !== undefined &&
+    !inventory.selector.deniesTool('run_code') &&
+    (inventory.selector.allowsTool('run_code') || catalog.hasAccessibleChildTools);
+  const finalTools = catalog.tools.flatMap((tool) => {
+    if (tool === trustedRunCode) return keepRunCode ? [tool] : [];
+    if (!explicitToolSelection) return [tool];
+    return inventory.selector.allowsTool(tool.def.name) ? [tool] : [];
+  });
+  assertConsistentToolNames(finalTools, 'final tool catalog');
+  const childTools = keepRunCode ? catalog.childTools : [];
+  const reminder = keepRunCode ? catalog.reminder : '';
+  const hasToolSearch = finalTools.some((tool) => tool.def.name === 'tool_search');
   return {
     tools: finalTools,
     gatedNativeTools: nativeTools,
     userPromptPrefix: renderUserPromptPrefix(
       [
         merged.reminder,
-        catalog.reminder,
-        ...hostPromptBlocks(input.promptBlocks, catalog),
+        reminder,
+        ...hostPromptBlocks(input.promptBlocks, { tools: finalTools, childTools }),
         // Tool changes within the prefix window: announced here, appended to history.
-        input.commitWindow === false
+        input.commitWindow === false || !hasToolSearch
           ? undefined
           : readToolSearchTurnFacts(merged.tools)?.windowUpdate,
       ]
@@ -641,8 +677,28 @@ export function buildLocalTurnToolCatalog(
       merged.plan,
       options,
       { ptc, builtinToolNames: deferredBuiltinToolNames(merged.plan) },
+      hasToolSearch,
     ),
   };
+}
+
+function assertConsistentToolNames(
+  tools: readonly RuntimeTool[],
+  label: string,
+): void {
+  const names = new Set<string>();
+  for (const tool of tools) {
+    const name = normalizedSelectorName(tool.def.name);
+    if (!name) {
+      throw new ToolCatalogInconsistentError(`${label} contains a tool without a name.`);
+    }
+    if (names.has(name)) {
+      throw new ToolCatalogInconsistentError(
+        `${label} contains duplicate tool name '${tool.def.name}'.`,
+      );
+    }
+    names.add(name);
+  }
 }
 
 function hostPromptBlocks(
@@ -697,9 +753,14 @@ function renderUserPromptPrefix(
   plan: McpDisclosurePlan,
   options: McpDisclosureOptions,
   hintOptions: Parameters<typeof renderMcpToolSearchHintBlock>[0],
+  hasToolSearch: boolean,
 ): string {
   const hint =
-    options.systemHint && plan.deferred && plan.deferredRegistry.size > 0 && !options.catalog;
+    hasToolSearch &&
+    options.systemHint &&
+    plan.deferred &&
+    plan.deferredRegistry.size > 0 &&
+    !options.catalog;
   return [reminder, hint ? renderMcpToolSearchHintBlock(hintOptions) : '']
     .filter(Boolean)
     .join('\n\n');
@@ -780,6 +841,8 @@ export interface LocalAgentCapabilitySelector {
     hostAlias?: string,
     options?: { featureOwned?: boolean; pluginTool?: boolean },
   ): boolean;
+  /** True only when `disallowedTools` explicitly names this tool. */
+  deniesTool(name: string): boolean;
   allowsMcpServer(serverName: string | undefined): boolean;
 }
 
@@ -976,6 +1039,9 @@ export function createLocalAgentCapabilitySelector(
           !allowedTools ||
           names.some((candidate) => allowedTools.has(candidate)))
       );
+    },
+    deniesTool(name) {
+      return blockedTools.has(normalizedSelectorName(name));
     },
     allowsMcpServer(serverName) {
       if (!allowedMcpServers) return true;

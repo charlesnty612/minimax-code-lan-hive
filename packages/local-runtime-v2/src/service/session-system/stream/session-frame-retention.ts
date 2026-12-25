@@ -19,6 +19,7 @@ export interface RetainedSessionFrame {
 interface MessageSignal {
   readonly groupId?: string;
   readonly completedIds: readonly string[];
+  readonly streaming: boolean;
 }
 
 interface ActiveMessageGroup {
@@ -38,11 +39,27 @@ export class SessionFrameRetention {
 
   classify(frame: UnsequencedSessionFrame): RetainedSessionFrame {
     const signal = messageSignal(frame);
-    this.activate(signal.groupId, frame.turnId);
+    if (signal.streaming) this.activate(signal.groupId, frame.turnId);
     signal.completedIds.forEach((id) => this.completed.add(id));
+    if (!signal.streaming && this.active && signal.completedIds.includes(this.active.id)) {
+      this.completed.add(this.active.id);
+      this.active = undefined;
+    }
+    if (frame.kind === 'messages-replaced' && this.active) {
+      this.completed.add(this.active.id);
+      this.active = undefined;
+    }
     const messageGroupId = signal.groupId ?? this.activeForTurn(frame.turnId);
     if (messageGroupId && isCompletionBoundary(frame)) {
       this.completed.add(messageGroupId);
+    }
+    if (
+      frame.kind === 'turn-terminal' &&
+      this.active &&
+      (!frame.turnId || !this.active.turnId || frame.turnId === this.active.turnId)
+    ) {
+      this.completed.add(this.active.id);
+      this.active = undefined;
     }
     return {
       frame,
@@ -121,20 +138,21 @@ function messageSignal(frame: UnsequencedSessionFrame): MessageSignal {
       return {
         groupId: chunkId,
         completedIds: chunk?.['finish'] === true ? [chunkId] : [],
+        streaming: true,
       };
     }
     const message = parseRecord(data?.['agent_message']);
     const messageId = readString(message, 'msg_id');
-    if (messageId) return { groupId: messageId, completedIds: [messageId] };
+    if (messageId) return { groupId: messageId, completedIds: [messageId], streaming: true };
   }
   if (isHistoryBoundary(frame)) {
     const messageIds =
       frame.kind === 'messages-rewound'
         ? recordStringArray(data, 'messageIds')
         : frameMessageIds(data);
-    return { groupId: messageIds.at(-1), completedIds: messageIds };
+    return { groupId: messageIds.at(-1), completedIds: messageIds, streaming: false };
   }
-  return { completedIds: [] };
+  return { completedIds: [], streaming: false };
 }
 
 function groupSpans(frames: readonly RetainedSessionFrame[]): MessageGroupSpan[] {

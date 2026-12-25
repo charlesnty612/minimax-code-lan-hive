@@ -44,6 +44,7 @@ import { WebuiProgressOverviewPanel } from "../features/workspace/ui/WorkspacePr
 import {
   getWorkspacePanelSessionState,
   reduceWorkspacePanelSessionState,
+  resolveWebuiWorkspaceActivityPath,
   setWorkspaceSessionProgressPanelOpen,
   type WorkspacePanelSessionStates,
 } from "../features/workspace/projection/workspace-panel-state.js";
@@ -61,7 +62,10 @@ import {
   type WebuiShellSurfaceCommand,
 } from "../features/shell/projection/shell-surface.js";
 import { formatUsageResetLabel } from "../features/account/projection/usage.public.js";
-import { PluginCatalogue } from "../features/plugins/ui/PluginCatalogue.js";
+import {
+  PluginCatalogue,
+  type PluginCatalogueNavigationRequest,
+} from "../features/plugins/ui/PluginCatalogue.js";
 import { WebuiComposer } from "../features/composer/ui/WebuiComposer.js";
 import {
   answerWebuiComposerRequest,
@@ -69,7 +73,10 @@ import {
 } from "../features/extension/application/composer-port.js";
 import { WebuiExternalDeletionNotice } from "../features/sessions/ui/ExternalDeletionDraftNotice.public.js";
 import { McpAuthNotice } from "../features/plugins/ui/McpAuthNotice.public.js";
-import { WebuiReplyTranscript } from "../features/reply-stream/ui/ReplyTranscript.public.js";
+import {
+  WebuiReplyTranscript,
+  type ResolveActivityResource,
+} from "../features/reply-stream/ui/ReplyTranscript.public.js";
 import { SessionRailRegion } from "../features/sessions/ui/SessionRailRegion.js";
 import { useSessionRailState } from "../features/sessions/bindings/use-session-rail-state.js";
 import { selectWebuiSessionAgentName, selectWebuiSessionLookups } from "../features/sessions/projection/session-lookups.js";
@@ -213,6 +220,27 @@ function requireApplication(
   return application;
 }
 
+function readActivityIdentifier(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f]/u.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function readActivityExternalUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f]/u.test(trimmed)) return undefined;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (!url.hostname || url.username || url.password) return undefined;
+    return trimmed;
+  } catch {
+    return undefined;
+  }
+}
+
 export function WebuiClientFoundationApp(
   props: WebuiClientFoundationAppProps,
 ): ReactElement {
@@ -351,12 +379,23 @@ export function WebuiClientFoundationApp(
   // conversation rather than floating above it, so the rail stays the only way
   // back out of it — every conversation navigation has to return here.
   const [shellSurface, setShellSurface] = useState(initialWebuiShellSurface);
+  const [pluginNavigationRequest, setPluginNavigationRequest] = useState<
+    PluginCatalogueNavigationRequest | undefined
+  >(undefined);
+  const [schedulingFocusId, setSchedulingFocusId] = useState<string | undefined>(undefined);
+  const [spaceFocusId, setSpaceFocusId] = useState<string | undefined>(undefined);
+  const clearPluginNavigationRequest = useCallback(
+    () => setPluginNavigationRequest(undefined),
+    [],
+  );
   const [preparationConnector, setPreparationConnector] = useState<{ pluginName: string; provider: string }>();
   const dispatchShellSurface = useCallback((command: WebuiShellSurfaceCommand) => {
     setShellSurface((current) => reduceWebuiShellSurface(current, command));
   }, []);
   const [selectedSessionId, setSelectedSessionId] =
     useSelectedSessionId(locationHash);
+  const selectedSessionIdRef = useRef(selectedSessionId);
+  selectedSessionIdRef.current = selectedSessionId;
   /**
    * Selecting a session is ONE action.
    *
@@ -791,7 +830,10 @@ export function WebuiClientFoundationApp(
    */
   const schedulingOpen = isSchedulingSurface(shellSurface);
   const openScheduling = useCallback(
-    () => dispatchShellSurface({ type: "open-scheduling" }),
+    () => {
+      setSchedulingFocusId(undefined);
+      dispatchShellSurface({ type: "open-scheduling" });
+    },
     [dispatchShellSurface],
   );
   const remoteOpen = isRemoteSurface(shellSurface);
@@ -800,6 +842,14 @@ export function WebuiClientFoundationApp(
     [dispatchShellSurface],
   );
   const spaceOpen = isSpaceSurface(shellSurface);
+  const openSpace = useCallback(
+    () => {
+      setSpaceFocusId(undefined);
+      application.spaceOwner.dismissError();
+      dispatchShellSurface({ type: "open-space" });
+    },
+    [application.spaceOwner, dispatchShellSurface],
+  );
   const appsOpen = isAppsSurface(shellSurface);
   const appsMode = webuiAppsSurfaceMode(shellSurface);
   const openApps = useCallback(
@@ -811,6 +861,7 @@ export function WebuiClientFoundationApp(
     [dispatchShellSurface],
   );
   const openPluginManagement = useCallback((area: WebuiPluginManagementArea) => {
+    setPluginNavigationRequest(undefined);
     dispatchShellSurface({ type: "open-plugin-management", area });
   }, [dispatchShellSurface]);
   // The panel/tab state belongs to the workspace business: the shell reads the
@@ -1226,11 +1277,11 @@ export function WebuiClientFoundationApp(
           return opened;
         case "plugins":
           closeOverlay();
-          dispatchShellSurface({ type: "open-plugin-management", area: "plugins" });
+          openPluginManagement("plugins");
           return opened;
         case "schedule":
           closeOverlay();
-          dispatchShellSurface({ type: "open-scheduling" });
+          openScheduling();
           return opened;
         case "settings":
           setSettingsOverlay({ open: true, initialTab: "general" });
@@ -1245,7 +1296,7 @@ export function WebuiClientFoundationApp(
           return opened;
       }
     },
-    [dispatchShellSurface, knownSession, selectSession],
+    [dispatchShellSurface, knownSession, openPluginManagement, openScheduling, selectSession],
   );
   const [pendingMiniAppFileOpen, setPendingMiniAppFileOpen] = useState<{
     readonly revision: number;
@@ -1470,6 +1521,285 @@ export function WebuiClientFoundationApp(
       testId: "miniapp-open-unavailable",
     });
   }, [miniAppWorkflows, selectedSessionId, showToast]);
+  const openActivityExternalUrl = useCallback((href: string): void => {
+    if (typeof window === "undefined") {
+      showToast({
+        tone: "error",
+        message: "当前环境无法打开外部链接。",
+        testId: "activity-resource-open-failed",
+      });
+      return;
+    }
+    const opened = window.open("", "_blank");
+    if (!opened) {
+      showToast({
+        tone: "error",
+        message: "无法打开链接，请允许浏览器弹出窗口。",
+        testId: "activity-resource-open-failed",
+      });
+      return;
+    }
+    try {
+      opened.opener = null;
+      opened.location.href = href;
+    } catch {
+      opened.close();
+      showToast({
+        tone: "error",
+        message: "无法打开链接，请重试。",
+        testId: "activity-resource-open-failed",
+      });
+    }
+  }, [showToast]);
+  const resolveActivityResource = useCallback<ResolveActivityResource>(
+    (resource, context) => {
+      const sessionId = readActivityIdentifier(context.sessionId);
+      if (!sessionId || !selectedSessionId || sessionId !== selectedSessionId) {
+        return undefined;
+      }
+      const workspaceDir =
+        readActivityIdentifier(selectedSession?.workspaceDir) ??
+        readActivityIdentifier(context.workspaceDir);
+      const isCurrentSession = (): boolean => selectedSessionIdRef.current === sessionId;
+      switch (resource.kind) {
+        case "file": {
+          if (!workspaceDir) return undefined;
+          const target = resolveWebuiWorkspaceActivityPath({
+            resource: "file",
+            path: resource.path,
+            workspaceDir,
+            ...(resource.lineStart !== undefined ? { lineStart: resource.lineStart } : {}),
+            ...(resource.lineEnd !== undefined ? { lineEnd: resource.lineEnd } : {}),
+          });
+          if (!target) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            dispatchWorkspacePanel({
+              type: "open-file",
+              sessionId,
+              workspaceDir,
+              path: target.path,
+              ...(target.lineStart !== undefined ? { lineStart: target.lineStart } : {}),
+              ...(target.lineEnd !== undefined ? { lineEnd: target.lineEnd } : {}),
+            });
+          };
+        }
+        case "directory": {
+          if (!workspaceDir) return undefined;
+          const target = resolveWebuiWorkspaceActivityPath({
+            resource: "directory",
+            path: resource.path,
+            workspaceDir,
+          });
+          if (!target) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            dispatchWorkspacePanel({
+              type: "open-primary-view",
+              kind: "files",
+              sessionId,
+              workspaceDir,
+              ...(target.path ? { selectedPath: target.path } : {}),
+            });
+          };
+        }
+        case "diff": {
+          if (!workspaceDir) return undefined;
+          const target = resolveWebuiWorkspaceActivityPath({
+            resource: "diff",
+            path: resource.path,
+            workspaceDir,
+          });
+          if (!target) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            dispatchWorkspacePanel({
+              type: "open-workspace-review",
+              sessionId,
+              workspaceDir,
+              selectedPath: target.path,
+            });
+          };
+        }
+        case "url": {
+          const href = readActivityExternalUrl(resource.url);
+          if (!href) return undefined;
+          return () => openActivityExternalUrl(href);
+        }
+        case "session": {
+          const targetSessionId = readActivityIdentifier(resource.sessionId);
+          if (!targetSessionId || !knownSession(targetSessionId)) return undefined;
+          return () => {
+            dispatchShellSurface({ type: "show-conversation" });
+            selectSession(targetSessionId);
+          };
+        }
+        case "skill": {
+          const skillName = readActivityIdentifier(resource.name);
+          if (!skillName) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            setPluginNavigationRequest({ kind: "skill", id: skillName });
+            dispatchShellSurface({ type: "open-plugin-management", area: "skills" });
+          };
+        }
+        case "plugin": {
+          const pluginId = readActivityIdentifier(resource.id);
+          if (!pluginId) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            setPluginNavigationRequest({ kind: "plugin", id: pluginId });
+            dispatchShellSurface({ type: "open-plugin-management", area: "plugins" });
+          };
+        }
+        case "schedule": {
+          const scheduleId = readActivityIdentifier(resource.id);
+          if (!scheduleId) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            setSchedulingFocusId(scheduleId);
+            dispatchShellSurface({ type: "open-scheduling" });
+          };
+        }
+        case "space": {
+          const nodeId = readActivityIdentifier(resource.id);
+          if (!nodeId) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            setSpaceFocusId(nodeId);
+            dispatchShellSurface({ type: "open-space" });
+          };
+        }
+        case "miniapp": {
+          const pluginId = readActivityIdentifier(resource.id);
+          if (!pluginId || !miniAppWorkflows.available) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            const openValidated = (): void => {
+              if (!isCurrentSession()) return;
+              const row = miniAppWorkflows.getSnapshot().listing.rows.find(
+                (candidate) => candidate.pluginId === pluginId,
+              );
+              if (!row || !row.enabled) {
+                showToast({
+                  tone: "error",
+                  message: row && !row.enabled ? "该应用已停用，无法打开。" : "未找到可打开的应用。",
+                  testId: "activity-resource-miniapp-unavailable",
+                });
+                return;
+              }
+              openMiniAppFromApps(pluginId);
+            };
+            const listing = miniAppWorkflows.getSnapshot().listing;
+            if (listing.rows.some((candidate) => candidate.pluginId === pluginId)) {
+              openValidated();
+              return;
+            }
+            void miniAppWorkflows.loadListing().then(
+              () => openValidated(),
+              (error: unknown) => {
+                if (!isCurrentSession()) return;
+                showToast({
+                  tone: "error",
+                  message: error instanceof Error ? error.message : "无法读取应用列表。",
+                  testId: "activity-resource-miniapp-unavailable",
+                });
+              },
+            );
+          };
+        }
+        case "browser": {
+          const targetId = readActivityIdentifier(resource.id);
+          if (!targetId) return undefined;
+          const matches = workspacePanel.tabs.filter(
+            (tab) =>
+              tab.content.kind === "web" &&
+              (tab.content.target.targetId === targetId ||
+                tab.content.target.browserId === targetId),
+          );
+          if (matches.length !== 1) return undefined;
+          const tabId = matches[0]!.id;
+          return () => {
+            if (!isCurrentSession()) return;
+            const stillOpen = workspacePanelOwner
+              .stateFor(sessionId)
+              .workspacePanel.tabs.some((tab) => tab.id === tabId);
+            if (!stillOpen) {
+              showToast({
+                tone: "error",
+                message: "对应的浏览器标签页已关闭。",
+                testId: "activity-resource-open-failed",
+              });
+              return;
+            }
+            dispatchWorkspacePanel({ type: "select-tab", tabId });
+          };
+        }
+        case "terminal": {
+          const terminalId = readActivityIdentifier(resource.id);
+          if (!terminalId) return undefined;
+          return () => {
+            if (!isCurrentSession()) return;
+            const activate = (): void => {
+              if (!isCurrentSession()) return;
+              const record = terminalOwner
+                .getSnapshot()
+                .terminals.find((entry) => entry.terminalId === terminalId);
+              const tabId = record?.workspaceTabId;
+              const stillOpen = tabId !== undefined && workspacePanelOwner
+                .stateFor(sessionId)
+                .workspacePanel.tabs.some((tab) => tab.id === tabId);
+              if (tabId === undefined || !stillOpen) {
+                showToast({
+                  tone: "error",
+                  message: "未找到对应的终端会话，可能已关闭。",
+                  testId: "activity-resource-open-failed",
+                });
+                return;
+              }
+              dispatchWorkspacePanel({ type: "select-tab", tabId });
+            };
+            if (terminalOwner.getSnapshot().terminals.some((entry) => entry.terminalId === terminalId)) {
+              activate();
+              return;
+            }
+            void terminalOwner.refresh().then(
+              activate,
+              () => {
+                if (!isCurrentSession()) return;
+                showToast({
+                  tone: "error",
+                  message: "无法读取终端列表。",
+                  testId: "activity-resource-open-failed",
+                });
+              },
+            );
+          };
+        }
+        case "plan":
+        case "task":
+        case "goal":
+        case "memory":
+        case "authorization":
+          return undefined;
+      }
+    },
+    [
+      dispatchShellSurface,
+      dispatchWorkspacePanel,
+      knownSession,
+      miniAppWorkflows,
+      openActivityExternalUrl,
+      openMiniAppFromApps,
+      terminalOwner,
+      workspacePanelOwner,
+      selectedSession?.workspaceDir,
+      selectedSessionId,
+      selectSession,
+      showToast,
+      workspacePanel.tabs,
+    ],
+  );
 
   return (
     <>
@@ -1548,7 +1878,7 @@ export function WebuiClientFoundationApp(
               spaceOpen={spaceOpen}
               openSpace={() => {
                 setRailDrawerOpen(false);
-                dispatchShellSurface({ type: "open-space" });
+                openSpace();
               }}
               appsOpen={appsOpen}
               openApps={openApps}
@@ -1641,6 +1971,7 @@ export function WebuiClientFoundationApp(
                   owner={application.schedulingOwner}
                   nowMs={activityNow}
                   {...(selectedAgentName === undefined ? {} : { agentName: selectedAgentName })}
+                  {...(schedulingFocusId === undefined ? {} : { focusTaskId: schedulingFocusId })}
                   onClose={() => dispatchShellSurface({ type: "show-conversation" })}
                   onOpenSession={(sessionId) => {
                     // Opening the session a run produced is an ordinary rail navigation: it also
@@ -1654,6 +1985,7 @@ export function WebuiClientFoundationApp(
               ? <WebuiZoneBoundary zone="space">
                 <SpacePage
                   owner={application.spaceOwner}
+                  {...(spaceFocusId === undefined ? {} : { focusNodeId: spaceFocusId })}
                   onClose={() => dispatchShellSurface({ type: "show-conversation" })}
                 />
               </WebuiZoneBoundary>
@@ -1663,6 +1995,8 @@ export function WebuiClientFoundationApp(
               /></WebuiZoneBoundary>
               : pluginManagementArea ? <WebuiZoneBoundary zone="plugins"><PluginCatalogue
                 initialArea={pluginManagementArea}
+                {...(pluginNavigationRequest === undefined ? {} : { navigationRequest: pluginNavigationRequest })}
+                onNavigationRequestHandled={clearPluginNavigationRequest}
                 selectedSessionId={selectedSessionId}
                 pinnedAgentNames={pinnedAgentNames}
                 canPinAgents={sidebarRuntimeAvailable}
@@ -1894,6 +2228,7 @@ export function WebuiClientFoundationApp(
                   transcriptCommands={transcriptCommandsWithForkNavigation}
                   answerPlanBuild={planReviewWorkflow.answerPlanBuild}
                   onOpenPlanFile={openTranscriptPlanFile}
+                  resolveActivityResource={resolveActivityResource}
                 /></WebuiZoneBoundary></div> : null}
               </>}
               progressPanel={progressPanelContent}

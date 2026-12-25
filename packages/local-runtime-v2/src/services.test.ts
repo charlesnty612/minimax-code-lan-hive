@@ -37,6 +37,9 @@ import {
   type CreateRuntimeServicesOptions,
   type RuntimeServices,
 } from "./services.js";
+import type { MessageReplayResult } from "./service/session-system/messages/index.js";
+import type { SessionFrame } from "./service/session-system/stream/session-frame.js";
+import { SessionStreamService } from "./service/session-system/stream/session-stream-service.js";
 
 type QueueClassifier = NonNullable<
   InitializeTurnSystemOptions["classifyQueuedItem"]
@@ -526,6 +529,337 @@ const mocked = vi.hoisted(() => {
       custom_provider: { "openai-work": {} },
     },
   };
+});
+
+describe("SessionStreamService active-message recovery", () => {
+  const sessionId = "stream-recovery-session";
+  const lifecycle = {
+    msg_id: "subagent-execution:child-1:turn-child:started",
+    msg_type: 3,
+    role: "assistant",
+    msg_content: JSON.stringify({
+      eventType: "subagent.execution",
+      parent_session_id: sessionId,
+      child_session_id: "child-1",
+      turn_id: "turn-child",
+      agent_name: "worker",
+      status: "started",
+    }),
+  };
+
+  function chunkData(
+    msgId: string,
+    turnId: string,
+    fields: Record<string, unknown>,
+  ): string {
+    return JSON.stringify({
+      type: 6,
+      agent_message_chunk: {
+        msg_id: msgId,
+        turn_id: turnId,
+        role: "assistant",
+        ...fields,
+      },
+    });
+  }
+
+  function writeChunk(
+    service: SessionStreamService,
+    identity: string,
+    msgId: string,
+    turnId: string,
+    fields: Record<string, unknown>,
+  ): void {
+    service.write({
+      identity,
+      sessionId,
+      kind: "runtime-event",
+      turnId,
+      data: chunkData(msgId, turnId, fields),
+    });
+  }
+
+  function writeLifecycleCommit(
+    service: SessionStreamService,
+    identity: string,
+    message: Record<string, unknown> = lifecycle,
+  ): void {
+    service.write({
+      identity,
+      sessionId,
+      kind: "message-committed",
+      data: { messages: [message] },
+    });
+  }
+
+  async function drain(
+    service: SessionStreamService,
+    input: { readonly afterMsgId?: string; readonly waitForTerminal?: boolean },
+  ): Promise<SessionFrame[]> {
+    const iterator = service.resume({
+      sessionId,
+      ...(input.afterMsgId ? { afterMsgId: input.afterMsgId } : {}),
+      waitForTerminal: input.waitForTerminal ?? false,
+    });
+    const frames: SessionFrame[] = [];
+    for (let step = 0; step < 50; step += 1) {
+      const result = await iterator.next();
+      if (result.done) return frames;
+      frames.push(result.value);
+    }
+    throw new Error("resume iterator did not finish");
+  }
+
+  it("recovers original streamed chunks skipped by an unrelated commit in cursor order", async () => {
+    const service = new SessionStreamService({
+      messages: {
+        listAfter: async () => ({ status: "ok", messages: [lifecycle] }),
+      },
+    });
+    writeChunk(service, "chunk-1", "msg-a", "turn-1", {
+      msg_content: "Hello ",
+      thinking_content: "planning",
+    });
+    writeChunk(service, "chunk-2", "msg-a", "turn-1", {
+      tool_calls: [
+        {
+          tool_name: "bash",
+          tool_call_id: "call-1",
+          tool_call_status: 1,
+        },
+      ],
+    });
+    writeLifecycleCommit(service, "lifecycle-commit-1");
+    writeChunk(service, "chunk-3", "msg-a", "turn-1", {
+      msg_content: "world",
+      tool_calls: [
+        {
+          tool_name: "bash",
+          tool_call_id: "call-1",
+          tool_call_status: 2,
+          tool_call_result_data: "ok",
+        },
+      ],
+    });
+
+    const frames = await drain(service, { afterMsgId: "anchor-1" });
+    expect(frames.map((frame) => frame.identity)).toEqual([
+      "chunk-1",
+      "chunk-2",
+      `durable:${lifecycle.msg_id}`,
+      "chunk-3",
+    ]);
+    expect(frames.every((frame) => typeof frame.cursor === "string" && frame.cursor.length > 0)).toBe(true);
+    expect(frames[0]?.data).toBe(
+      chunkData("msg-a", "turn-1", {
+        msg_content: "Hello ",
+        thinking_content: "planning",
+      }),
+    );
+    expect(frames[1]?.data).toBe(
+      chunkData("msg-a", "turn-1", {
+        tool_calls: [
+          {
+            tool_name: "bash",
+            tool_call_id: "call-1",
+            tool_call_status: 1,
+          },
+        ],
+      }),
+    );
+    expect(frames[3]?.data).toBe(
+      chunkData("msg-a", "turn-1", {
+        msg_content: "world",
+        tool_calls: [
+          {
+            tool_name: "bash",
+            tool_call_id: "call-1",
+            tool_call_status: 2,
+            tool_call_result_data: "ok",
+          },
+        ],
+      }),
+    );
+    expect(frames.filter((frame) => frame.kind === "durable-message")).toHaveLength(1);
+  });
+
+  it("does not replay stream chunks for a message already committed in durable history", async () => {
+    const service = new SessionStreamService({
+      messages: {
+        listAfter: async () => ({
+          status: "ok",
+          messages: [
+            {
+              msg_id: "msg-a",
+              role: "assistant",
+              turnId: "turn-1",
+              msg_type: 1,
+              msg_content: "Hello world",
+            },
+            lifecycle,
+          ],
+        }),
+      },
+    });
+    writeChunk(service, "chunk-before", "msg-a", "turn-1", {
+      msg_content: "Hello ",
+    });
+    writeLifecycleCommit(service, "lifecycle-commit-1");
+    writeChunk(service, "chunk-after", "msg-a", "turn-1", {
+      msg_content: "world",
+    });
+
+    const frames = await drain(service, { afterMsgId: "anchor-1" });
+    expect(frames.map((frame) => frame.identity)).toEqual([
+      "durable:msg-a",
+      `durable:${lifecycle.msg_id}`,
+    ]);
+  });
+
+  it("does not revive a terminated turn or a rewound message", async () => {
+    const service = new SessionStreamService({
+      messages: { listAfter: async () => ({ status: "ok", messages: [] }) },
+    });
+    writeChunk(service, "old-chunk", "msg-old", "turn-1", { msg_content: "old" });
+    service.write({
+      identity: "terminal-turn-1",
+      sessionId,
+      kind: "turn-terminal",
+      turnId: "turn-1",
+      data: { status: "failed" },
+    });
+    writeChunk(service, "new-chunk", "msg-new", "turn-2", { msg_content: "new" });
+    writeChunk(service, "rewound-chunk", "msg-rewound", "turn-2", {
+      msg_content: "rewound",
+    });
+    service.write({
+      identity: "rewind-msg-rewound",
+      sessionId,
+      kind: "messages-rewound",
+      turnId: "turn-2",
+      data: { messageIds: ["msg-rewound"] },
+    });
+    writeChunk(service, "keep-chunk", "msg-keep", "turn-2", { msg_content: "keep" });
+
+    const frames = await drain(service, { afterMsgId: "anchor-1" });
+    expect(frames.map((frame) => frame.identity)).toEqual([
+      "new-chunk",
+      "keep-chunk",
+    ]);
+  });
+
+  it("recovers evicted uncommitted stream frames within the ring budget", async () => {
+    const service = new SessionStreamService({
+      messages: { listAfter: async () => ({ status: "ok", messages: [] }) },
+      ring: { maxItems: 2 },
+    });
+    writeChunk(service, "chunk-1", "msg-a", "turn-1", { msg_content: "a" });
+    writeChunk(service, "chunk-2", "msg-a", "turn-1", { msg_content: "b" });
+    writeChunk(service, "chunk-3", "msg-a", "turn-1", { msg_content: "c" });
+
+    const frames = await drain(service, { afterMsgId: "anchor-1" });
+    expect(frames.map((frame) => frame.identity)).toEqual([
+      "chunk-1",
+      "chunk-2",
+      "chunk-3",
+    ]);
+  });
+
+  it("preserves original chunk order across several unrelated commits", async () => {
+    const lifecycle2 = {
+      ...lifecycle,
+      msg_id: "subagent-execution:child-1:turn-child:terminal",
+      msg_content: JSON.stringify({
+        ...JSON.parse(lifecycle.msg_content),
+        status: "completed",
+      }),
+    };
+    const service = new SessionStreamService({
+      messages: {
+        listAfter: async () => ({
+          status: "ok",
+          messages: [lifecycle, lifecycle2],
+        }),
+      },
+    });
+    writeChunk(service, "chunk-1", "msg-a", "turn-1", { msg_content: "one " });
+    writeLifecycleCommit(service, "lifecycle-commit-1");
+    writeChunk(service, "chunk-2", "msg-a", "turn-1", { msg_content: "two " });
+    writeLifecycleCommit(service, "lifecycle-commit-2", lifecycle2);
+    writeChunk(service, "chunk-3", "msg-a", "turn-1", { msg_content: "three" });
+
+    const frames = await drain(service, { afterMsgId: "anchor-1" });
+    expect(frames.map((frame) => frame.identity)).toEqual([
+      "chunk-1",
+      `durable:${lifecycle.msg_id}`,
+      "chunk-2",
+      `durable:${lifecycle2.msg_id}`,
+      "chunk-3",
+    ]);
+  });
+
+  it("does not recover stream frames before a replacement boundary", async () => {
+    const service = new SessionStreamService({
+      messages: {
+        listAfter: async () => ({ status: "ok", messages: [lifecycle] }),
+      },
+    });
+    writeChunk(service, "old-chunk", "msg-old", "turn-1", { msg_content: "old" });
+    service.write({
+      identity: "replace-history",
+      sessionId,
+      kind: "messages-replaced",
+      data: { messages: [lifecycle] },
+    });
+    writeChunk(service, "new-chunk", "msg-new", "turn-1", { msg_content: "new" });
+
+    const frames = await drain(service, { afterMsgId: "anchor-1" });
+    expect(frames.map((frame) => frame.identity)).toEqual([
+      `durable:${lifecycle.msg_id}`,
+      "new-chunk",
+    ]);
+  });
+
+  it("recovers stream frames written during the durable read without duplicate live delivery", async () => {
+    let resolveListAfter!: (value: MessageReplayResult) => void;
+    const listAfter = vi.fn(
+      () =>
+        new Promise<MessageReplayResult>((resolve) => {
+          resolveListAfter = resolve;
+        }),
+    );
+    const service = new SessionStreamService({ messages: { listAfter } });
+    writeChunk(service, "chunk-1", "msg-a", "turn-1", { msg_content: "A" });
+    writeLifecycleCommit(service, "lifecycle-commit-1");
+
+    const iterator = service.resume({
+      sessionId,
+      afterMsgId: "anchor-1",
+      waitForTerminal: false,
+    });
+    await vi.waitFor(() => expect(listAfter).toHaveBeenCalledTimes(1));
+    writeChunk(service, "chunk-2", "msg-a", "turn-1", { msg_content: "B" });
+    service.write({
+      identity: "status-1",
+      sessionId,
+      kind: "session-status",
+      data: { status: "running" },
+    });
+    resolveListAfter({ status: "ok", messages: [lifecycle] });
+
+    const frames: SessionFrame[] = [];
+    for (;;) {
+      const result = await iterator.next();
+      if (result.done) break;
+      frames.push(result.value);
+    }
+    expect(frames.map((frame) => frame.identity)).toEqual([
+      "chunk-1",
+      `durable:${lifecycle.msg_id}`,
+      "chunk-2",
+      "status-1",
+    ]);
+  });
 });
 
 const localAgentService = mocked.agentService as unknown as LocalAgentService;
@@ -1942,6 +2276,10 @@ async function assertRuntimeServicesComposition() {
     metrics,
     sessionPorts: expect.any(Object),
     modelSelection: { resolve: expect.any(Function) },
+    modelBinding: {
+      bindExecution: expect.any(Function),
+      bindWrite: expect.any(Function),
+    },
     nowMs,
     // ADR 0027 R4: the claim is attributed to this host's runtime-owner identity, recovery asks
     // that identity whether a claimant is alive, and the sweep scope follows the owner kind.
@@ -1956,6 +2294,7 @@ async function assertRuntimeServicesComposition() {
     facts: mocked.applicationFactPorts.session,
     queueFacts: mocked.applicationFactPorts.queue,
     compactionFacts: { handle: expect.any(Function) },
+    readSubagentTask: compatibility.sessionV2.readSubagentTask,
     title: {
       model: mocked.sessionTitleModel,
       onOutcome: expect.any(Function),
@@ -3966,6 +4305,7 @@ function defaultCompatibility(
     },
     agentHost: {
       preparation: {
+        modelResolver: {},
         configBuilder: {
           config: () => ({
             provider: {},
@@ -4095,6 +4435,7 @@ function defaultCompatibility(
       workspace: {
         defaultDirectory: () => "/workspace",
       },
+      readSubagentTask: vi.fn(async () => undefined),
     },
     mcp: {
       enableLiveMcp: false,

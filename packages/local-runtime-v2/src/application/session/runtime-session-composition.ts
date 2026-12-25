@@ -345,6 +345,9 @@ export function createProductionSessionComposition(
       ...initializeBunnySpaceReview({ review: input.safety }),
     }),
     ...(input.coordinatorRoster ? { coordinatorRoster: input.coordinatorRoster } : {}),
+    ...(input.compatibility.readSubagentTask
+      ? { readSubagentTask: input.compatibility.readSubagentTask }
+      : {}),
     sourceProjectionEnabled: isLocalSourceProvenanceEnabled(input.runtimeOwnerKind),
     messageWriteObservers: [
       createMessageSearchIndexObserver({

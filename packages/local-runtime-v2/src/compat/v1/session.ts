@@ -109,6 +109,17 @@ export interface V1SessionCompatibility {
   readonly workspace: {
     defaultDirectory(): string;
   };
+  /** Reads one background-task row from the V1 owner; the task row remains authoritative. */
+  readonly readSubagentTask?: (taskId: string) => Promise<
+    | {
+        readonly taskId: string;
+        readonly kind: string;
+        readonly ownerSessionId: string;
+        readonly toolCallId?: string;
+        readonly metadata?: Readonly<Record<string, unknown>>;
+      }
+    | undefined
+  >;
 }
 
 interface V1SessionAssetResolution {
@@ -228,6 +239,7 @@ export function createV1SessionCompatibility(
     workspace: {
       defaultDirectory: () => api.resolveDefaultWorkspaceDir(),
     },
+    readSubagentTask: (taskId) => api.backgroundTaskService.get(taskId),
   };
 }
 

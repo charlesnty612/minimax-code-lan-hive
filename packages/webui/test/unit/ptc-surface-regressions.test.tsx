@@ -111,7 +111,7 @@ describe("PTC failed program row", () => {
     // text is pinned at the projection boundary.
     const html = renderToStaticMarkup(
       createElement(ReplyActivityGroup, {
-        tools: [tool],
+        activityItems: [{ type: "tool", tool }],
         initiallyExpanded: true,
       }),
     );

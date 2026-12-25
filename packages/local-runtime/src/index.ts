@@ -2,6 +2,7 @@ export {
   backgroundTaskNotificationReceiptId,
   createUserStopCascade,
   isTaskDeliverySuppressed,
+  taskIdFromTurnId,
   type UserStopCascade,
 } from "./background-task/index.js";
 export {

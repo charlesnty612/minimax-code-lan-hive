@@ -123,6 +123,13 @@ a projection of it. Two writers over one fact is the defect this table exists to
    new step, never by a rename a reader has to compensate for.
 7. **Nothing here knows a product.** A product difference is a config value, a runtime-owner kind or a
    capability list.
+8. **Deterministic task failures are non-retryable.** A child capability-assembly failure carrying
+   `Error.code = tool_catalog_inconsistent` reaches subagent task results as
+   `errorCode: tool_catalog_inconsistent` and `retryable: false`. Within the same parent Turn, a
+   dispatch with the same agent identity, tool configuration and model selection is refused before
+   creating another child; task text is not part of that identity. Changed configuration, a new
+   parent Turn and ordinary transient failures are not suppressed, and a failed worker never stops
+   its siblings.
 
 ## Where to go next
 

@@ -13,7 +13,7 @@
 (`packages/webui/src/server/websocket-server.ts`) branches on `/browser-bridge` **before** the generic
 `admitWebSocketUpgrade`, so a bridge request never reaches the generic path and the generic path is
 unchanged. A real Chrome and a real Edge have connected and been refused through it — see
-[`07-review-findings.md`](07-review-findings.md).
+the real-browser suites mapped in [`../verification/gates.md`](../verification/gates.md).
 
 ## Why a dedicated path
 
@@ -86,7 +86,7 @@ one. An unpacked build's id is derived from the directory it was loaded from, so
 identity anyone can rely on; a packaged host that accepted those ids would admit whatever unpacked
 extension happened to be present. The development entry is the one that reads the development
 allowlist, because that is where the ids of unpacked builds belong. The distinction is measured
-against a real browser in [`09-acceptance-record.md`](09-acceptance-record.md): the id a store build
+against a real browser in `test/browser/browser-bridge-real-packaged.spec.ts`: the id a store build
 gets is the one its public key determines, a packaged host admits that id, and the same packaged host
 refuses it when the id is named only in the development allowlist.
 
@@ -277,7 +277,7 @@ path.
 | **The switch driving the pairing** | `implemented` — the bridge does not switch a surface on by itself; the browser service reads the persisted authorization and calls `enableSurface` / `disableSurface` / `restoreSurface` |
 | **A credential that survives a host restart** | `implemented` — `BrowserBridgePairing.restore` re-adopts the stored credential at startup instead of rotating it, so the extension's copy still matches |
 | **An extension-identity refusal with a stable wire code** | **open decision** — see the wire-level codes note above |
-| The extension connecting end to end | **implemented, and `not yet measured`** — the host and the extension share a credential through the encrypted exchange; it has not been performed against a real Edge or Chrome. See `07-review-findings.md` |
+| The extension connecting end to end | **implemented, and measured** — the host and the extension share a credential through the encrypted exchange in real Chrome and Edge (`test/browser/browser-bridge-real-browser.spec.ts`); platform limits are in [`../verification/gates.md`](../verification/gates.md) |
 | **The peer is authenticated against a local process** | `implemented` — the `Origin` header still selects the allowlisted extension id, and it is no longer the thing that decides. A peer must additionally prove possession of the **installation key** before the host hands over a pairing credential, and a peer that proves only a credential this host already issued receives no credential at all. A local process can spoof the origin and supply its own ECDH key, but it holds neither secret, so no `pair` frame is sent to it. See [`04-pairing-credentials.md`](04-pairing-credentials.md) |
 | **The specific refusal says what is missing** | `implemented` — `BrowserBridgeProofRefusal` distinguishes `switched_off`, `unknown_nonce`, `unknown_key_id`, `installation_key_mismatch`, `pairing_credential_mismatch` and `no_peer_public_key`, and each maps to its own stable `closed`-frame reason text in `describeRefusal` (`session.ts`). A generic "pairing proof failed" would leave the person unable to tell "paste your installation key" from "your host rotated". |
 

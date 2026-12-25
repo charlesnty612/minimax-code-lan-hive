@@ -252,6 +252,25 @@ const WEBUI_DISCLOSURE_ROTATION_CLASSES: Record<Exclude<WebuiMotionSlotProps["ro
   180: "is-rotated-180",
 };
 
+// Read CSS animations once per parent after the commit. Looking them up on
+// each glyph separately forces repeated style work for large appends.
+const changedParents = new Set<Element>();
+function alignRevealTimes(): void {
+  const animations = Array.from(changedParents, (parent) => parent.getAnimations({ subtree: true })).flat();
+  changedParents.clear();
+  for (const animation of animations) {
+    const target = (animation.effect as KeyframeEffect | null)?.target;
+    const time = target?.getAttribute("data-webui-reply-reveal");
+    if (time != null && animation.startTime !== Number(time)) animation.startTime = Number(time);
+  }
+}
+
+/** Align the shared reveal animation schedule with a newly mounted run's parent. */
+export function scheduleWebuiRevealAlignment(parent: Element): void {
+  if (!changedParents.size) queueMicrotask(alignRevealTimes);
+  changedParents.add(parent);
+}
+
 /** Apply shared motion to an existing semantic element without adding a DOM wrapper. */
 export function WebuiMotionSlot({
   children,

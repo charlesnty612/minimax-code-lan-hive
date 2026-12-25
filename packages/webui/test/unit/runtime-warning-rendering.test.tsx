@@ -210,6 +210,7 @@ describe("runtime.warning envelope projection", () => {
     expect(segments[0]!.parts).toEqual([
       {
         type: "runtime_warning",
+        partId: "runtime-warning-evt-5",
         title: "运行时告警 · system-message",
         meta: "lark · SessionStart",
         text: LARK_WARNING_MESSAGE,

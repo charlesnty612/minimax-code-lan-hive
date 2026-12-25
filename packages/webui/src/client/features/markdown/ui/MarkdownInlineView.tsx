@@ -2,21 +2,9 @@ import { Fragment, useLayoutEffect, useRef, type ReactElement, type ReactNode } 
 import type { MarkdownInlineNode, MarkdownRevealRange, MarkdownTextRun } from "../contracts/markdown.js";
 import type { MarkdownFileReference } from "../contracts/file-reference.js";
 import { WebuiIconFileReference } from "../../../shell/icons.js";
+import { scheduleWebuiRevealAlignment } from "../../../ui/page.js";
 import { isSafeMarkdownHref } from "../projection/inline-rules.js";
 import { MarkdownFileMedia } from "./MarkdownMedia.js";
-
-// Read CSS animations once per parent after the commit. Looking them up on
-// each glyph separately forces repeated style work for large appends.
-const changedParents = new Set<Element>();
-function alignRevealTimes(): void {
-  const animations = Array.from(changedParents, (parent) => parent.getAnimations({ subtree: true })).flat();
-  changedParents.clear();
-  for (const animation of animations) {
-    const target = (animation.effect as KeyframeEffect | null)?.target;
-    const time = target?.getAttribute("data-webui-reply-reveal");
-    if (time != null && animation.startTime !== Number(time)) animation.startTime = Number(time);
-  }
-}
 
 function RevealRun({ range, children }: { range: MarkdownRevealRange; children: ReactNode }): ReactElement {
   const span = useRef<HTMLSpanElement>(null);
@@ -24,8 +12,7 @@ function RevealRun({ range, children }: { range: MarkdownRevealRange; children: 
   useLayoutEffect(() => {
     const parent = span.current?.parentElement;
     if (!parent) return;
-    if (!changedParents.size) queueMicrotask(alignRevealTimes);
-    changedParents.add(parent);
+    scheduleWebuiRevealAlignment(parent);
   }, [startedAt]);
   return <span ref={span} data-webui-reply-run="true" data-webui-reply-reveal={startedAt}>{children}</span>;
 }

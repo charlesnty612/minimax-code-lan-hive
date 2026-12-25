@@ -19,6 +19,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { WEBUI_MOTION_INVENTORY } from "./lib/webui-motion.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -29,7 +30,7 @@ const read = (relative) => JSON.parse(readFileSync(path.join(repoRoot, relative)
 const presentation = read("scripts/lib/webui-presentation-inventory.json");
 const overlays = read("scripts/lib/webui-overlay-inventory.json");
 const feedback = read("scripts/lib/webui-feedback-budget.json");
-const motion = read("packages/webui/docs/design/motion-inventory.json");
+const motion = WEBUI_MOTION_INVENTORY;
 const accessibilityBaseline = read("packages/webui/test/browser/support/accessibility-baseline.json");
 const accessibilityExceptions = read("packages/webui/test/browser/support/accessibility-exceptions.json");
 const accessibilityReview = read("packages/webui/test/browser/support/accessibility-review.json");
@@ -152,7 +153,7 @@ for (const disposition of openReviews) {
 lines.push("");
 lines.push("### The motion inventory");
 lines.push("");
-lines.push(`- ${distinctMotion} durations and one keyframe are recorded as distinct effects, each with the reason it is not one of the four families (\`docs/design/motion-inventory.json\`).`);
+lines.push(`- ${distinctMotion} durations and one keyframe are recorded as distinct effects, each with the reason it is not one of the four families (\`scripts/lib/webui-motion.mjs\`).`);
 lines.push("");
 
 lines.push("## Families whose contract is still partly a business's own");

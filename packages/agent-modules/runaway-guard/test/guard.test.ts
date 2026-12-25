@@ -8,6 +8,7 @@ import {
   type RunawayGuardRunIdentity,
   type RunawayGuardToolPolicy,
 } from '../src/index.js';
+import { runawayGuardExtension } from '../../../agent-extension/src/runaway-guard.js';
 
 const ctx: RunawayGuardRunIdentity = {
   sessionId: 'session-a',
@@ -1064,5 +1065,318 @@ describe('production PTC run_code task_output polling', () => {
     expect(
       guard.observe(ctx, ptcTaskOutputStep('p6', [{ id: 'c6', taskId: 'bg_1', nextOffset: 0 }]), true)?.observation.signalKind,
     ).toBe('polling_repeat');
+  });
+});
+
+function explorationStep(
+  index: number,
+  toolName: 'skill' | 'tool_search' | 'search_plugins' | 'request_plugin',
+  contentText?: string,
+  details?: unknown,
+): RunawayGuardReplayStep {
+  const toolCallId = `explore-${index}`;
+  const argumentsValue =
+    toolName === 'skill'
+      ? { name: `skill-${index}` }
+      : toolName === 'tool_search'
+        ? { query: `query-${index}` }
+        : toolName === 'search_plugins'
+          ? { query: `plugin-${index}` }
+          : { plugin_name: `plugin-${index}`, reason: 'need capability' };
+  return {
+    message: {
+      role: 'assistant',
+      content: [{ type: 'toolCall', id: toolCallId, name: toolName, arguments: argumentsValue }],
+      api: 'openai-completions',
+      provider: 'test',
+      model: 'test',
+      stopReason: 'toolUse',
+      timestamp: 0,
+      usage: {
+        input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    } as never,
+    toolResults: [{
+      role: 'toolResult',
+      toolCallId,
+      toolName,
+      content: [{ type: 'text', text: contentText ?? `result-${index}` }],
+      isError: false,
+      ...(details === undefined ? {} : { details }),
+      timestamp: 0,
+    }] as never,
+    trustedToolProvenance: [{ toolCallId, toolName, source: 'builtin' }],
+  };
+}
+
+function realToolStep(index: number): RunawayGuardReplayStep {
+  const toolCallId = `real-${index}`;
+  return {
+    message: {
+      role: 'assistant',
+      content: [{
+        type: 'toolCall',
+        id: toolCallId,
+        name: 'bash',
+        arguments: { command: `printf ${index}` },
+      }],
+      api: 'openai-completions',
+      provider: 'test',
+      model: 'test',
+      stopReason: 'toolUse',
+      timestamp: 0,
+      usage: {
+        input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    } as never,
+    toolResults: [{
+      role: 'toolResult',
+      toolCallId,
+      toolName: 'bash',
+      content: [{ type: 'text', text: `output-${index}` }],
+      isError: false,
+      timestamp: 0,
+    }] as never,
+  };
+}
+
+describe('capability exploration non-progress', () => {
+  it('signals at six and reminds once at eight across different successful skill reads', () => {
+    const observations: RunawayGuardObservation[] = [];
+    const guard = createRunawayGuard({
+      remindAfterOccurrences: 3,
+      onSignal: (value) => { observations.push(value); },
+    });
+    for (let index = 1; index <= 8; index += 1) {
+      const stepValue = explorationStep(
+        index,
+        'skill',
+        `loaded skill-${index}`,
+        { kind: 'skill', skill: `skill-${index}`, found: true, readable: true },
+      );
+      const reminder = guard.observe(ctx, stepValue, true);
+      if (index < 8) expect(reminder).toBeUndefined();
+      else {
+        expect(reminder?.observation).toMatchObject({
+          signalKind: 'capability_exploration_streak',
+          occurrences: 8,
+          stepIndex: 8,
+          action: 'steer',
+        });
+        expect(reminder?.content).toContain('Capability exploration has continued for 8 calls');
+        expect(reminder?.content).toContain('temporary runtime reminder for the current Turn only');
+      }
+    }
+    expect(observations).toContainEqual(expect.objectContaining({
+      signalKind: 'capability_exploration_streak',
+      occurrences: 6,
+      stepIndex: 6,
+    }));
+    expect(observations.filter((value) => value.signalKind === 'capability_exploration_streak'))
+      .toHaveLength(1);
+    guard.markReminderInjected(ctx);
+    expect(guard.observe(ctx, explorationStep(9, 'skill', 'loaded', {
+      kind: 'skill', skill: 'skill-9', found: true, readable: true,
+    }), true)).toBeUndefined();
+    expect(guard.finishTurn(ctx)?.reminderInjected).toBe(true);
+  });
+
+  it('counts mixed capability tools and search hits as exploration, not new grants', () => {
+    const guard = createRunawayGuard({ remindAfterOccurrences: 3 });
+    const tools = ['skill', 'tool_search', 'search_plugins', 'request_plugin'] as const;
+    for (let index = 1; index <= 7; index += 1) {
+      const toolName = tools[(index - 1) % tools.length]!;
+      const content =
+        toolName === 'tool_search'
+          ? JSON.stringify({ hits: [{ name: `tool-${index}` }], total: 1 })
+          : toolName === 'search_plugins'
+            ? JSON.stringify({ plugins: [{ plugin_name: `plugin-${index}`, recommendable: true }] })
+            : toolName === 'request_plugin'
+              ? JSON.stringify({ card: 'created', plugin_name: `plugin-${index}`, request_id: `r-${index}` })
+              : `skill body ${index}`;
+      expect(guard.observe(ctx, explorationStep(
+        index,
+        toolName,
+        content,
+        toolName === 'skill'
+          ? { kind: 'skill', skill: `skill-${index}`, found: true, readable: true }
+          : undefined,
+      ), true)).toBeUndefined();
+    }
+    const reminder = guard.observe(ctx, explorationStep(8, 'tool_search', JSON.stringify({
+      hits: [{ name: 'tool-8' }],
+      total: 1,
+    })), true);
+    expect(reminder?.observation).toMatchObject({
+      signalKind: 'capability_exploration_streak',
+      occurrences: 8,
+    });
+  });
+
+  it('resets on real execution and on trusted host progress', () => {
+    const observations: RunawayGuardObservation[] = [];
+    const guard = createRunawayGuard({
+      remindAfterOccurrences: 3,
+      onSignal: (value) => { observations.push(value); },
+    });
+    for (let index = 1; index <= 5; index += 1) {
+      expect(guard.observe(ctx, explorationStep(index, 'tool_search'), true)).toBeUndefined();
+    }
+    expect(guard.observe(ctx, realToolStep(1), true)).toBeUndefined();
+    for (let index = 6; index <= 10; index += 1) {
+      expect(guard.observe(ctx, explorationStep(index, 'tool_search'), true)).toBeUndefined();
+    }
+    expect(guard.observe(ctx, explorationStep(11, 'tool_search'), true)).toBeUndefined();
+    expect(observations).toContainEqual(expect.objectContaining({
+      signalKind: 'capability_exploration_streak',
+      occurrences: 6,
+      stepIndex: 12,
+    }));
+    expect(guard.observe(ctx, explorationStep(12, 'tool_search'), true)).toBeUndefined();
+    const reminder = guard.observe(ctx, explorationStep(13, 'tool_search'), true);
+    expect(reminder?.observation).toMatchObject({
+      signalKind: 'capability_exploration_streak',
+      occurrences: 8,
+      stepIndex: 14,
+    });
+
+    const progressObservations: RunawayGuardObservation[] = [];
+    const progresses = createRunawayGuard({
+      remindAfterOccurrences: 3,
+      onSignal: (value) => { progressObservations.push(value); },
+    });
+    for (let index = 1; index <= 5; index += 1) {
+      progresses.observe(ctx, explorationStep(index, 'search_plugins'), true);
+    }
+    const progressStep = explorationStep(6, 'search_plugins');
+    expect(progresses.observe(ctx, {
+      ...progressStep,
+      verifiedProgress: [{
+        toolCallId: 'explore-6',
+        loopKey: ['capability'],
+        progressKey: 'granted',
+        newFacts: 1,
+      }],
+    }, true)).toBeUndefined();
+    for (let index = 7; index <= 11; index += 1) {
+      expect(progresses.observe(ctx, explorationStep(index, 'search_plugins'), true)).toBeUndefined();
+    }
+    expect(progresses.observe(ctx, explorationStep(12, 'search_plugins'), true)).toBeUndefined();
+    expect(progressObservations).toContainEqual(expect.objectContaining({
+      signalKind: 'capability_exploration_streak',
+      occurrences: 6,
+      stepIndex: 12,
+    }));
+  });
+
+  it('does not count ordinary research or non-exploration work as capability exploration', () => {
+    const guard = createRunawayGuard({ remindAfterOccurrences: 3 });
+    for (let index = 1; index <= 8; index += 1) {
+      expect(guard.observe(ctx, realToolStep(index), true)).toBeUndefined();
+    }
+    const summary = guard.finishTurn(ctx);
+    expect(summary?.signals.capability_exploration_streak).toEqual({ episodeCount: 0, maxOccurrences: 0 });
+  });
+
+  it('projects trusted PTC exploration children and resets on real or untrusted children', () => {
+    const guard = createRunawayGuard({
+      remindAfterOccurrences: 3,
+      toolPolicies: createProductionRunawayGuardToolPolicies(),
+    });
+    const ptcStep = (index: number, children: readonly string[]) => ({
+      message: {
+        role: 'assistant' as const,
+        content: [{
+          type: 'toolCall' as const,
+          id: `ptc-${index}`,
+          name: 'run_code',
+          arguments: { code: `program ${index}` },
+        }],
+        api: 'openai-completions' as const,
+        provider: 'test',
+        model: 'test',
+        stopReason: 'toolUse' as const,
+        timestamp: 0,
+        usage: {
+          input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      } as never,
+      toolResults: [{
+        role: 'toolResult' as const,
+        toolCallId: `ptc-${index}`,
+        toolName: 'run_code',
+        content: [{ type: 'text' as const, text: `result-${index}` }],
+        isError: false,
+        details: {
+          ptc: {
+            version: 1,
+            child_calls: children.map((toolName, childIndex) => ({
+              child_tool_call_id: `child-${index}-${childIndex}`,
+              parent_tool_call_id: `ptc-${index}`,
+              tool_name: toolName,
+              status: 'completed',
+            })),
+            retained_facts: [],
+          },
+        },
+        timestamp: 0,
+      }] as never,
+    }) as RunawayGuardReplayStep;
+    for (let index = 1; index <= 5; index += 1) {
+      expect(guard.observe(ctx, ptcStep(index, ['search_plugins']), true)).toBeUndefined();
+    }
+    expect(guard.observe(ctx, ptcStep(6, ['search_plugins']), true)).toBeUndefined();
+    expect(guard.observe(ctx, ptcStep(7, ['search_plugins']), true)).toBeUndefined();
+    const reminder = guard.observe(ctx, ptcStep(8, ['search_plugins']), true);
+    expect(reminder?.observation).toMatchObject({
+      signalKind: 'capability_exploration_streak',
+      occurrences: 8,
+    });
+
+    const reset = createRunawayGuard({
+      remindAfterOccurrences: 3,
+      toolPolicies: createProductionRunawayGuardToolPolicies(),
+    });
+    for (let index = 1; index <= 5; index += 1) reset.observe(ctx, ptcStep(index, ['search_plugins']), true);
+    reset.observe(ctx, ptcStep(6, ['bash']), true);
+    for (let index = 7; index <= 11; index += 1) {
+      expect(reset.observe(ctx, ptcStep(index, ['search_plugins']), true)).toBeUndefined();
+    }
+    expect(reset.finishTurn(ctx)?.signals.capability_exploration_streak.maxOccurrences).toBe(5);
+  });
+
+  it('does not observe or remind when the extension guard is disabled', () => {
+    const handlers = new Map<string, (event: never, ctx: never) => unknown>();
+    let signals = 0;
+    let reminders = 0;
+    let steering = 0;
+    const extension = runawayGuardExtension({
+      isEnabled: () => false,
+      onSignal: () => { signals += 1; },
+      onReminder: () => { reminders += 1; },
+    });
+    extension.init({
+      on: (name: string, handler: (event: never, ctx: never) => unknown) => {
+        handlers.set(name, handler);
+      },
+    } as never);
+    const onStepEnd = handlers.get('on_step_end');
+    if (!onStepEnd) throw new Error('missing on_step_end handler');
+    for (let index = 1; index <= 8; index += 1) {
+      const value = explorationStep(index, 'skill', `skill-${index}`, {
+        kind: 'skill', skill: `skill-${index}`, found: true, readable: true,
+      });
+      onStepEnd({
+        signal: new AbortController().signal,
+        message: value.message,
+        toolResults: value.toolResults,
+        trustedToolProvenance: value.trustedToolProvenance ?? [],
+        agent: { steer: () => { steering += 1; } },
+      } as never, ctx as never);
+    }
+    expect({ signals, reminders, steering }).toEqual({ signals: 0, reminders: 0, steering: 0 });
   });
 });

@@ -9,8 +9,8 @@ import {
 } from "../../src/client/features/reply-stream/projection/ptc-blocks.js";
 import { projectReplyMessageParts } from "../../src/client/features/reply-stream/projection/message-blocks.js";
 import {
-  toolCallLabel,
   toolCallName,
+  projectToolActivity,
 } from "../../src/client/features/reply-stream/projection/tool-blocks.js";
 
 function toolPart(id: string, tool: Record<string, unknown>): WebuiPtcToolPart {
@@ -39,6 +39,8 @@ describe("PTC parts projection", () => {
     expect(isPtcOuterCall(outerDone)).toBe(true);
     expect(isPtcOuterCall({ ...outerDone, parent_tool_call_id: "outer-0" })).toBe(false);
     expect(isPtcOuterCall({ ...outerDone, tool_call_name: "bash" })).toBe(false);
+    expect(isPtcOuterCall({ ...outerDone, tool_call_name: "run-code" })).toBe(true);
+    expect(isPtcOuterCall({ ...outerDone, toolCallName: " RUN CODE " })).toBe(true);
     expect(
       isPtcOuterCall({
         ...outerDone,
@@ -98,7 +100,25 @@ describe("PTC parts projection", () => {
       toolPart("outer-1", { ...outerDone, tool_call_status: 3, error: "程序超时" }),
       toolPart("c1", child("c1", "outer-1", "bash")),
     ];
-    expect(flattenPtcParts(failedWithChild).parts.map((part) => part.id)).toEqual(["c1"]);
+    expect(flattenPtcParts(failedWithChild).parts.map((part) => part.id)).toEqual(["outer-1", "c1"]);
+  });
+
+  it("keeps a parent's own error visible without duplicating a child's error", () => {
+    const duplicateChildError: WebuiPtcToolPart[] = [
+      toolPart("outer-1", { ...outerDone, tool_call_status: 3, error: "工具参数不合法" }),
+      toolPart("c1", {
+        ...child("c1", "outer-1", "bash"),
+        tool_call_status: 3,
+        tool_call_result_data: '<ptc_error type="tool">工具参数不合法</ptc_error>',
+      }),
+    ];
+    expect(flattenPtcParts(duplicateChildError).parts.map((part) => part.id)).toEqual(["c1"]);
+
+    const completedWithFailedChild: WebuiPtcToolPart[] = [
+      toolPart("outer-1", outerDone),
+      toolPart("c1", { ...child("c1", "outer-1", "bash"), tool_call_status: 3 }),
+    ];
+    expect(flattenPtcParts(completedWithFailedChild).parts.map((part) => part.id)).toEqual(["c1"]);
   });
 
   it("keeps a child whose parent is not a PTC outer call", () => {
@@ -106,6 +126,17 @@ describe("PTC parts projection", () => {
       toolPart("c1", child("c1", "some-other-call", "bash")),
     ];
     expect(flattenPtcParts(parts).parts.map((part) => part.id)).toEqual(["c1"]);
+  });
+
+  it("keeps a same-named plugin row and its child untouched", () => {
+    const parts: WebuiPtcToolPart[] = [
+      toolPart("plugin-1", {
+        ...outerDone,
+        plugin_provenances: [{ pluginName: "demo" }],
+      }),
+      toolPart("c1", child("c1", "outer-1", "bash")),
+    ];
+    expect(flattenPtcParts(parts).parts.map((part) => part.id)).toEqual(["plugin-1", "c1"]);
   });
 
   it("extracts the program error the way the desktop client does", () => {
@@ -129,7 +160,7 @@ describe("PTC parts projection", () => {
   it("titles the outer row with the program description", () => {
     expect(ptcRunCodeTitle(outerDone)).toBe("抓取三条新闻并汇总");
     expect(ptcRunCodeTitle({ tool_call_name: "run_code" })).toBeUndefined();
-    expect(toolCallLabel({ tool_call_name: "run_code" })).toBe("运行代码");
+    expect(projectToolActivity({ tool_call_name: "run_code" }, "fallback").typeTitle).toBe("运行代码");
   });
 
   it("flattens PTC calls through the real message projection", () => {

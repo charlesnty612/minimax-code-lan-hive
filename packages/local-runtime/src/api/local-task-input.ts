@@ -5,6 +5,28 @@ import {
 } from '@mavis/conversation-contract';
 import type { LocalTaskToolInput } from '@mavis/agent-tools/desktop';
 
+/** Stable code thrown by capability assembly when a child catalog cannot be built. */
+export const TOOL_CATALOG_INCONSISTENT_CODE = 'tool_catalog_inconsistent';
+
+/** Reads a structured error code without inspecting natural-language messages. */
+export function taskErrorCode(error: unknown): string | undefined {
+  if (error === null || typeof error !== 'object') return undefined;
+  const code = Reflect.get(error, 'code');
+  if (typeof code === 'string' && code.trim()) return code.trim();
+  if (error instanceof AggregateError) {
+    for (const nested of error.errors) {
+      const nestedCode = taskErrorCode(nested);
+      if (nestedCode) return nestedCode;
+    }
+  }
+  const cause = Reflect.get(error, 'cause');
+  return cause === error ? undefined : taskErrorCode(cause);
+}
+
+export function isDeterministicTaskFailureCode(code: string | undefined): boolean {
+  return code === TOOL_CATALOG_INCONSISTENT_CODE;
+}
+
 /** Shared Task boundary for foreground and background child creation. */
 export function normalizeLocalTaskInput(input: LocalTaskToolInput): LocalTaskToolInput {
   if (Object.hasOwn(input, 'model_config_id')) {

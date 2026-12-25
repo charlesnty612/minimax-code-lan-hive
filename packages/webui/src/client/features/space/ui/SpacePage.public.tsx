@@ -84,6 +84,8 @@ import {
 export interface SpacePageProps {
   readonly owner: WebuiSpaceOwner;
   readonly onClose: () => void;
+  /** The drive node a shell resource action points at. */
+  readonly focusNodeId?: string;
 }
 
 type SpaceDialogState =
@@ -91,7 +93,7 @@ type SpaceDialogState =
   | { readonly kind: "rename"; readonly item: WebuiSpaceNode }
   | undefined;
 
-export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
+export function SpacePage({ owner, onClose, focusNodeId }: SpacePageProps): ReactElement {
   const snapshot = useSyncExternalStore(
     owner.subscribe,
     owner.getSnapshot,
@@ -117,12 +119,16 @@ export function SpacePage({ owner, onClose }: SpacePageProps): ReactElement {
   );
 
   useEffect(() => {
+    if (focusNodeId) {
+      void owner.openNode(focusNodeId);
+      return;
+    }
     if (owner.getSnapshot().status === "idle") {
       void owner.load();
     } else {
       void owner.refresh();
     }
-  }, [owner]);
+  }, [focusNodeId, owner]);
 
   const submitSearch = (event?: FormEvent): void => {
     event?.preventDefault();

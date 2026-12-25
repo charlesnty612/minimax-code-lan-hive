@@ -57,6 +57,9 @@ function mergeRecord(
     msgId: record.id,
     ...(record.sourceMessageId ? { sourceMessageId: record.sourceMessageId } : {}),
     ...(record.role || previous?.role ? { role: record.role ?? previous?.role } : {}),
+    ...(record.msgType !== undefined || previous?.msgType !== undefined
+      ? { msgType: record.msgType ?? previous?.msgType }
+      : {}),
     ...(record.answer || previous?.msgContent !== undefined
       ? { msgContent: record.answer || previous?.msgContent }
       : {}),
@@ -86,6 +89,7 @@ function queueMessage(entry: WebuiQueueSend): WebuiClientMessage {
   if (!message) {
     message = {
       msgId: `queue-intent:${entry.itemId}`,
+      sourceMessageId: entry.itemId,
       role: "user",
       msgContent: entry.content,
       actions: { fork: false, rewind: false, edit: false },
@@ -234,17 +238,10 @@ export function projectReplyLayout(input: ReplyLayoutInput): ReplyLayout {
   const liveActivityTurnId = pending.length === 0 && trailingLiveTurnId &&
     lastTurn?.role === "assistant" && lastTurn.id === trailingLiveTurnId &&
     liveByTurnId.has(trailingLiveTurnId) ? trailingLiveTurnId : undefined;
-  if (liveActivityTurnId !== undefined) {
-    const active = liveByTurnId.get(liveActivityTurnId)!;
-    liveByTurnId.set(liveActivityTurnId, {
-      ...active,
-      streaming: input.phase === "streaming",
-    });
-  } else {
-    for (const id of liveTurnIds) {
-      const live = liveByTurnId.get(id)!;
-      if (live.streaming) liveByTurnId.set(id, { ...live, streaming: false });
-    }
+  for (const id of liveTurnIds) {
+    const live = liveByTurnId.get(id)!;
+    const streaming = input.phase === "streaming" && id === liveActivityTurnId;
+    if (live.streaming !== streaming) liveByTurnId.set(id, { ...live, streaming });
   }
   const hasLiveActivityRow = turns.some((turn) => {
     const live = liveByTurnId.get(turn.id);

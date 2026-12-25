@@ -33,6 +33,16 @@ The current businesses are `account`, `browser`, `channel`, `composer`, `design`
 `scheduling`, `sessions`, `settings`, `shell`, `ssh`, `terminal`, `transcript`, `turn` and `workspace`. What a business is — and what it is not —
 is in `../client/ownership.md`.
 
+`markdown` owns markdown parsing, the bounded incremental window, the static product rules, the
+whole-block DOM renderer (`ui/MarkdownDocument.public.tsx`), Mermaid diagrams and file references;
+`interactions`, `plugins` and `workspace` also render markdown through it. `reply-stream` owns the
+reply content model, its application settlement and reconciliation, reply layout/usage projections
+and the reply transcript UI; answer content mounts once per turn in its answer region. `turn` owns
+the control plane — `contracts/turn-stream.ts` (`TurnStreamState`), subscription generations and
+leases, cursors, recovery, the frame sink and stream bundle — and holds no reply body. See
+[`../client/transcript-rendering.md`](../client/transcript-rendering.md) for the rendering and
+performance contracts.
+
 `remote` is the 远程 page and its two tabs.
 `remote-control` is the phone pairing and the live phone link; `channel` is 接入 IM; `ssh` is the SSH
 host management, the projects rooted on a host and the remote terminal.

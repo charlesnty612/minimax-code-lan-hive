@@ -21,6 +21,8 @@ export interface SubagentExecutionFact {
   parent_model?: string;
   /** Provenance when `sub_model` was substituted by an Apollo subagent rule. */
   sub_model_source?: 'subagent_model_rule';
+  /** Parent tool call that started this child Turn, when proven by its task row. */
+  tool_call_id?: string;
 }
 
 const IDENTITY_FIELDS = ['parent_session_id', 'child_session_id', 'turn_id', 'agent_name'] as const;
@@ -29,17 +31,19 @@ function optionalNonEmpty(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
-function sanitizeOptionalModelFields(
+function sanitizeOptionalFields(
   fact: Record<string, unknown>,
-): Pick<SubagentExecutionFact, 'sub_model' | 'parent_model' | 'sub_model_source'> {
+): Pick<SubagentExecutionFact, 'sub_model' | 'parent_model' | 'sub_model_source' | 'tool_call_id'> {
   const subModel = optionalNonEmpty(fact.sub_model);
   const parentModel = optionalNonEmpty(fact.parent_model);
   const subModelSource =
     fact.sub_model_source === 'subagent_model_rule' ? ('subagent_model_rule' as const) : undefined;
+  const toolCallId = optionalNonEmpty(fact.tool_call_id);
   return {
     ...(subModel ? { sub_model: subModel } : {}),
     ...(parentModel ? { parent_model: parentModel } : {}),
     ...(subModelSource ? { sub_model_source: subModelSource } : {}),
+    ...(toolCallId ? { tool_call_id: toolCallId } : {}),
   };
 }
 
@@ -62,6 +66,6 @@ export function parseSubagentExecutionFact(value: unknown): SubagentExecutionFac
     turn_id: fact.turn_id as string,
     agent_name: fact.agent_name as string,
     status: fact.status as SubagentExecutionStatus,
-    ...sanitizeOptionalModelFields(fact),
+    ...sanitizeOptionalFields(fact),
   };
 }

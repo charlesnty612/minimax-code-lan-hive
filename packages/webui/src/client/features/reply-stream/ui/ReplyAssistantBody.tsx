@@ -1,6 +1,4 @@
-import { memo, type ReactElement } from "react";
-import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
-import { WebuiIconAlertTriangle } from "../../../shell/icons.js";
+import { memo, useMemo, type ReactElement } from "react";
 import { WebuiStack } from "../../../ui/layout-primitives.js";
 import type { WebuiTurnDiffView } from "../../../../shared/contracts/session.js";
 import { MarkdownDocument } from "../../markdown/ui/MarkdownDocument.public.js";
@@ -15,11 +13,14 @@ import { MessageAttachments } from "../../transcript/ui/MessageAttachments.publi
 import { useWebuiTurnReviewAvailable } from "../../review/bindings/use-turn-review.public.js";
 import {
   ReplyActivityGroup,
+  ReplyAgentJoinedGroup,
+  ReplyDelegationRow,
+  ReplyRuntimeWarningRow,
   ReplyThinkingBlock,
   type ReplyActivityGroupItem,
+  type ResolveActivityResource,
 } from "./ReplyProcessBlocks.js";
 import {
-  ReplyAgentJoinedGroup,
   ReplyDeliveredAssets,
   ReplyTurnProcess,
 } from "./ReplyProcessSummary.js";
@@ -27,11 +28,44 @@ import {
 interface ReplyActivityEntry {
   readonly messageId: string;
   readonly part: ReplyProcessPart;
+  readonly partIdBase: string;
 }
 
 interface RenderedReplyActivityRow {
   readonly messageId: string;
   readonly element: ReactElement;
+}
+
+function rawPartId(part: ReplyProcessPart): string | undefined {
+  const value = (part as ReplyProcessPart & { readonly partId?: unknown }).partId;
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function projectOrderedEntries(segments: readonly ReplyProcessSegment[]): ReplyActivityEntry[] {
+  const entries: ReplyActivityEntry[] = [];
+  const ordinals = new Map<string, number>();
+  const push = (messageId: string, part: ReplyProcessPart): void => {
+    const ordinal = ordinals.get(messageId) ?? 0;
+    ordinals.set(messageId, ordinal + 1);
+    entries.push({ messageId, part, partIdBase: rawPartId(part) ?? `part-${ordinal}` });
+  };
+  for (const segment of segments) {
+    if (segment.parts?.length) {
+      for (const part of segment.parts) push(segment.messageId, part);
+      continue;
+    }
+    if (segment.thinking?.trim()) {
+      push(segment.messageId, {
+        type: "thinking",
+        text: segment.thinking,
+        ...(segment.thinkingDurationMs !== undefined ? { durationMs: segment.thinkingDurationMs } : {}),
+      });
+    }
+    for (const tool of segment.tools ?? []) {
+      push(segment.messageId, { type: "tool", tool });
+    }
+  }
+  return entries;
 }
 
 function renderProcessParts(
@@ -41,28 +75,41 @@ function renderProcessParts(
   onOpenFile: ((reference: MarkdownFileReference) => void) | undefined,
   workspaceDir: string | undefined,
   renderAnswer: (text: string, key: string) => ReactElement,
-  renderAssets: (assets: readonly ReplyDeliveredAsset[], messageId: string, index: number) => ReactElement,
+  renderAssets: (assets: readonly ReplyDeliveredAsset[], messageId: string, keyBase: string) => ReactElement,
   collapsedVisiblePart: ReplyProcessPart | undefined,
   live: ReplyTurnLive | undefined,
   shownSurfaces: ShownReplySurfaces | undefined,
+  resolveActivityResource: ResolveActivityResource | undefined,
+  resourceContext: { readonly sessionId: string; readonly workspaceDir: string },
 ): RenderedReplyActivityRow[] {
   const active = live?.streaming === true;
   const settled = live?.revealFinalized === true;
   const rows: RenderedReplyActivityRow[] = [];
+  const groupOrdinals = new Map<string, number>();
+  const thinkingRunsByMessage = new Map<string, number>();
+  const lastTypeByMessage = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry.part.type === "thinking" && lastTypeByMessage.get(entry.messageId) !== "thinking") {
+      thinkingRunsByMessage.set(entry.messageId, (thinkingRunsByMessage.get(entry.messageId) ?? 0) + 1);
+    }
+    lastTypeByMessage.set(entry.messageId, entry.part.type);
+  }
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index];
     if (!entry) continue;
-    const { messageId, part } = entry;
+    const { messageId, part, partIdBase } = entry;
     if (part.type === "text" && !processExpanded && part === collapsedVisiblePart) continue;
     if (part.type === "asset_list" && !processExpanded) continue;
     if (part.type === "tool" || part.type === "thinking") {
       const activityItems: ReplyActivityGroupItem[] = [];
       let cursor = index;
       while (cursor < entries.length) {
-        const next = entries[cursor]?.part;
-        if (next?.type === "thinking") {
-          const thoughtTexts = [next.text];
-          let durationMs = next.durationMs;
+        const next = entries[cursor];
+        if (!next) break;
+        if (next.part.type === "thinking") {
+          const thoughtTexts = [next.part.text];
+          let durationMs = next.part.durationMs;
+          const first = next;
           cursor += 1;
           while (entries[cursor]?.part.type === "thinking") {
             const thought = entries[cursor]?.part;
@@ -72,11 +119,21 @@ function renderProcessParts(
             }
             cursor += 1;
           }
-          activityItems.push({ type: "thinking", text: thoughtTexts.join("\n\n"), ...(durationMs !== undefined ? { durationMs } : {}) });
+          activityItems.push({
+            type: "thinking",
+            text: thoughtTexts.join("\n\n"),
+            ...(durationMs !== undefined ? { durationMs } : {}),
+            identity: `${first.messageId}:${first.partIdBase}`,
+          });
           continue;
         }
-        if (next?.type === "tool") {
-          activityItems.push({ type: "tool", tool: next.tool });
+        if (next.part.type === "tool") {
+          activityItems.push({
+            type: "tool",
+            tool: next.part.tool,
+            fallbackId: next.partIdBase,
+            messageId: next.messageId,
+          });
           cursor += 1;
           continue;
         }
@@ -84,33 +141,121 @@ function renderProcessParts(
       }
       const tools = activityItems.flatMap((item) => item.type === "tool" ? [item.tool] : []);
       const thoughts = activityItems.filter((item): item is Extract<ReplyActivityGroupItem, { type: "thinking" }> => item.type === "thinking");
-      if (tools.length > 0 && thoughts.length > 0) {
-        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-activity-${index}`} tools={tools} activityItems={activityItems} authoritativeDiffAvailable={authoritativeDiffAvailable} initiallyExpanded shownSurfaces={shownSurfaces} active={active} settled={settled} revealPrefix={`${messageId}:${index}`} /> });
-      } else if (tools.length > 0) {
-        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-tools-${index}`} tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} shownSurfaces={shownSurfaces} active={active} settled={settled} revealPrefix={`${messageId}:${index}`} /> });
+      const groupStart = entries[index]!;
+      if (tools.length > 0) {
+        const groupOrdinal = groupOrdinals.get(groupStart.messageId) ?? 0;
+        groupOrdinals.set(groupStart.messageId, groupOrdinal + 1);
+        const groupKey = `${groupStart.messageId}:activity-group:${groupOrdinal}`;
+        rows.push({
+          messageId,
+          element: (
+            <ReplyActivityGroup
+              key={groupKey}
+              activityItems={activityItems}
+              authoritativeDiffAvailable={authoritativeDiffAvailable}
+              initiallyExpanded={thoughts.length > 0}
+              fallbackThinkingCount={thinkingRunsByMessage.get(groupStart.messageId) ?? 0}
+              shownSurfaces={shownSurfaces}
+              active={active}
+              settled={settled}
+              messageId={groupStart.messageId}
+              resolveActivityResource={resolveActivityResource}
+              resourceContext={resourceContext}
+            />
+          ),
+        });
       } else {
-        thoughts.forEach((thought, thoughtIndex) => rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-thinking-${index}-${thoughtIndex}`} text={thought.text} durationMs={thought.durationMs} shownSurfaces={shownSurfaces} active={active} settled={settled} revealKey={`${messageId}:${index}:${thoughtIndex}:thinking`} /> }));
+        thoughts.forEach((thought) => {
+          const identity = thought.identity ?? `${messageId}:${partIdBase}:thinking`;
+          rows.push({
+            messageId,
+            element: (
+              <ReplyThinkingBlock
+                key={`${identity}:thinking`}
+                text={thought.text}
+                durationMs={thought.durationMs}
+                shownSurfaces={shownSurfaces}
+                active={active}
+                settled={settled}
+                revealKey={`${identity}:thinking`}
+              />
+            ),
+          });
+        });
       }
       index = cursor - 1;
     } else if (part.type === "text") {
-      rows.push({ messageId, element: <div className="webui-assistant-answer" key={`${messageId}-ordered-text-${index}`} data-webui-message-kind="assistant">{renderAnswer(part.text, `${messageId}:${index}:answer`)}</div> });
+      rows.push({
+        messageId,
+        element: (
+          <div className="webui-assistant-answer" key={`${messageId}:${partIdBase}:answer-row`} data-webui-message-kind="assistant">
+            {renderAnswer(part.text, `${messageId}:${partIdBase}:answer`)}
+          </div>
+        ),
+      });
     } else if (part.type === "cognitive" || part.type === "compaction") {
-      rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-${part.type}-${index}`} text={part.text} summaryLabel={part.type === "compaction" ? "上下文整理" : "思考过程"} /> });
+      rows.push({
+        messageId,
+        element: (
+          <ReplyThinkingBlock
+            key={`${messageId}:${partIdBase}:${part.type}`}
+            text={part.text}
+            summaryLabel={part.type === "compaction" ? "上下文整理" : "思考过程"}
+            revealKey={`${messageId}:${partIdBase}:${part.type}`}
+          />
+        ),
+      });
     } else if (part.type === "delegation") {
-      rows.push({ messageId, element: <div className="webui-agent-delegation" key={`${messageId}-delegation-${index}`} data-webui-agent-activity="delegation"><span className="webui-agent-delegation-summary"><WebuiAgentAvatar agentName={String(part.message.fromAgent ?? "Agent")} size="tiny" /><span className="webui-agent-activity-title">{`${String(part.message.fromAgent ?? "Agent")} 发给 ${String(part.message.toAgent ?? "Agent")}`}</span></span>{typeof part.message.content === "string" ? <MarkdownDocument source={part.message.content} onOpenFile={onOpenFile} workspaceDir={workspaceDir} /> : null}</div> });
+      rows.push({
+        messageId,
+        element: (
+          <ReplyDelegationRow
+            key={`${messageId}:${partIdBase}:delegation`}
+            message={part.message}
+            onOpenFile={onOpenFile}
+            workspaceDir={workspaceDir}
+          />
+        ),
+      });
     } else if (part.type === "agent_joined") {
       const agents: Record<string, unknown>[] = [];
+      const first = entries[index]!;
       while (entries[index]?.part.type === "agent_joined") {
         const joined = entries[index]?.part;
         if (joined?.type === "agent_joined") agents.push(joined.agent);
         index += 1;
       }
       index -= 1;
-      rows.push({ messageId, element: <ReplyAgentJoinedGroup key={`${messageId}-joined-${index}`} agents={agents} /> });
+      rows.push({
+        messageId,
+        element: (
+          <ReplyAgentJoinedGroup
+            key={`${first.messageId}:${first.partIdBase}:joined`}
+            agents={agents}
+            resolveActivityResource={resolveActivityResource}
+            resourceContext={resourceContext}
+          />
+        ),
+      });
     } else if (part.type === "runtime_warning") {
-      rows.push({ messageId, element: <div className="webui-runtime-warning" key={`${messageId}-runtime-warning-${index}`} data-webui-runtime-warning="true" role="note"><span className="webui-runtime-warning-title"><WebuiIconAlertTriangle className="webui-runtime-warning-icon" /><span>{part.title}</span>{part.meta ? <span className="webui-runtime-warning-meta">{part.meta}</span> : null}</span><MarkdownDocument source={part.text} onOpenFile={onOpenFile} workspaceDir={workspaceDir} /></div> });
+      rows.push({
+        messageId,
+        element: (
+          <ReplyRuntimeWarningRow
+            key={`${messageId}:${partIdBase}:warning`}
+            title={part.title}
+            meta={part.meta}
+            text={part.text}
+            onOpenFile={onOpenFile}
+            workspaceDir={workspaceDir}
+          />
+        ),
+      });
     } else {
-      rows.push({ messageId, element: renderAssets(part.assets, messageId, index) });
+      rows.push({
+        messageId,
+        element: renderAssets(part.assets, messageId, partIdBase),
+      });
     }
   }
   return rows;
@@ -124,6 +269,8 @@ function ReplyAssistantBodyView({
   onOpenTurnReview,
   live,
   shownSurfaces,
+  sessionId,
+  resolveActivityResource,
 }: {
   readonly turn: ReplyAssistantTurn;
   readonly displayAnswers: readonly string[];
@@ -132,6 +279,8 @@ function ReplyAssistantBodyView({
   readonly onOpenTurnReview?: (view: WebuiTurnDiffView, selectedPath?: string) => void;
   readonly live?: ReplyTurnLive;
   readonly shownSurfaces?: ShownReplySurfaces;
+  readonly sessionId?: string;
+  readonly resolveActivityResource?: ResolveActivityResource;
 }): ReactElement {
   const liveActive = live?.streaming === true;
   const liveSettled = live?.revealFinalized === true;
@@ -146,26 +295,25 @@ function ReplyAssistantBodyView({
           ...(turn.tools?.length ? { tools: turn.tools } : {}),
         },
       ];
-  const orderedProcessEntries: ReplyActivityEntry[] = segments.flatMap((segment) => {
-    if (segment.parts?.length) return segment.parts.map((part) => ({ messageId: segment.messageId, part }));
-    return [
-      ...(segment.thinking?.trim()
-        ? [{ messageId: segment.messageId, part: { type: "thinking", text: segment.thinking, ...(segment.thinkingDurationMs !== undefined ? { durationMs: segment.thinkingDurationMs } : {}) } satisfies ReplyProcessPart }]
-        : []),
-      ...(segment.tools ?? []).map((tool) => ({ messageId: segment.messageId, part: { type: "tool", tool } satisfies ReplyProcessPart })),
-    ];
-  });
+  const orderedProcessEntries = projectOrderedEntries(segments);
   const answerIndex = orderedProcessEntries.findLastIndex((entry) => entry.part.type === "text");
-  const primaryAnswer = orderedProcessEntries[answerIndex];
-  const primaryAnswerPart = primaryAnswer?.part.type === "text" ? primaryAnswer.part : undefined;
-  const renderAssets = (assets: readonly ReplyDeliveredAsset[], messageId: string, index: number): ReactElement => {
-    const surfaceKey = `${messageId}:${index}:assets`;
+  const primaryAnswerEntry = orderedProcessEntries[answerIndex];
+  const primaryAnswerPart = primaryAnswerEntry?.part.type === "text" ? primaryAnswerEntry.part : undefined;
+  const primaryAnswerKey = primaryAnswerEntry
+    ? `${primaryAnswerEntry.messageId}:${primaryAnswerEntry.partIdBase}:answer`
+    : `${messageId}:answer`;
+  const resourceContext = useMemo(() => ({
+    sessionId: sessionId ?? turn.sessionId ?? "",
+    workspaceDir: workspaceDir ?? "",
+  }), [sessionId, turn.sessionId, workspaceDir]);
+  const renderAssets = (assets: readonly ReplyDeliveredAsset[], assetsMessageId: string, keyBase: string): ReactElement => {
+    const surfaceKey = `${assetsMessageId}:${keyBase}:assets`;
     return <ReplyDeliveredAssets key={surfaceKey} surfaceKey={surfaceKey}
       assets={assets} workspaceDir={workspaceDir}
       onOpenFile={onOpenFile} active={liveActive && !liveSettled} shownSurfaces={shownSurfaces} />;
   };
-  const deliveredEntries = orderedProcessEntries.flatMap((entry, index) =>
-    entry.part.type === "asset_list" ? [renderAssets(entry.part.assets, entry.messageId, index)] : []);
+  const deliveredEntries = orderedProcessEntries.flatMap((entry) =>
+    entry.part.type === "asset_list" ? [renderAssets(entry.part.assets, entry.messageId, entry.partIdBase)] : []);
   const processSummaryParts = [
     ...(() => {
       const count = orderedProcessEntries.filter((entry) => entry.part.type === "thinking").length;
@@ -201,6 +349,8 @@ function ReplyAssistantBodyView({
       primaryAnswerPart,
       live,
       shownSurfaces,
+      resolveActivityResource,
+      resourceContext,
     );
     return (
       <WebuiStack gap="large" className="activity-group-content webui-turn-process-segments">
@@ -240,7 +390,7 @@ function ReplyAssistantBodyView({
           children={renderProcessContent}
           collapsedContent={(expanded) => !expanded && (primaryAnswerPart || deliveredEntries.length > 0)
             ? <WebuiStack gap="roomy">
-                {primaryAnswerPart ? <div className="mt-2 webui-assistant-answer" data-webui-message-kind="assistant">{renderAnswer(primaryAnswerPart.text, `${primaryAnswer!.messageId}:${answerIndex}:answer`)}</div> : null}
+                {primaryAnswerPart ? <div className="mt-2 webui-assistant-answer" data-webui-message-kind="assistant">{renderAnswer(primaryAnswerPart.text, primaryAnswerKey)}</div> : null}
                 {deliveredEntries}
               </WebuiStack>
             : null}
@@ -287,7 +437,8 @@ function areReplyAssistantBodyPropsEqual(
 ): boolean {
   if (previous.turn !== next.turn || previous.displayAnswers !== next.displayAnswers ||
     previous.workspaceDir !== next.workspaceDir || previous.onOpenFile !== next.onOpenFile ||
-    previous.onOpenTurnReview !== next.onOpenTurnReview || previous.shownSurfaces !== next.shownSurfaces) return false;
+    previous.onOpenTurnReview !== next.onOpenTurnReview || previous.shownSurfaces !== next.shownSurfaces ||
+    previous.sessionId !== next.sessionId || previous.resolveActivityResource !== next.resolveActivityResource) return false;
   const previousLive = previous.live;
   const nextLive = next.live;
   if (previousLive === nextLive) return true;

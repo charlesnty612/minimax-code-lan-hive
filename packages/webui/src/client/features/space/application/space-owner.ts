@@ -117,6 +117,8 @@ export interface WebuiSpaceOwner {
   readonly loadMore: () => Promise<WebuiSpaceMutation>;
   readonly search: (keyword: string) => Promise<WebuiSpaceMutation>;
   readonly openFolder: (item: WebuiSpaceNode) => Promise<WebuiSpaceMutation>;
+  /** Open one drive node by id: enter a folder, or preview a file. */
+  readonly openNode: (nodeId: string) => Promise<WebuiSpaceMutation>;
   readonly goToPath: (spacePath: string) => Promise<WebuiSpaceMutation>;
   readonly setFavoriteOnly: (favoriteOnly: boolean) => Promise<WebuiSpaceMutation>;
   readonly toggleFavorite: (item: WebuiSpaceNode) => Promise<WebuiSpaceMutation>;
@@ -470,6 +472,42 @@ export function createWebuiSpaceOwner(
     },
     async openFolder(item) {
       return await loadList({ nodeId: item.nodeId }, "folder");
+    },
+    async openNode(nodeId) {
+      const target = nodeId.trim();
+      if (!target) {
+        return { ok: false, code: "INVALID_ARGS", message: webuiSpaceErrorText("INVALID_ARGS") };
+      }
+      patch({ actionError: undefined });
+      try {
+        const result = await call({ action: "stat", nodeId: target });
+        if (result.action !== "stat") throw { code: "UPSTREAM" };
+        if (result.node.type === "folder") {
+          return await loadList({ nodeId: result.node.nodeId }, "folder");
+        }
+        await owner.openPreview(result.node);
+        return { ok: true };
+      } catch (error) {
+        if (target.startsWith("/")) {
+          const normalized = target.replace(/\/+$/u, "");
+          if (!normalized) return await loadList({ spacePath: "/" }, "folder");
+          const separator = normalized.lastIndexOf("/");
+          const parentPath = separator <= 0 ? "/" : normalized.slice(0, separator);
+          const name = normalized.slice(separator + 1);
+          const listed = await loadList({ spacePath: parentPath }, "folder");
+          if (!listed.ok) return listed;
+          const item = owner.getSnapshot().items.find(
+            (entry) => entry.name === name || entry.path === normalized,
+          );
+          if (!item) return mutationError({ code: "NOT_FOUND" });
+          if (item.type === "folder") {
+            return await loadList({ nodeId: item.nodeId }, "folder");
+          }
+          await owner.openPreview(item);
+          return { ok: true };
+        }
+        return mutationError(error);
+      }
     },
     async goToPath(spacePath) {
       return await loadList({ spacePath }, "folder");

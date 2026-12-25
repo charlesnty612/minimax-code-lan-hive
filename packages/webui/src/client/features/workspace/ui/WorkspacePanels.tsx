@@ -358,6 +358,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
   const selectedReviewPath = activeTab?.content.kind === "review" && activeTab.content.source === "workspace"
     ? workspaceReviewFiles.some((file) => file.path === workspaceReviewSelectedPath) ? workspaceReviewSelectedPath : workspaceReviewFiles[0]?.path
     : activeTab?.content.kind === "review" && activeTab.content.source === "turn" ? activeTab.content.selectedPath ?? turnReviewFiles[0]?.file : undefined;
+  const filesSelectedPath = activeTab?.content.kind === "files" ? activeTab.content.selectedPath : undefined;
   useEffect(() => {
     if (activeTab?.content.kind !== "review" || activeTab.content.source !== "workspace" || !selectedReviewPath || selectedReviewPath === activeTab.content.selectedPath) return;
     dispatch({ type: "select-review-file", tabId: activeTab.id, path: selectedReviewPath });
@@ -454,8 +455,56 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
     return () => { cancelled = true; };
   }, [activeTab?.id, activeTab?.content.kind === "file-preview" ? activeTab.content.path : undefined, selectedFilePath, activeWorkspace, fileTree.workspaceDir, fileTree.loading, queries]);
   useEffect(() => {
+    if (activeTab?.content.kind !== "files" || !filesSelectedPath || !activeWorkspace || !queries || fileTree.workspaceDir !== activeWorkspace || fileTree.loading) return;
+    let cancelled = false;
+    const isCurrentDirectory = () => {
+      const currentTab = currentPanelState.current.tabs.find((candidate) => candidate.id === currentPanelState.current.activeTabId);
+      return activeWorkspaceRef.current === activeWorkspace
+        && currentTab?.content.kind === "files"
+        && currentTab.id === activeTab.id
+        && currentTab.content.selectedPath === filesSelectedPath;
+    };
+    const navigateToDirectory = async () => {
+      setFileSearch("");
+      let tree = fileTree.files;
+      const chain = [...getWorkspaceFileParentPaths(filesSelectedPath), filesSelectedPath];
+      for (const [index, path] of chain.entries()) {
+        if (cancelled || !isCurrentDirectory()) return;
+        const directory = findWorkspaceFile(tree, path);
+        if (directory?.type !== "directory") {
+          queries.reportDirectoryError(activeWorkspace, path, `无法在工作区文件树中定位 ${filesSelectedPath}。`);
+          return;
+        }
+        setExpandedDirectories((current) => current.has(path) ? current : new Set(current).add(path));
+        const expectedChildPath = chain[index + 1];
+        const expectedChildExists = expectedChildPath === undefined || Boolean(findWorkspaceFile(directory.children ?? [], expectedChildPath));
+        const refreshMissingPath = expectedChildPath !== undefined && directory.children !== undefined && !expectedChildExists;
+        if (!refreshMissingPath && (directory.children !== undefined || fileTree.loadedDirectories.has(path))) continue;
+        const requestKey = `${activeWorkspace}\0${path}`;
+        if (fileTree.loadingDirectories.has(path) || autoNavigationRequests.current.has(requestKey)) return;
+        autoNavigationRequests.current.add(requestKey);
+        try {
+          const children = await queries.loadDirectory(activeWorkspace, path);
+          if (cancelled || !isCurrentDirectory()) return;
+          if (children === undefined) return;
+          tree = mergeWorkspaceFileChildren(tree, path, children);
+          if (expectedChildPath !== undefined && !findWorkspaceFile(children, expectedChildPath)) {
+            queries.reportDirectoryError(activeWorkspace, path, `无法在工作区文件树中定位 ${filesSelectedPath}。`);
+            return;
+          }
+        } catch {
+          return;
+        } finally {
+          autoNavigationRequests.current.delete(requestKey);
+        }
+      }
+    };
+    void navigateToDirectory();
+    return () => { cancelled = true; };
+  }, [activeTab?.id, activeTab?.content.kind === "files" ? activeTab.content : undefined, activeWorkspace, fileTree.workspaceDir, fileTree.loading, queries]);
+  useEffect(() => {
     fileTreeScrollRef.current?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selectedFilePath, selectedReviewPath, expandedDirectories, visibleFiles]);
+  }, [selectedFilePath, selectedReviewPath, filesSelectedPath, expandedDirectories, visibleFiles]);
   const activeSessionId = activeTab && "sessionId" in activeTab.content ? activeTab.content.sessionId : sessionId;
   const activeReview = webuiWorkspaceReviewContent(activeTab?.content);
   // The review summary, the search and the diffs each answer with their own
@@ -817,7 +866,7 @@ function WebuiWorkspacePanelView({ state, dispatch, sessionId, workspaceDir, wor
         <div className="webui-workspace-file-tree-scroll" ref={fileTreeScrollRef}>
           {/* 加载中是一条播报；播报通道交给共享契约。契约本身带 role="status"，
               仍是这个滚动容器的直接子元素，`.webui-workspace-file-tree-scroll > [role="status"]` 继续命中。 */}
-          {fileTree.workspaceDir !== activeWorkspace || fileTree.loading ? <FeedbackLiveRegion>正在加载文件…</FeedbackLiveRegion> : fileTree.files.length ? visibleFiles.length ? <FileTree files={visibleFiles} expandedPaths={expandedDirectories} loadingPaths={fileTree.loadingDirectories} directoryErrors={fileTree.directoryErrors} onToggle={toggleWorkspaceDirectory} selectedPath={activeTab?.content.kind === "file-preview" ? selectedFilePath : activeTab?.content.kind === "review" ? selectedReviewPath : undefined} onOpen={openWorkspaceTreeFile} /> : <FeedbackEmpty className="webui-workspace-tree-empty" title={"没有匹配的文件。"} /> : <FeedbackEmpty className="webui-workspace-tree-empty" title={"此工作区没有可显示的文件。"} />}
+          {fileTree.workspaceDir !== activeWorkspace || fileTree.loading ? <FeedbackLiveRegion>正在加载文件…</FeedbackLiveRegion> : fileTree.files.length ? visibleFiles.length ? <FileTree files={visibleFiles} expandedPaths={expandedDirectories} loadingPaths={fileTree.loadingDirectories} directoryErrors={fileTree.directoryErrors} onToggle={toggleWorkspaceDirectory} selectedPath={activeTab?.content.kind === "file-preview" ? selectedFilePath : activeTab?.content.kind === "review" ? selectedReviewPath : activeTab?.content.kind === "files" ? filesSelectedPath : undefined} onOpen={openWorkspaceTreeFile} /> : <FeedbackEmpty className="webui-workspace-tree-empty" title={"没有匹配的文件。"} /> : <FeedbackEmpty className="webui-workspace-tree-empty" title={"此工作区没有可显示的文件。"} />}
         </div>
       </WebuiDisclosure> : null}
     </div>
