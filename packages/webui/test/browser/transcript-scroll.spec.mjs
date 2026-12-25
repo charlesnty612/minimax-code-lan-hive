@@ -15,7 +15,7 @@
 
 import { expect } from "@playwright/test";
 
-import { emitStream, openApp, startTurn, test } from "./harness.mjs";
+import { attachJsonEvidence, emitStream, openApp, startTurn, test } from "./harness.mjs";
 
 const VIEWPORT = '[data-webui-session-scroll="true"]';
 
@@ -78,6 +78,57 @@ async function scrollableLiveTranscript(page) {
     )
     .toBeGreaterThan(500);
 }
+
+test("burst thinking lists remain readable and track the bottom progressively", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await scrollableLiveTranscript(page);
+  const emit = (thinking_content) => emitStream(page, "A", {
+    dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "burst", thinking_content } }),
+  });
+  await emit(Array.from({ length: 18 }, (_, i) => "思考步骤 " + i).join("\n\n") + "\n\n");
+  const thinking = page.locator('.webui-thinking-detail-content');
+  await expect(thinking).toBeVisible();
+  await page.locator('.webui-thinking-expand').click();
+  await expect.poll(() => endGap(page)).toBeLessThanOrEqual(1);
+  await expect(thinking.locator("[data-webui-reply-reveal]")).toHaveCount(0);
+  const frames = await thinking.evaluate(async (root, selector) => {
+    const viewport = document.querySelector(selector);
+    const samples = [];
+    const append = (thinking_content) => window.__fixture.emitStream("A", {
+      dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "burst", thinking_content } }),
+    });
+    const top = viewport.scrollTop;
+    append(Array.from({ length: 7 }, (_, i) => "- 第" + i + "项内容需要立即可读").join("\n"));
+    let appended = false;
+    const start = performance.now();
+    while (performance.now() - start < 950) {
+      await new Promise(requestAnimationFrame);
+      const spans = [...root.querySelectorAll("[data-webui-reply-reveal]")];
+      const opacity = spans.map((el) => Number(getComputedStyle(el).opacity));
+      samples.push({
+        offset: viewport.scrollTop - top,
+        count: spans.reduce((n, el) => n + el.textContent.length, 0),
+        opacity,
+      });
+      if (spans.length && !appended) {
+        appended = true;
+        append("继续追加文字");
+      }
+    }
+    return samples;
+  }, VIEWPORT);
+  await attachJsonEvidence("burst-readability.json", frames);
+  expect(frames.some((f) => f.count > 0)).toBe(true);
+  expect(Math.max(...frames.map((f) => f.count))).toBeLessThanOrEqual(16);
+  for (const { opacity } of frames) {
+    expect(Math.min(1, ...opacity)).toBeGreaterThanOrEqual(0.4);
+    expect(opacity.every((v, i) => i === 0 || v <= opacity[i - 1] + 0.02)).toBe(true);
+  }
+  const distance = frames.at(-1).offset;
+  expect(distance).toBeGreaterThan(100);
+  expect(frames.some((f) => f.offset > 0 && f.offset < distance * 0.75)).toBe(true);
+  await expect.poll(() => endGap(page)).toBeLessThanOrEqual(1);
+});
 
 test("a growing transcript keeps following its end while the reader is there", async ({ page }) => {
   await scrollableLiveTranscript(page);

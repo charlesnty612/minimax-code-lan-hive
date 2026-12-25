@@ -21,12 +21,15 @@ const REPLY_MARKDOWN_SLICE_ATTEMPTS = 8;
 export type ShownReplySurfaces = Set<string>;
 
 interface LiveRange extends MarkdownRevealRange {
-  readonly expires: number;
+  readonly glyphs: number;
+  readonly starts: number;
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const MAX_LIVE_RANGES = 48;
-const MAX_REVEAL_TAIL = 96;
+const MAX_GLYPHS = 16;
+// Keep these in sync with the registered CSS animation.
+const STAGGER_MS = 18;
+const GLOW_MS = 320;
 const REVEAL_SLOTS = 4;
 
 export function projectReplyReveal(
@@ -37,30 +40,43 @@ export function projectReplyReveal(
 ): readonly LiveRange[] {
   // Corrections and truncations replace the baseline without replaying it.
   if (!source.startsWith(previous)) return [];
-  const live = ranges.filter((range) => range.expires > now);
-  if (source.length === previous.length) return live;
-
-  // Bound segmentation work even for a large paste. The leading overflow
-  // settles immediately so the visible frontier always advances in order.
+  // Work backwards so a burst settles its leading lines immediately. Keep
+  // whole graphemes and count still-visible earlier batches in the same cap.
   const delta = source.slice(previous.length);
-  const cut = delta.length - MAX_REVEAL_TAIL;
-  const first = cut > 0 ? graphemes.segment(delta).containing(cut) : undefined;
-  const start = first ? previous.length + first.index + (first.index < cut ? first.segment.length : 0) : previous.length;
-  const offsets = Array.from(graphemes.segment(source.slice(start)), ({ index }) => start + index);
+  const segments = graphemes.segment(delta);
+  const offsets: number[] = [];
+  for (let end = delta.length; end > 0 && offsets.length < MAX_GLYPHS;) {
+    end = segments.containing(end - 1)!.index;
+    offsets.push(previous.length + end);
+  }
+  offsets.reverse();
+  let remaining = MAX_GLYPHS - offsets.length;
+  let first = ranges.length;
+  while (first > 0) {
+    const range = ranges[first - 1]!;
+    if (range.starts + GLOW_MS <= now || range.glyphs > remaining) break;
+    remaining -= range.glyphs;
+    first--;
+  }
+  const live = ranges.slice(first);
+  // Never let a later packet start before the previous tail. Saturating
+  // the last delay lets fast arrivals share a start without building a queue.
+  const nextSlot = Math.max(0, Math.ceil(((live.at(-1)?.starts ?? now) - now) / STAGGER_MS));
   const count = Math.min(offsets.length, REVEAL_SLOTS);
   for (let i = 0; i < count; i++) {
-    const slot = i as MarkdownRevealSlot;
+    const slot = Math.min(REVEAL_SLOTS - 1, nextSlot + i) as MarkdownRevealSlot;
+    const from = Math.floor(i * offsets.length / count);
+    const to = Math.floor((i + 1) * offsets.length / count);
     live.push({
-      start: offsets[Math.floor(i * offsets.length / count)]!,
-      end: offsets[Math.floor((i + 1) * offsets.length / count)] ?? source.length,
+      start: offsets[from]!,
+      end: offsets[to] ?? source.length,
+      glyphs: to - from,
       slot,
-      // Mirrors webui-markdown-reveal-glow. CSS owns playback and cleanup;
-      // the next input only needs ranges that can still be on screen.
       startedAt: now,
-      expires: now + 610 + slot * 50,
+      starts: now + slot * STAGGER_MS,
     });
   }
-  return live.slice(-MAX_LIVE_RANGES);
+  return live;
 }
 
 function useReplyReveal(

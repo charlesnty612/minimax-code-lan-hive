@@ -24,6 +24,7 @@
 
 import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 
+import { webuiReplyFrameScheduler as scheduler } from "../../../bindings/browser-effects.js";
 import {
   webuiScrollBottomTop,
   webuiScrollFollowsAgain,
@@ -100,7 +101,38 @@ export function useWebuiTranscriptScroll(input: {
       autoFollowRef.current = true;
     }
     lastScrollTopRef.current = viewport.scrollTop;
-    const followBottom = () => pinTranscriptToBottom(viewport, autoFollowRef.current);
+    // Retarget one running frame loop on growth. Restarting a smooth scroll
+    // for every chunk can leave the viewport permanently behind the reply.
+    let target = 0;
+    let lastFrame = 0;
+    let cancelFrame: (() => void) | undefined;
+    const advance = () => {
+      cancelFrame = undefined;
+      if (!autoFollowRef.current) return;
+      const top = viewport.scrollTop;
+      const gap = target - top;
+      if (gap <= 2) {
+        viewport.scrollTop = target;
+        return;
+      }
+      const now = scheduler.now();
+      const elapsed = Math.min(32, now - lastFrame);
+      lastFrame = now;
+      viewport.scrollTop = top + Math.max(1, gap * (1 - Math.exp(-elapsed / 50)));
+      cancelFrame = scheduler.requestFrame(advance);
+    };
+    const followBottom = () => {
+      if (!autoFollowRef.current) return;
+      target = webuiScrollBottomTop(viewport);
+      if (!turnLive || scheduler.prefersReducedMotion() || target <= viewport.scrollTop + 2) {
+        cancelFrame?.();
+        cancelFrame = undefined;
+        viewport.scrollTop = target;
+      } else if (!cancelFrame) {
+        lastFrame = scheduler.now();
+        cancelFrame = scheduler.requestFrame(advance);
+      }
+    };
     const onScroll = () => {
       const previousTop = lastScrollTopRef.current;
       const currentTop = viewport.scrollTop;
@@ -119,6 +151,7 @@ export function useWebuiTranscriptScroll(input: {
       // 不能等 scroll 事件——浏览器在滚轮手势之后才滚动视口，而它在下一帧的
       // resize 步骤里就会先跑贴底 pin；等 scroll 事件到达时，视口已经被拽回
       // 底部，事件报告的仍是「读者在底部」，手势就白滚了。
+      lastScrollTopRef.current = viewport.scrollTop;
       autoFollowRef.current = false;
     };
     const onWheel = (event: WheelEvent) => {
@@ -140,8 +173,9 @@ export function useWebuiTranscriptScroll(input: {
     viewport.addEventListener("touchstart", onTouchStart, { passive: true });
     viewport.addEventListener("touchmove", onTouchMove, { passive: true });
     const stopObserving = observeTranscriptHeight(transcript, followBottom);
-    followBottom();
+    pinTranscriptToBottom(viewport, autoFollowRef.current);
     return () => {
+      cancelFrame?.();
       stopObserving?.();
       viewport.removeEventListener("scroll", onScroll);
       viewport.removeEventListener("wheel", onWheel);

@@ -5,16 +5,16 @@ import { WebuiIconFileReference } from "../../../shell/icons.js";
 import { isSafeMarkdownHref } from "../projection/inline-rules.js";
 import { MarkdownFileMedia } from "./MarkdownMedia.js";
 
-// A structural upgrade can replace the carrier mid-fade. Seek only the new
-// node to the original start time, before paint. Surviving nodes run in CSS.
+// Anchor new and remounted spans to the same document timeline. CSS's
+// default first paint can lag a packet by a frame and invert adjacent runs.
 function RevealRun({ range, children }: { range: MarkdownRevealRange; children: ReactNode }): ReactElement {
   const span = useRef<HTMLSpanElement>(null);
   const initial = useRef(range);
   useLayoutEffect(() => {
-    const { continued, startedAt } = initial.current;
-    if (!continued || startedAt === undefined) return;
+    const { startedAt } = initial.current;
+    if (startedAt === undefined) return;
     const animation = span.current?.getAnimations()[0];
-    if (animation) animation.currentTime = Math.max(0, performance.now() - startedAt);
+    if (animation) animation.startTime = startedAt;
   }, []);
   const slot = range.continued && range.startedAt === undefined ? undefined : range.slot;
   return <span ref={span} data-webui-reply-run="true" data-webui-reply-reveal={slot}>{children}</span>;

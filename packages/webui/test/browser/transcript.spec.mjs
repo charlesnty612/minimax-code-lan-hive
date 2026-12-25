@@ -1040,7 +1040,7 @@ test("streaming text fades only newly appended content and settles visibly when 
   expect(result.markdownFrames.some((entry) => entry.opacity < 0.95)).toBe(true);
   // Repeated chunks keep a bounded number of reveal nodes and clean up to zero.
   expect(result.maxActiveSpans).toBeGreaterThan(0);
-  expect(result.maxActiveSpans).toBeLessThanOrEqual(48);
+  expect(result.maxActiveSpans).toBeLessThanOrEqual(16);
   expect(result.bulk).toMatchObject({ spans: 0 });
   expect(result.bulk.text).toContain("批量分片 29：保持节点数量有界。");
   expect(result.tailFrames.some(({ visible, opacity, shadow }) =>

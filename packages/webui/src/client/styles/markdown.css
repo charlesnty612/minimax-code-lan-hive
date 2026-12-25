@@ -318,27 +318,26 @@
   /* One animation owns both properties, so completing the fade cannot clear
    * the marker while the halo is still settling. Backfill only the delay. */
   [data-webui-reply-run][data-webui-reply-reveal] {
-    --reply-ink: rgb(90 93 192);
-    animation: webui-markdown-reveal-glow 610ms ease-in-out backwards;
+    --reply-ink: color-mix(in srgb, currentColor 62%, rgb(103 97 210));
+    animation: webui-markdown-reveal-glow 320ms ease-in-out backwards;
   }
   .dark [data-webui-reply-run][data-webui-reply-reveal] {
-    --reply-ink: rgb(181 186 255);
+    --reply-ink: color-mix(in srgb, currentColor 62%, rgb(181 186 255));
   }
-  [data-webui-reply-run][data-webui-reply-reveal="1"] { animation-delay: 50ms; }
-  [data-webui-reply-run][data-webui-reply-reveal="2"] { animation-delay: 100ms; }
-  [data-webui-reply-run][data-webui-reply-reveal="3"] { animation-delay: 150ms; }
+  [data-webui-reply-run][data-webui-reply-reveal="1"] { animation-delay: 18ms; }
+  [data-webui-reply-run][data-webui-reply-reveal="2"] { animation-delay: 36ms; }
+  [data-webui-reply-run][data-webui-reply-reveal="3"] { animation-delay: 54ms; }
   @keyframes webui-markdown-reveal-glow {
-    from { opacity: 0; }
-    /* Hold the tint for 115ms, then blend back to the underlying text style. */
-    0%, 18.85% {
+    /* Keep list text readable as soon as its bullet occupies space. */
+    from {
+      opacity: 0.42;
       color: var(--reply-ink);
-      text-shadow: 0 0 4px rgb(117 119 255 / 38%), 0 0 13px rgb(117 119 255 / 70%);
+      text-shadow: 0 0 6px rgb(117 119 255 / 22%);
     }
-    /* The text is fully legible at 170ms, well before the glow disappears. */
-    27.87% { opacity: 1; }
+    46.875% { opacity: 1; }
     to {
       opacity: 1;
-      text-shadow: 0 0 4px transparent, 0 0 13px transparent;
+      text-shadow: 0 0 6px transparent;
     }
   }
   @keyframes webui-markdown-reveal-fade {

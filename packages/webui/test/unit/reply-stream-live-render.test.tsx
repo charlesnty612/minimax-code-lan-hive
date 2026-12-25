@@ -40,19 +40,29 @@ describe("live reply ranges", () => {
     expect(projectReplyReveal("新😀字。", "新", next, 100)).toEqual([]);
   });
 
+  it("keeps overlapping packets in reading order without building a delay queue", () => {
+    const text = "abcdefgh";
+    const first = projectReplyReveal("", text, [], 0);
+    const next = projectReplyReveal(text, text + "ijklmnop", first, 10);
+    expect(next.slice(0, first.length)).toEqual(first);
+    const starts = next.map((range) => range.starts);
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
+    expect(starts.at(-1)).toBeLessThanOrEqual(64);
+  });
+
   it("bounds bursts and keeps grapheme clusters together", () => {
     const text = "a".repeat(500) + "👩‍💻".repeat(8);
     const runs = projectReplyReveal("", text, [], 0);
     expect(runs).toHaveLength(4);
     expect(runs.at(-1)?.end).toBe(text.length);
-    expect(runs.map((r) => text.slice(r.start, r.end)).join("")).toBe(text.slice(-96));
+    expect(runs.map((r) => text.slice(r.start, r.end)).join("")).toBe("a".repeat(8) + "👩‍💻".repeat(8));
     let live = runs;
     let before = text;
     for (let i = 0; i < 50; i++) {
       live = projectReplyReveal(before, before + "1234", live, i);
       before += "1234";
     }
-    expect(live).toHaveLength(48);
+    expect(live).toHaveLength(16);
     expect(live.at(-1)?.end).toBe(before.length);
   });
 
