@@ -21,15 +21,14 @@ const REPLY_MARKDOWN_SLICE_ATTEMPTS = 8;
 export type ShownReplySurfaces = Set<string>;
 
 interface LiveRange extends MarkdownRevealRange {
-  readonly glyphs: number;
   readonly starts: number;
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const MAX_GLYPHS = 16;
+const MAX_LIVE_RANGES = 16;
 // Keep these in sync with the registered CSS animation.
-const STAGGER_MS = 18;
-const GLOW_MS = 320;
+const STAGGER_MS = 60;
+const GLOW_MS = 480;
 const REVEAL_SLOTS = 4;
 
 export function projectReplyReveal(
@@ -40,43 +39,41 @@ export function projectReplyReveal(
 ): readonly LiveRange[] {
   // Corrections and truncations replace the baseline without replaying it.
   if (!source.startsWith(previous)) return [];
-  // Work backwards so a burst settles its leading lines immediately. Keep
-  // whole graphemes and count still-visible earlier batches in the same cap.
+  // Divide the entire append, probing only three boundaries even for large
+  // packets. Prefer nearby word breaks without splitting emoji or accents.
   const delta = source.slice(previous.length);
-  const segments = graphemes.segment(delta);
-  const offsets: number[] = [];
-  for (let end = delta.length; end > 0 && offsets.length < MAX_GLYPHS;) {
-    end = segments.containing(end - 1)!.index;
-    offsets.push(previous.length + end);
+  const width = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]/u.test(delta.slice(0, 32)) ? 10 : 24;
+  const count = Math.min(REVEAL_SLOTS, Math.max(1, Math.round(delta.length / width)));
+  const offsets = [previous.length];
+  if (count > 1) {
+    const segments = graphemes.segment(delta);
+    for (let i = 1; i < count; i++) {
+      const middle = Math.round(delta.length * i / count);
+      let cut = middle;
+      for (let d = 0; d <= 4; d++) {
+        if (/\s/u.test(delta[middle - d - 1]!)) { cut = middle - d; break; }
+        if (/\s/u.test(delta[middle + d - 1]!)) { cut = middle + d; break; }
+      }
+      const start = previous.length + segments.containing(cut)!.index;
+      if (start > offsets.at(-1)!) offsets.push(start);
+    }
   }
-  offsets.reverse();
-  let remaining = MAX_GLYPHS - offsets.length;
-  let first = ranges.length;
-  while (first > 0) {
-    const range = ranges[first - 1]!;
-    if (range.starts + GLOW_MS <= now || range.glyphs > remaining) break;
-    remaining -= range.glyphs;
-    first--;
-  }
-  const live = ranges.slice(first);
+  if (delta.length) offsets.push(source.length);
+  const live = ranges.filter((range) => range.starts + GLOW_MS > now);
   // Never let a later packet start before the previous tail. Saturating
   // the last delay lets fast arrivals share a start without building a queue.
   const nextSlot = Math.max(0, Math.ceil(((live.at(-1)?.starts ?? now) - now) / STAGGER_MS));
-  const count = Math.min(offsets.length, REVEAL_SLOTS);
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i + 1 < offsets.length; i++) {
     const slot = Math.min(REVEAL_SLOTS - 1, nextSlot + i) as MarkdownRevealSlot;
-    const from = Math.floor(i * offsets.length / count);
-    const to = Math.floor((i + 1) * offsets.length / count);
     live.push({
-      start: offsets[from]!,
-      end: offsets[to] ?? source.length,
-      glyphs: to - from,
+      start: offsets[i]!,
+      end: offsets[i + 1]!,
       slot,
       startedAt: now,
       starts: now + slot * STAGGER_MS,
     });
   }
-  return live;
+  return live.slice(-MAX_LIVE_RANGES);
 }
 
 function useReplyReveal(

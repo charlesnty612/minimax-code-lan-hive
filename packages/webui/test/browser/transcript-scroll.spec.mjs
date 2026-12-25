@@ -91,7 +91,8 @@ test("burst thinking lists remain readable and track the bottom progressively", 
   await page.locator('.webui-thinking-expand').click();
   await expect.poll(() => endGap(page)).toBeLessThanOrEqual(1);
   await expect(thinking.locator("[data-webui-reply-reveal]")).toHaveCount(0);
-  const frames = await thinking.evaluate(async (root, selector) => {
+  const sentence = "Frame path from the top tube to the seat tube and down to the bottom bracket. Repeat the curve with a lighter highlight.";
+  const frames = await thinking.evaluate(async (root, { selector, sentence }) => {
     const viewport = document.querySelector(selector);
     const samples = [];
     const append = (thinking_content) => window.__fixture.emitStream("A", {
@@ -107,19 +108,26 @@ test("burst thinking lists remain readable and track the bottom progressively", 
       const opacity = spans.map((el) => Number(getComputedStyle(el).opacity));
       samples.push({
         offset: viewport.scrollTop - top,
+        color: spans[0] && getComputedStyle(spans[0]).color,
         count: spans.reduce((n, el) => n + el.textContent.length, 0),
         opacity,
       });
       if (spans.length && !appended) {
         appended = true;
-        append("继续追加文字");
+        append(sentence);
       }
     }
     return samples;
-  }, VIEWPORT);
+  }, { selector: VIEWPORT, sentence });
   await attachJsonEvidence("burst-readability.json", frames);
-  expect(frames.some((f) => f.count > 0)).toBe(true);
-  expect(Math.max(...frames.map((f) => f.count))).toBeLessThanOrEqual(16);
+
+  // All seven entries and the follow-up sentence should fade, including the
+  // start of each packet. Old paragraphs must stay out of the animation.
+  const listLength = 7 * "第0项内容需要立即可读".length;
+  expect(frames.find((f) => f.count)?.count).toBe(listLength);
+  expect(Math.max(...frames.map((f) => f.count))).toBe(listLength + sentence.length);
+  expect(frames.some(({ opacity }) => opacity[0] - opacity.at(-1) > 0.3)).toBe(true);
+  expect(frames.at(-1).count).toBe(0);
   for (const { opacity } of frames) {
     expect(Math.min(1, ...opacity)).toBeGreaterThanOrEqual(0.4);
     expect(opacity.every((v, i) => i === 0 || v <= opacity[i - 1] + 0.02)).toBe(true);
