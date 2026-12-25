@@ -32,7 +32,7 @@ function render(
     readonly onOpenFile?: boolean;
     readonly workspaceDir?: string;
     readonly blocks?: readonly MarkdownBlock[];
-    readonly revealRuns?: readonly { start: number; end: number; slot: 0 | 1 | 2 | 3 }[];
+    readonly revealRuns?: readonly { start: number; end: number; startedAt: number }[];
   } = {},
 ): string {
   const onOpenFile = options.onOpenFile ? () => undefined : undefined;
@@ -413,11 +413,11 @@ describe("13 · workspace file URL provider", () => {
 });
 
 describe("15 · reveal runs and block enter markers", () => {
-  it("splits text into reveal slots only where ranges ask and leaves settled content unmarked", () => {
+  it("splits text into timed runs only where ranges ask and leaves settled content unmarked", () => {
     const revealed = render("hello world", {
       revealRuns: [
-        { start: 0, end: 5, slot: 1 },
-        { start: 6, end: 11, slot: 3 },
+        { start: 0, end: 5, startedAt: 1 },
+        { start: 6, end: 11, startedAt: 3 },
       ],
     });
     expect(revealed).toContain('<span data-webui-reply-run="true" data-webui-reply-reveal="1">hello</span>');
@@ -427,11 +427,11 @@ describe("15 · reveal runs and block enter markers", () => {
     const settled = render("hello world");
     expect(settled).not.toContain("data-webui-reply-run");
 
-    const strong = render("**bold**", { revealRuns: [{ start: 2, end: 4, slot: 1 }] });
+    const strong = render("**bold**", { revealRuns: [{ start: 2, end: 4, startedAt: 1 }] });
     expect(strong).toContain('<strong><span data-webui-reply-run="true" data-webui-reply-reveal="1">bo</span>ld</strong>');
 
     const code = render("```ts\nconst a = 1;\n```", {
-      revealRuns: [{ start: 0, end: 21, slot: 2 }],
+      revealRuns: [{ start: 0, end: 21, startedAt: 2 }],
     });
     expect(code).toContain('data-webui-reply-run="true"');
     expect(code).toContain('data-webui-reply-reveal="2"');
@@ -440,14 +440,14 @@ describe("15 · reveal runs and block enter markers", () => {
     const rawBullet = "[报告]\n(/repo/out.md) — 摘要";
     const mapped = render(rawBullet, {
       onOpenFile: true,
-      revealRuns: [{ start: rawBullet.length - 2, end: rawBullet.length, slot: 3 }],
+      revealRuns: [{ start: rawBullet.length - 2, end: rawBullet.length, startedAt: 3 }],
     });
     expect(mapped).toContain('<span data-webui-reply-run="true" data-webui-reply-reveal="3">摘要</span>');
   });
 
   it("reserves block fade for standalone diagrams and math, never a parent of glowing runs", () => {
     const source = "普通段落\n\n```math\nx\n```";
-    const html = render(source, { revealRuns: [{ start: 0, end: source.length, slot: 0 }] });
+    const html = render(source, { revealRuns: [{ start: 0, end: source.length, startedAt: 0 }] });
     expect(html.match(/webui-markdown-block-enter/gu)).toHaveLength(1);
     expect(html).toContain('<p><span data-webui-reply-run="true"');
     expect(render(source)).not.toContain("webui-markdown-block-enter");

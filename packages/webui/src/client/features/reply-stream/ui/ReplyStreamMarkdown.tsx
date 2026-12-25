@@ -3,7 +3,6 @@ import type { ReplyFrameScheduler } from "../contracts/reply-stream.js";
 import {
   type MarkdownBlock,
   type MarkdownRevealRange,
-  type MarkdownRevealSlot,
 } from "../../markdown/contracts/markdown.js";
 import type { MarkdownFileReference } from "../../markdown/contracts/file-reference.js";
 import {
@@ -20,60 +19,41 @@ const REPLY_MARKDOWN_SLICE_ATTEMPTS = 8;
 // Only committed mounts count. A disclosure reopening is not new content.
 export type ShownReplySurfaces = Set<string>;
 
-interface LiveRange extends MarkdownRevealRange {
-  readonly starts: number;
-}
-
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const MAX_LIVE_RANGES = 16;
-// Keep these in sync with the registered CSS animation.
-const STAGGER_MS = 60;
+const MAX_LIVE_GLYPHS = 256;
+const GLYPH_INTERVAL_MS = 22;
+const MAX_LEAD_MS = 420;
 const GLOW_MS = 480;
-const REVEAL_SLOTS = 4;
 
 export function projectReplyReveal(
   previous: string,
   source: string,
-  ranges: readonly LiveRange[],
+  ranges: readonly MarkdownRevealRange[],
   now: number,
-): readonly LiveRange[] {
-  // Corrections and truncations replace the baseline without replaying it.
+): readonly MarkdownRevealRange[] {
   if (!source.startsWith(previous)) return [];
-  // Divide the entire append, probing only three boundaries even for large
-  // packets. Prefer nearby word breaks without splitting emoji or accents.
+  const live = ranges.filter((range) => range.startedAt + GLOW_MS > now);
+  if (source === previous) return live;
+
+  // Walk only the active suffix, even if a single packet contains a large dump.
   const delta = source.slice(previous.length);
-  const width = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}]/u.test(delta.slice(0, 32)) ? 10 : 24;
-  const count = Math.min(REVEAL_SLOTS, Math.max(1, Math.round(delta.length / width)));
-  const offsets = [previous.length];
-  if (count > 1) {
-    const segments = graphemes.segment(delta);
-    for (let i = 1; i < count; i++) {
-      const middle = Math.round(delta.length * i / count);
-      let cut = middle;
-      for (let d = 0; d <= 4; d++) {
-        if (/\s/u.test(delta[middle - d - 1]!)) { cut = middle - d; break; }
-        if (/\s/u.test(delta[middle + d - 1]!)) { cut = middle + d; break; }
-      }
-      const start = previous.length + segments.containing(cut)!.index;
-      if (start > offsets.at(-1)!) offsets.push(start);
-    }
+  const segments = graphemes.segment(delta);
+  const added: MarkdownRevealRange[] = [];
+  for (let end = delta.length; end > 0 && added.length < MAX_LIVE_GLYPHS;) {
+    const start = segments.containing(end - 1)!.index;
+    added.push({ start: previous.length + start, end: previous.length + end, startedAt: now });
+    end = start;
   }
-  if (delta.length) offsets.push(source.length);
-  const live = ranges.filter((range) => range.starts + GLOW_MS > now);
-  // Never let a later packet start before the previous tail. Saturating
-  // the last delay lets fast arrivals share a start without building a queue.
-  const nextSlot = Math.max(0, Math.ceil(((live.at(-1)?.starts ?? now) - now) / STAGGER_MS));
-  for (let i = 0; i + 1 < offsets.length; i++) {
-    const slot = Math.min(REVEAL_SLOTS - 1, nextSlot + i) as MarkdownRevealSlot;
-    live.push({
-      start: offsets[i]!,
-      end: offsets[i + 1]!,
-      slot,
-      startedAt: now,
-      starts: now + slot * STAGGER_MS,
-    });
-  }
-  return live.slice(-MAX_LIVE_RANGES);
+  // Speed up only glyphs which have not yet appeared. A visible glyph's
+  // timestamp must never move, even when Markdown replaces its DOM node.
+  const visible = live.filter((range) => range.startedAt <= now);
+  const pending = live.slice(visible.length).concat(added.reverse());
+  const step = Math.min(GLYPH_INTERVAL_MS, MAX_LEAD_MS / pending.length);
+  const first = Math.max(now, (visible.at(-1)?.startedAt ?? -Infinity) + step);
+  return visible.concat(pending.map((range, index) => ({
+    ...range,
+    startedAt: first + index * step,
+  }))).slice(-MAX_LIVE_GLYPHS);
 }
 
 function useReplyReveal(
@@ -83,12 +63,12 @@ function useReplyReveal(
   active: boolean,
   scheduler: ReplyFrameScheduler,
   settledOnMount = false,
-): readonly LiveRange[] {
+): readonly MarkdownRevealRange[] {
   const committed = useRef<{
     shownSurfaces: ShownReplySurfaces | undefined;
     key: string;
     source: string;
-    ranges: readonly LiveRange[];
+    ranges: readonly MarkdownRevealRange[];
   } | undefined>(undefined);
   const ranges = useMemo(() => {
     if (!shownSurfaces || !active || scheduler.prefersReducedMotion?.()) return [];
@@ -129,7 +109,7 @@ export function ReplyStreamMarkdown({
   const pending = useReplyReveal(shownSurfaces, streamKey, source, active && !settled, scheduler);
   // A pause after a fence must still restore syntax highlighting. Retire only
   // the batch that actually finished, never a newer append.
-  const [finished, setFinished] = useState<readonly LiveRange[]>();
+  const [finished, setFinished] = useState<readonly MarkdownRevealRange[]>();
   const ranges = pending === finished ? undefined : pending;
 
   const nextWindow = useMemo(() => {

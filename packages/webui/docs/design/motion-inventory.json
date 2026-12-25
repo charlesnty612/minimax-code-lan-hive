@@ -64,7 +64,7 @@
     },
     "styles/markdown.css": {
       "durations": [
-        { "value": "480ms", "family": "distinct", "reason": "New reply groups reach full opacity in 240ms while the blue-violet glow fades out." }
+        { "value": "480ms", "family": "distinct", "reason": "New reply glyphs reach full opacity in 144ms while the blue-violet glow fades out." }
       ],
       "keyframes": [
         { "name": "webui-markdown-reveal-fade", "family": "surface" },

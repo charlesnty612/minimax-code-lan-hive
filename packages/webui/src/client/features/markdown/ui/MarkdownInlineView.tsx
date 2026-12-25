@@ -5,22 +5,32 @@ import { WebuiIconFileReference } from "../../../shell/icons.js";
 import { isSafeMarkdownHref } from "../projection/inline-rules.js";
 import { MarkdownFileMedia } from "./MarkdownMedia.js";
 
-// Anchor new and remounted spans to the same document timeline. CSS's
-// default first paint can lag a packet by a frame and invert adjacent runs.
-function RevealRun({ range, children }: { range: MarkdownRevealRange; children: ReactNode }): ReactElement {
-  const span = useRef<HTMLSpanElement>(null);
-  const initial = useRef(range);
-  useLayoutEffect(() => {
-    const { startedAt } = initial.current;
-    if (startedAt === undefined) return;
-    const animation = span.current?.getAnimations()[0];
-    if (animation) animation.startTime = startedAt;
-  }, []);
-  const slot = range.continued && range.startedAt === undefined ? undefined : range.slot;
-  return <span ref={span} data-webui-reply-run="true" data-webui-reply-reveal={slot}>{children}</span>;
+// Read CSS animations once per parent after the commit. Looking them up on
+// each glyph separately forces repeated style work for large appends.
+const changedParents = new Set<Element>();
+function alignRevealTimes(): void {
+  const animations = Array.from(changedParents, (parent) => parent.getAnimations({ subtree: true })).flat();
+  changedParents.clear();
+  for (const animation of animations) {
+    const target = (animation.effect as KeyframeEffect | null)?.target;
+    const time = target?.getAttribute("data-webui-reply-reveal");
+    if (time != null && animation.startTime !== Number(time)) animation.startTime = Number(time);
+  }
 }
 
-/** Renders text runs; only runs carrying a reveal slot animate. */
+function RevealRun({ range, children }: { range: MarkdownRevealRange; children: ReactNode }): ReactElement {
+  const span = useRef<HTMLSpanElement>(null);
+  const { startedAt } = range;
+  useLayoutEffect(() => {
+    const parent = span.current?.parentElement;
+    if (!parent) return;
+    if (!changedParents.size) queueMicrotask(alignRevealTimes);
+    changedParents.add(parent);
+  }, [startedAt]);
+  return <span ref={span} data-webui-reply-run="true" data-webui-reply-reveal={startedAt}>{children}</span>;
+}
+
+/** Renders text runs; only runs carrying a timestamp animate. */
 export function MarkdownTextRuns({ runs, renderText }: {
   readonly runs: readonly MarkdownTextRun[];
   readonly renderText?: (text: string) => ReactNode;

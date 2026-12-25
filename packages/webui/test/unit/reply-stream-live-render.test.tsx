@@ -31,9 +31,9 @@ function renderTranscript(overrides: Partial<WebuiApplicationSessionState>, prop
 describe("live reply ranges", () => {
   it("retains unfinished runs across appends and settles corrections without replay", () => {
     const first = projectReplyReveal("", "新😀字", [], 0);
-    expect(first.map(({ start, end, slot }) => [start, end, slot])).toEqual([[0, 4, 0]]);
+    expect(first.map(({ start, end, startedAt }) => [start, end, startedAt])).toEqual([[0, 1, 0], [1, 3, 22], [3, 4, 44]]);
     const next = projectReplyReveal("新😀字", "新😀字。", first, 90);
-    expect(next.slice(0, 1)).toEqual(first);
+    expect(next.slice(0, first.length)).toEqual(first);
     expect(next.at(-1)).toMatchObject({ start: 4, end: 5 });
     expect(projectReplyReveal("新😀字。", "新😀字。", next, 800)).toEqual([]);
     expect(projectReplyReveal("新😀字。", "修正后的回复", next, 100)).toEqual([]);
@@ -44,23 +44,24 @@ describe("live reply ranges", () => {
     const text = "按阅读顺序连续显现".repeat(5);
     const first = projectReplyReveal("", text, [], 0);
     const next = projectReplyReveal(text, text + "ijklmnop", first, 10);
-    expect(next.slice(0, first.length)).toEqual(first);
-    const starts = next.map((range) => range.starts);
+    expect(next[0]).toEqual(first[0]);
+    const starts = next.map((range) => range.startedAt);
+    expect(new Set(starts).size).toBe(starts.length);
     expect(starts).toEqual([...starts].sort((a, b) => a - b));
-    expect(starts.at(-1)).toBeLessThanOrEqual(190);
+    expect(starts.at(-1)).toBeLessThanOrEqual(430);
   });
 
-  it("groups long English appends near word boundaries", () => {
+  it("gives each English character its own start time", () => {
     const text = "Frame path from the top tube to the seat tube and down to the bottom bracket.";
     const runs = projectReplyReveal("", text, [], 0);
-    expect(runs.map((run) => run.slot)).toEqual([0, 1, 2]);
-    expect(runs.slice(1).every(({ start }) => text[start - 1] === " ")).toBe(true);
+    expect(runs).toHaveLength(text.length);
+    expect(new Set(runs.map((run) => run.startedAt)).size).toBe(text.length);
   });
 
   it("bounds bursts and keeps grapheme clusters together", () => {
     const text = "👩‍💻".repeat(109);
     const runs = projectReplyReveal("", text, [], 0);
-    expect(runs).toHaveLength(4);
+    expect(runs).toHaveLength(109);
     expect(runs.at(-1)?.end).toBe(text.length);
     expect(runs.map((r) => text.slice(r.start, r.end)).join("")).toBe(text);
     expect(runs.every(({ start }) => start % "👩‍💻".length === 0)).toBe(true);
@@ -70,7 +71,7 @@ describe("live reply ranges", () => {
       live = projectReplyReveal(before, before + "1234", live, i);
       before += "1234";
     }
-    expect(live).toHaveLength(16);
+    expect(live).toHaveLength(256);
     expect(live.at(-1)?.end).toBe(before.length);
   });
 
@@ -85,8 +86,8 @@ describe("live reply ranges", () => {
       createElement(MarkdownStreamingText, {
         text: "abcdefghij",
         ranges: [
-          { start: 0, end: 4, slot: 0 },
-          { start: 4, end: 10, slot: 1 },
+          { start: 0, end: 4, startedAt: 0 },
+          { start: 4, end: 10, startedAt: 1 },
         ],
       }),
     );

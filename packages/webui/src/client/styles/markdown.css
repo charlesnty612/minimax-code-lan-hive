@@ -324,17 +324,13 @@
   .dark [data-webui-reply-run][data-webui-reply-reveal] {
     --reply-ink: color-mix(in srgb, currentColor 28%, rgb(181 186 255));
   }
-  [data-webui-reply-run][data-webui-reply-reveal="1"] { animation-delay: 60ms; }
-  [data-webui-reply-run][data-webui-reply-reveal="2"] { animation-delay: 120ms; }
-  [data-webui-reply-run][data-webui-reply-reveal="3"] { animation-delay: 180ms; }
   @keyframes webui-markdown-reveal-glow {
-    /* Keep list text readable as soon as its bullet occupies space. */
-    from { opacity: 0.44; }
-    0%, 40% {
+    from { opacity: 0; }
+    0%, 24% {
       color: var(--reply-ink);
       text-shadow: 0 0 8px rgb(117 119 255 / 35%);
     }
-    50% { opacity: 1; }
+    30% { opacity: 1; }
     to {
       opacity: 1;
       text-shadow: 0 0 8px transparent;

@@ -877,6 +877,7 @@ test("streaming text fades only newly appended content and settles visibly when 
       const sample = () => {
         initialFrames.push({
           time: performance.now() - initialStart,
+          visibleGlyphs: spans().filter((el) => Number(getComputedStyle(el).opacity) > 0).length,
           opacity: minOpacity(),
           spans: spans().length,
         });
@@ -1021,6 +1022,9 @@ test("streaming text fades only newly appended content and settles visibly when 
   expect(result.completed).toMatchObject({ spans: 0, opacity: 1 });
   expect(result.initialFrames.length).toBeGreaterThan(0);
   expect(result.initialFrames.some((entry) => entry.opacity < 0.95)).toBe(true);
+  const visible = result.initialFrames.map(({ visibleGlyphs }) => visibleGlyphs);
+  expect(visible).toContain(6);
+  expect(new Set(visible.filter((n) => n > 0 && n < 6)).size).toBeGreaterThanOrEqual(2);
   expect(result.oldText).toContain("旧文字稳定。");
   expect(result.completed.text).toContain("旧文字稳定。");
   // Existing text stays in place, fully opaque, and is never wrapped by a new reveal.
@@ -1040,7 +1044,7 @@ test("streaming text fades only newly appended content and settles visibly when 
   expect(result.markdownFrames.some((entry) => entry.opacity < 0.95)).toBe(true);
   // Repeated chunks keep a bounded number of reveal nodes and clean up to zero.
   expect(result.maxActiveSpans).toBeGreaterThan(0);
-  expect(result.maxActiveSpans).toBeLessThanOrEqual(16);
+  expect(result.maxActiveSpans).toBeLessThanOrEqual(256);
   expect(result.bulk).toMatchObject({ spans: 0 });
   expect(result.bulk.text).toContain("批量分片 29：保持节点数量有界。");
   expect(result.tailFrames.some(({ visible, opacity, shadow }) =>
@@ -1053,6 +1057,7 @@ test("streaming text fades only newly appended content and settles visibly when 
   expect(result.completed.text).toContain("最终一段完整显示。");
   expect(result.finalFrames.some((entry) => entry.text.includes("最终一段完整显示。") && entry.opacity < 1)).toBe(false);
   await attachJsonEvidence("stream-fade-frames.json", {
+    initialFrames: result.initialFrames,
     markdownFrames: result.markdownFrames,
     tailFrames: result.tailFrames,
     maxActiveSpans: result.maxActiveSpans,

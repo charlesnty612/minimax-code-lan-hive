@@ -1,21 +1,17 @@
 import type { MarkdownFileReference } from "./file-reference.js";
 
-/** One reveal slot of the streaming fade: four staggered slots per commit. */
-export type MarkdownRevealSlot = 0 | 1 | 2 | 3;
-
-/** A text run with an optional streaming reveal slot. */
+/** A text run with an optional streaming reveal. */
 export interface MarkdownTextRun {
   readonly text: string;
   readonly reveal?: MarkdownRevealRange;
 }
 
-/** A source range that asks for the streaming reveal slot when rendered. */
+/** A source range that asks for the streaming reveal when rendered. */
 export interface MarkdownRevealRange {
   readonly start: number;
   readonly end: number;
-  readonly slot: MarkdownRevealSlot;
-  /** Monotonic creation time of a live append, shared by all its carriers. */
-  readonly startedAt?: number;
+  /** Absolute document time. Remounts resume at this same timestamp. */
+  readonly startedAt: number;
   /** Already committed in an earlier tree. May continue, but never start on remount. */
   readonly continued?: boolean;
 }

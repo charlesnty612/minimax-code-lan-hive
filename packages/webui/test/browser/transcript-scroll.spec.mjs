@@ -92,14 +92,15 @@ test("burst thinking lists remain readable and track the bottom progressively", 
   await expect.poll(() => endGap(page)).toBeLessThanOrEqual(1);
   await expect(thinking.locator("[data-webui-reply-reveal]")).toHaveCount(0);
   const sentence = "Frame path from the top tube to the seat tube and down to the bottom bracket. Repeat the curve with a lighter highlight.";
-  const frames = await thinking.evaluate(async (root, { selector, sentence }) => {
+  const items = Array.from({ length: 7 }, (_, i) => "第" + i + "项内容需要立即可读");
+  const frames = await thinking.evaluate(async (root, { selector, sentence, items }) => {
     const viewport = document.querySelector(selector);
     const samples = [];
     const append = (thinking_content) => window.__fixture.emitStream("A", {
       dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "burst", thinking_content } }),
     });
     const top = viewport.scrollTop;
-    append(Array.from({ length: 7 }, (_, i) => "- 第" + i + "项内容需要立即可读").join("\n"));
+    append(items.map((item) => "- " + item).join("\n"));
     let appended = false;
     const start = performance.now();
     while (performance.now() - start < 950) {
@@ -108,6 +109,8 @@ test("burst thinking lists remain readable and track the bottom progressively", 
       const opacity = spans.map((el) => Number(getComputedStyle(el).opacity));
       samples.push({
         offset: viewport.scrollTop - top,
+        text: spans.map((el) => el.textContent).join("").replaceAll("- ", ""),
+        glyphs: spans.filter((el) => el.textContent.length > 0).length,
         color: spans[0] && getComputedStyle(spans[0]).color,
         count: spans.reduce((n, el) => n + el.textContent.length, 0),
         opacity,
@@ -118,18 +121,20 @@ test("burst thinking lists remain readable and track the bottom progressively", 
       }
     }
     return samples;
-  }, { selector: VIEWPORT, sentence });
+  }, { selector: VIEWPORT, sentence, items });
   await attachJsonEvidence("burst-readability.json", frames);
 
   // All seven entries and the follow-up sentence should fade, including the
   // start of each packet. Old paragraphs must stay out of the animation.
-  const listLength = 7 * "第0项内容需要立即可读".length;
-  expect(frames.find((f) => f.count)?.count).toBe(listLength);
-  expect(Math.max(...frames.map((f) => f.count))).toBe(listLength + sentence.length);
+  // The plain-text fallback can include literal "- " before Markdown parses.
+  expect(frames.find((f) => f.count)?.text).toBe(items.join(""));
+  expect(frames.some((f) => f.text === items.join("") + sentence)).toBe(true);
   expect(frames.some(({ opacity }) => opacity[0] - opacity.at(-1) > 0.3)).toBe(true);
   expect(frames.at(-1).count).toBe(0);
+  // A plain-text fallback may also wrap line breaks. Count only actual text.
+  expect(frames.every((frame) => frame.glyphs === frame.count)).toBe(true);
+  expect(frames.some(({ opacity }) => new Set(opacity.filter((v) => v > 0 && v < 1)).size > 8)).toBe(true);
   for (const { opacity } of frames) {
-    expect(Math.min(1, ...opacity)).toBeGreaterThanOrEqual(0.4);
     expect(opacity.every((v, i) => i === 0 || v <= opacity[i - 1] + 0.02)).toBe(true);
   }
   const distance = frames.at(-1).offset;
