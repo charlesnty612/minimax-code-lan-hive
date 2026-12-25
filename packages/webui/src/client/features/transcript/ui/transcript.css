@@ -348,9 +348,6 @@
     overscroll-behavior-y: contain;
     overflow-anchor: none;
   }
-  .webui-thinking-detail-content[data-webui-thinking-scroll="live"] {
-    height: min(220px, 32dvh);
-  }
   .webui-thinking-detail { display: flow-root; }
   .webui-thinking-detail .webui-markdown {
     font-size: var(--size_14);

@@ -226,18 +226,24 @@ test("an agent turn streams thinking and answer, then settles on DONE", async ({
   await expect(page.locator('[data-webui-message-kind="assistant"]')).toHaveCount(1);
 });
 
-test("the reasoning card stays the same height from the first line through overflow", async ({ page }) => {
+test("the reasoning card fits short content and caps long content after reopening", async ({ page }) => {
   await openApp(page, "#session=A");
   await startTurn(page, "A", "Run the synthetic turn");
   await emitAgentMessage(page, "A", {
     msg_id: "a-fold-1",
-    thinking_content: "Synthetic reasoning",
+    thinking_content: "Review the calculator requirements.\n\nChoose a command line interface.\n\nPrepare a small example.",
     msg_content: "Synthetic answer",
   });
 
   const reasoning = page.getByRole("region", { name: "思考过程" });
   await expect(reasoning).toBeVisible();
   const height = await reasoning.evaluate((el) => el.clientHeight);
+  expect(height).toBeGreaterThan(0);
+  expect(height).toBe(await reasoning.locator(".webui-thinking-detail").evaluate((el) => el.offsetHeight));
+  expect(height).toBeLessThan(180);
+  const body = assistantBody(page, "a-fold-1");
+  await expect(body.locator("[data-webui-reply-reveal]")).toHaveCount(0);
+  await body.screenshot({ path: test.info().outputPath("short-reasoning.png"), animations: "disabled" });
   const toggle = page.getByRole("button", { name: "思考过程", exact: true });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -253,9 +259,11 @@ test("the reasoning card stays the same height from the first line through overf
   await toggle.press("Enter");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(reasoning).toBeVisible();
-  await expect.poll(() => reasoning.evaluate((el) => el.scrollHeight)).toBeGreaterThan(height);
+  await expect.poll(() => reasoning.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
   await expect.poll(() => reasoning.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
-  expect(await reasoning.evaluate((el) => el.clientHeight)).toBe(height);
+  const cappedHeight = await reasoning.evaluate((el) => el.clientHeight);
+  expect(cappedHeight).toBeGreaterThan(height);
+  expect(cappedHeight).toBeLessThanOrEqual(220);
   await expect(page.locator(".webui-turn-live-activity")).toHaveCount(1);
 });
 
