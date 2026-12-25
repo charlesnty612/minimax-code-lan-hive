@@ -190,7 +190,9 @@ export function projectReplyLayout(input: ReplyLayoutInput): ReplyLayout {
     entry.phase !== "confirmed" && !observedSources.has(entry.itemId));
   const pendingByMessageId = new Map(pending.map((entry) => [queueMessage(entry).msgId, entry]));
   const messages = pending.length ? [...observed, ...pending.map(queueMessage)] : observed;
+  const recordById = new Map(input.records.map((record) => [record.id, record]));
   const built = buildReplyTurns({
+    streamingRecords: turnLive ? recordById : undefined,
     messages,
     queryCollapseViews: input.visiblePage.queryCollapseViews ?? [],
     sessionId: input.sessionId,
@@ -202,7 +204,6 @@ export function projectReplyLayout(input: ReplyLayoutInput): ReplyLayout {
     return entry ? { ...turn, queueSend: entry } : turn;
   }) as readonly ReplyTurn[];
 
-  const recordById = new Map(input.records.map((record) => [record.id, record]));
   const liveByTurnId = new Map<string, ReplyTurnLive>();
   const liveTurnIds: string[] = [];
   for (const turn of built) {

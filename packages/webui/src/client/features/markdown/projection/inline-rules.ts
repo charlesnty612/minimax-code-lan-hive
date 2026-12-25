@@ -5,7 +5,6 @@ import type {
   MarkdownParseBudget,
   MarkdownParseWork,
   MarkdownRevealRange,
-  MarkdownRevealSlot,
   MarkdownTextNode,
   MarkdownTextRun,
 } from "../contracts/markdown.js";
@@ -125,7 +124,7 @@ export function mapMarkdownRevealRanges(
 ): readonly MarkdownRevealRange[] | undefined {
   if (!ranges?.length) return undefined;
   const mapped = ranges
-    .map((range) => ({ start: mapOffset(range.start), end: mapOffset(range.end), slot: range.slot }))
+    .map((range) => ({ ...range, start: mapOffset(range.start), end: mapOffset(range.end) }))
     .filter((range) => range.end > range.start);
   return mapped.length > 0 ? mapped : undefined;
 }
@@ -205,12 +204,12 @@ function overlappingRanges(
 }
 
 /** The pending reveal slot for an element whose source range is touched. */
-export function revealSlotForElement(
+function revealForElement(
   start: number,
   length: number,
   reveal: readonly MarkdownRevealRange[] | undefined,
-): MarkdownRevealSlot | undefined {
-  return reveal?.find((range) => range.start < start + length && range.end > start)?.slot;
+): MarkdownRevealRange | undefined {
+  return reveal?.find((range) => range.start < start + length && range.end > start);
 }
 
 /** Splits a text token into runs when pending reveal ranges touch it. */
@@ -225,9 +224,7 @@ export function textNodeWithReveal(
   const overlapping = overlappingRanges(reveal, rawStart, rawEnd);
   if (overlapping.length === 0) return { type: "text", text };
   if (rawText !== text) {
-    const firstSlot = overlapping[0]?.slot;
-    if (firstSlot === undefined) return { type: "text", text };
-    return { type: "text", text, runs: [{ text, reveal: firstSlot }] };
+    return { type: "text", text, runs: [{ text, reveal: overlapping[0]! }] };
   }
   const runs: MarkdownTextRun[] = [];
   let consumed = 0;
@@ -237,7 +234,7 @@ export function textNodeWithReveal(
     if (to <= consumed) continue;
     const start = Math.max(consumed, from);
     if (start > consumed) runs.push({ text: text.slice(consumed, start) });
-    runs.push({ text: text.slice(start, to), reveal: range.slot });
+    runs.push({ text: text.slice(start, to), reveal: range });
     consumed = to;
   }
   if (runs.length === 0) return { type: "text", text };
@@ -302,14 +299,13 @@ export function buildInlineNodes(
       const reference = parseInlineFileReference(text, options.workspaceDir);
       const contentStart = raw ? Math.max(0, raw.indexOf(text)) : 0;
       if (reference) {
+        const reveal = revealForElement(tokenStart, raw.length, options.reveal);
         result.push({
           type: "code",
           raw,
           text,
           fileReference: reference,
-          ...(revealSlotForElement(tokenStart, raw.length, options.reveal) !== undefined
-            ? { reveal: revealSlotForElement(tokenStart, raw.length, options.reveal) }
-            : {}),
+          ...(reveal ? { reveal } : {}),
         });
       } else {
         const revealed = textNodeWithReveal(text, text, tokenStart + contentStart, options.reveal);
@@ -352,7 +348,7 @@ export function buildInlineNodes(
         tokenStart,
       );
       const reveal = fileReference
-        ? revealSlotForElement(tokenStart, raw.length, options.reveal)
+        ? revealForElement(tokenStart, raw.length, options.reveal)
         : undefined;
       result.push({
         type: "link",
@@ -380,7 +376,7 @@ export function buildInlineNodes(
       const text = fields.text ?? "";
       const href = fields.href ?? "";
       const reference = parseMarkdownFileReference(href, options.workspaceDir);
-      const reveal = reference ? revealSlotForElement(tokenStart, raw.length, options.reveal) : undefined;
+      const reveal = reference ? revealForElement(tokenStart, raw.length, options.reveal) : undefined;
       result.push({
         type: "file-literal",
         raw,

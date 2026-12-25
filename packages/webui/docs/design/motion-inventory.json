@@ -63,9 +63,12 @@
       "keyframes": []
     },
     "styles/markdown.css": {
-      "durations": [],
+      "durations": [
+        { "value": "610ms", "family": "distinct", "reason": "New reply text reaches full opacity in 170ms while its violet halo dissipates over a longer interval." }
+      ],
       "keyframes": [
-        { "name": "webui-markdown-reveal-fade", "family": "distinct", "reason": "Reply-stream reveal runs and first-insert block fades enter softly within the surface duration token." }
+        { "name": "webui-markdown-reveal-fade", "family": "surface" },
+        { "name": "webui-markdown-reveal-glow", "family": "distinct", "reason": "Staggered reply text fades in once and settles back to its inherited color without moving the glyphs." }
       ]
     },
     "styles/motion.css": {

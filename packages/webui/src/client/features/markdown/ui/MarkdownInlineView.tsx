@@ -1,27 +1,42 @@
-import { Fragment, type ReactElement, type ReactNode } from "react";
-import type { MarkdownInlineNode, MarkdownTextRun } from "../contracts/markdown.js";
+import { Fragment, useLayoutEffect, useRef, type ReactElement, type ReactNode } from "react";
+import type { MarkdownInlineNode, MarkdownRevealRange, MarkdownTextRun } from "../contracts/markdown.js";
 import type { MarkdownFileReference } from "../contracts/file-reference.js";
 import { WebuiIconFileReference } from "../../../shell/icons.js";
 import { isSafeMarkdownHref } from "../projection/inline-rules.js";
 import { MarkdownFileMedia } from "./MarkdownMedia.js";
 
+// A structural upgrade can replace the carrier mid-fade. Seek only the new
+// node to the original start time, before paint. Surviving nodes run in CSS.
+function RevealRun({ range, children }: { range: MarkdownRevealRange; children: ReactNode }): ReactElement {
+  const span = useRef<HTMLSpanElement>(null);
+  const initial = useRef(range);
+  useLayoutEffect(() => {
+    const { continued, startedAt } = initial.current;
+    if (!continued || startedAt === undefined) return;
+    const animation = span.current?.getAnimations()[0];
+    if (animation) animation.currentTime = Math.max(0, performance.now() - startedAt);
+  }, []);
+  const slot = range.continued && range.startedAt === undefined ? undefined : range.slot;
+  return <span ref={span} data-webui-reply-run="true" data-webui-reply-reveal={slot}>{children}</span>;
+}
+
 /** Renders text runs; only runs carrying a reveal slot animate. */
-export function MarkdownTextRuns({ runs }: { readonly runs: readonly MarkdownTextRun[] }): ReactElement {
+export function MarkdownTextRuns({ runs, renderText }: {
+  readonly runs: readonly MarkdownTextRun[];
+  readonly renderText?: (text: string) => ReactNode;
+}): ReactElement {
+  let offset = 0;
   return (
     <>
-      {runs.map((run, index) =>
-        run.reveal !== undefined
-          ? (
-              <span
-                key={`run-${index}`}
-                data-webui-reply-run="true"
-                data-webui-reply-reveal={run.reveal}
-              >
-                {run.text}
-              </span>
-            )
-          : <Fragment key={`run-${index}`}>{run.text}</Fragment>,
-      )}
+      {runs.map((run) => {
+        // Older runs merge as they settle. Their siblings keep the same key.
+        const start = offset;
+        offset += run.text.length;
+        const content = renderText ? renderText(run.text) : run.text;
+        return run.reveal !== undefined
+          ? <RevealRun key={start} range={run.reveal}>{content}</RevealRun>
+          : <Fragment key={start}>{content}</Fragment>;
+      })}
     </>
   );
 }
@@ -37,7 +52,7 @@ function fileReferenceAnchor(
   reference: MarkdownFileReference,
   onOpenFile: (reference: MarkdownFileReference) => void,
   showIcon: boolean,
-  reveal?: 0 | 1 | 2 | 3,
+  reveal?: MarkdownRevealRange,
 ): ReactElement {
   const name = reference.path.replace(/\\/gu, "/").split("/").at(-1) ?? reference.path;
   const content = (
@@ -56,7 +71,7 @@ function fileReferenceAnchor(
     </>
   );
   return reveal !== undefined
-    ? <span key={key} data-webui-reply-run="true" data-webui-reply-reveal={reveal}>{content}</span>
+    ? <RevealRun key={key} range={reveal}>{content}</RevealRun>
     : <Fragment key={key}>{content}</Fragment>;
 }
 

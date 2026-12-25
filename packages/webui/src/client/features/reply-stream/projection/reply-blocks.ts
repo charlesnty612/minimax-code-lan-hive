@@ -200,6 +200,7 @@ export interface BuildReplyTurnsInput {
   readonly sessionId?: string;
   /** While a turn is live, historical user actions that mutate are withheld. */
   readonly mutationsBlocked?: boolean;
+  readonly streamingRecords?: ReadonlyMap<string, unknown>;
 }
 
 // Stable turn identity for settled history: a group whose first item and
@@ -221,7 +222,8 @@ const replyTurnCache = new WeakMap<ReplyTranscriptItem, {
 /** Build the immutable static reply turns for one ordered message list. */
 export function buildReplyTurns(input: BuildReplyTurnsInput): readonly ReplyTurn[] {
   const queryDurations = projectReplyQueryDurations(input.messages, input.queryCollapseViews ?? []);
-  const items = input.messages.flatMap(projectReplyMessage);
+  const items = input.messages.flatMap((message) =>
+    projectReplyMessage(message, message.role !== "user" && input.streamingRecords?.has(message.msgId) === true));
   const groups = groupReplyTranscriptItems(items, queryDurations);
   const mutationsBlocked = input.mutationsBlocked === true;
   return groups.map((group) => {

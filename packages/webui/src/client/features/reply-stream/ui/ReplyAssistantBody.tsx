@@ -1,7 +1,3 @@
-// Static assistant body for a settled reply. It composes the process summary,
-// the single markdown answer renderer, diff card, and attachments. Completed
-// turns only: no streaming flags, live activity row, or reveal scheduling.
-
 import { memo, useEffect, useState, type ReactElement } from "react";
 import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiIconAlertTriangle } from "../../../shell/icons.js";
@@ -10,9 +6,9 @@ import type { WebuiTurnDiffView } from "../../../../shared/contracts/session.js"
 import { MarkdownDocument } from "../../markdown/ui/MarkdownDocument.public.js";
 import type { MarkdownFileReference } from "../../markdown/contracts/file-reference.js";
 import { webuiActivitySummary } from "../projection/tool-blocks.js";
-import type { ReplyAssistantTurn, ReplyProcessPart, ReplyProcessSegment } from "../contracts/reply-model.js";
+import type { ReplyAssistantTurn, ReplyDeliveredAsset, ReplyProcessPart, ReplyProcessSegment } from "../contracts/reply-model.js";
 import type { ReplyTurnLive } from "../contracts/reply-stream.js";
-import { ReplyStreamMarkdown, type ReplyRevealAllocator } from "./ReplyStreamMarkdown.js";
+import { ReplyStreamMarkdown, type ShownReplySurfaces } from "./ReplyStreamMarkdown.js";
 import { ReplyActivityIndicator } from "./ReplyActivityIndicator.public.js";
 import { WebuiDiffCard } from "../../transcript/ui/DiffCard.public.js";
 import { MessageAttachments } from "../../transcript/ui/MessageAttachments.public.js";
@@ -44,16 +40,15 @@ function renderProcessParts(
   processExpanded: boolean,
   onOpenFile: ((reference: MarkdownFileReference) => void) | undefined,
   workspaceDir: string | undefined,
+  renderAnswer: (text: string, key: string) => ReactElement,
+  renderAssets: (assets: readonly ReplyDeliveredAsset[], messageId: string, index: number) => ReactElement,
   collapsedVisiblePart: ReplyProcessPart | undefined,
   collapseNestedThinking: boolean,
   live: ReplyTurnLive | undefined,
-  allocator: ReplyRevealAllocator | undefined,
+  shownSurfaces: ShownReplySurfaces | undefined,
 ): RenderedReplyActivityRow[] {
   const active = live?.streaming === true;
   const settled = live?.revealFinalized === true;
-  const renderAnswer = (text: string, key: string): ReactElement => allocator && active
-    ? <ReplyStreamMarkdown source={text} streamKey={key} active settled={settled} allocator={allocator} workspaceDir={workspaceDir} onOpenFile={onOpenFile} />
-    : <MarkdownDocument source={text} onOpenFile={onOpenFile} workspaceDir={workspaceDir} />;
   const rows: RenderedReplyActivityRow[] = [];
   for (let index = 0; index < entries.length; index += 1) {
     const entry = entries[index];
@@ -91,11 +86,11 @@ function renderProcessParts(
       const tools = activityItems.flatMap((item) => item.type === "tool" ? [item.tool] : []);
       const thoughts = activityItems.filter((item): item is Extract<ReplyActivityGroupItem, { type: "thinking" }> => item.type === "thinking");
       if (tools.length > 0 && thoughts.length > 0) {
-        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-activity-${index}`} tools={tools} activityItems={activityItems} authoritativeDiffAvailable={authoritativeDiffAvailable} initiallyExpanded allocator={allocator} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
+        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-activity-${index}`} tools={tools} activityItems={activityItems} authoritativeDiffAvailable={authoritativeDiffAvailable} initiallyExpanded shownSurfaces={shownSurfaces} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
       } else if (tools.length > 0) {
-        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-tools-${index}`} tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} allocator={allocator} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
+        rows.push({ messageId, element: <ReplyActivityGroup key={`${messageId}-tools-${index}`} tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} shownSurfaces={shownSurfaces} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} revealPrefix={`${messageId}:${index}`} /> });
       } else {
-        thoughts.forEach((thought, thoughtIndex) => rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-thinking-${index}-${thoughtIndex}`} text={thought.text} durationMs={thought.durationMs} summaryLabel="思考 1 次" showDetailHeading initiallyExpanded={!collapseNestedThinking} allocator={allocator} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} showStreamingStatus={false} revealKey={`${messageId}:${index}:${thoughtIndex}:thinking`} /> }));
+        thoughts.forEach((thought, thoughtIndex) => rows.push({ messageId, element: <ReplyThinkingBlock key={`${messageId}-thinking-${index}-${thoughtIndex}`} text={thought.text} durationMs={thought.durationMs} summaryLabel="思考 1 次" showDetailHeading initiallyExpanded={!collapseNestedThinking} shownSurfaces={shownSurfaces} active={active} settled={settled} streaming={live?.streaming} processingStartedAtMs={live?.processingStartedAtMs} showStreamingStatus={false} revealKey={`${messageId}:${index}:${thoughtIndex}:thinking`} /> }));
       }
       index = cursor - 1;
     } else if (part.type === "text") {
@@ -116,7 +111,7 @@ function renderProcessParts(
     } else if (part.type === "runtime_warning") {
       rows.push({ messageId, element: <div className="webui-runtime-warning" key={`${messageId}-runtime-warning-${index}`} data-webui-runtime-warning="true" role="note"><span className="webui-runtime-warning-title"><WebuiIconAlertTriangle className="webui-runtime-warning-icon" /><span>{part.title}</span>{part.meta ? <span className="webui-runtime-warning-meta">{part.meta}</span> : null}</span><MarkdownDocument source={part.text} onOpenFile={onOpenFile} workspaceDir={workspaceDir} /></div> });
     } else {
-      rows.push({ messageId, element: <ReplyDeliveredAssets key={`${messageId}-assets-${index}`} assets={part.assets} workspaceDir={workspaceDir} onOpenFile={onOpenFile} /> });
+      rows.push({ messageId, element: renderAssets(part.assets, messageId, index) });
     }
   }
   return rows;
@@ -129,7 +124,7 @@ function ReplyAssistantBodyView({
   onOpenFile,
   onOpenTurnReview,
   live,
-  allocator,
+  shownSurfaces,
 }: {
   readonly turn: ReplyAssistantTurn;
   readonly displayAnswers: readonly string[];
@@ -137,7 +132,7 @@ function ReplyAssistantBodyView({
   readonly onOpenFile?: (reference: MarkdownFileReference) => void;
   readonly onOpenTurnReview?: (view: WebuiTurnDiffView, selectedPath?: string) => void;
   readonly live?: ReplyTurnLive;
-  readonly allocator?: ReplyRevealAllocator;
+  readonly shownSurfaces?: ShownReplySurfaces;
 }): ReactElement {
   const liveActive = live?.streaming === true;
   const liveSettled = live?.revealFinalized === true;
@@ -152,12 +147,6 @@ function ReplyAssistantBodyView({
           ...(turn.tools?.length ? { tools: turn.tools } : {}),
         },
       ];
-  const processTextParts = segments.flatMap((segment) =>
-    (segment.parts ?? []).filter(
-      (part): part is Extract<ReplyProcessPart, { type: "text" }> => part.type === "text",
-    ),
-  );
-  const primaryAnswerPart = processTextParts[processTextParts.length - 1];
   const orderedProcessEntries: ReplyActivityEntry[] = segments.flatMap((segment) => {
     if (segment.parts?.length) return segment.parts.map((part) => ({ messageId: segment.messageId, part }));
     return [
@@ -167,9 +156,17 @@ function ReplyAssistantBodyView({
       ...(segment.tools ?? []).map((tool) => ({ messageId: segment.messageId, part: { type: "tool", tool } satisfies ReplyProcessPart })),
     ];
   });
-  const deliveredEntries = orderedProcessEntries.flatMap((entry) => entry.part.type === "asset_list"
-    ? [{ messageId: entry.messageId, assets: entry.part.assets }]
-    : []);
+  const answerIndex = orderedProcessEntries.findLastIndex((entry) => entry.part.type === "text");
+  const primaryAnswer = orderedProcessEntries[answerIndex];
+  const primaryAnswerPart = primaryAnswer?.part.type === "text" ? primaryAnswer.part : undefined;
+  const renderAssets = (assets: readonly ReplyDeliveredAsset[], messageId: string, index: number): ReactElement => {
+    const surfaceKey = `${messageId}:${index}:assets`;
+    return <ReplyDeliveredAssets key={surfaceKey} surfaceKey={surfaceKey}
+      assets={assets} workspaceDir={workspaceDir}
+      onOpenFile={onOpenFile} active={liveActive && !liveSettled} shownSurfaces={shownSurfaces} />;
+  };
+  const deliveredEntries = orderedProcessEntries.flatMap((entry, index) =>
+    entry.part.type === "asset_list" ? [renderAssets(entry.part.assets, entry.messageId, index)] : []);
   const processSummaryParts = [
     ...(() => {
       const count = orderedProcessEntries.filter((entry) => entry.part.type === "thinking").length;
@@ -200,10 +197,12 @@ function ReplyAssistantBodyView({
       processExpanded,
       onOpenFile,
       workspaceDir,
+      renderAnswer,
+      renderAssets,
       primaryAnswerPart,
       hasMergedActivity,
       live,
-      allocator,
+      shownSurfaces,
     );
     return (
       <WebuiStack gap="large" className="activity-group-content webui-turn-process-segments">
@@ -213,8 +212,8 @@ function ReplyAssistantBodyView({
       </WebuiStack>
     );
   };
-  const renderAnswer = (text: string, key: string): ReactElement => allocator && liveActive
-    ? <ReplyStreamMarkdown source={text} streamKey={key} active settled={liveSettled} allocator={allocator} workspaceDir={workspaceDir} onOpenFile={onOpenFile} />
+  const renderAnswer = (text: string, key: string): ReactElement => shownSurfaces && liveActive
+    ? <ReplyStreamMarkdown source={text} streamKey={key} active settled={liveSettled} shownSurfaces={shownSurfaces} workspaceDir={workspaceDir} onOpenFile={onOpenFile} />
     : <MarkdownDocument source={text} onOpenFile={onOpenFile} workspaceDir={workspaceDir} />;
   const hasThinkingText = orderedProcessEntries.some((entry) => entry.part.type === "thinking" && entry.part.text.trim().length > 0);
   const reasoningActive = liveActive && hasThinkingText;
@@ -251,17 +250,13 @@ function ReplyAssistantBodyView({
           children={renderProcessContent}
           collapsedContent={(expanded) => !expanded && (primaryAnswerPart || deliveredEntries.length > 0)
             ? <WebuiStack gap="roomy">
-                {primaryAnswerPart ? <div className="mt-2 webui-assistant-answer" data-webui-message-kind="assistant">{renderAnswer(primaryAnswerPart.text, `${messageId}:answer`)}</div> : null}
-                {deliveredEntries.map((entry, index) => <ReplyDeliveredAssets key={`${entry.messageId}-delivered-${index}`} assets={entry.assets} workspaceDir={workspaceDir} onOpenFile={onOpenFile} />)}
+                {primaryAnswerPart ? <div className="mt-2 webui-assistant-answer" data-webui-message-kind="assistant">{renderAnswer(primaryAnswerPart.text, `${primaryAnswer!.messageId}:${answerIndex}:answer`)}</div> : null}
+                {deliveredEntries}
               </WebuiStack>
             : null}
         />
       ) : null}
-      {primaryAnswerPart && !hasExpandableProcessContent ? (
-        <div className="webui-assistant-answer" data-webui-message-kind="assistant">
-          {renderAnswer(primaryAnswerPart.text, `${messageId}:answer`)}
-        </div>
-      ) : processTextParts.length > 0 ? null : displayAnswers.map((answer, index) => (
+      {primaryAnswerPart ? null : displayAnswers.map((answer, index) => (
         <div
           key={`${messageId}-answer-${index}`}
           className="webui-assistant-answer"
@@ -292,7 +287,7 @@ function areReplyAssistantBodyPropsEqual(
 ): boolean {
   if (previous.turn !== next.turn || previous.displayAnswers !== next.displayAnswers ||
     previous.workspaceDir !== next.workspaceDir || previous.onOpenFile !== next.onOpenFile ||
-    previous.onOpenTurnReview !== next.onOpenTurnReview || previous.allocator !== next.allocator) return false;
+    previous.onOpenTurnReview !== next.onOpenTurnReview || previous.shownSurfaces !== next.shownSurfaces) return false;
   const previousLive = previous.live;
   const nextLive = next.live;
   if (previousLive === nextLive) return true;

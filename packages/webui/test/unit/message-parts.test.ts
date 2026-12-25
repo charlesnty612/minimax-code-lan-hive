@@ -104,6 +104,35 @@ describe("message parts projection", () => {
     ]);
   });
 
+  it("holds incomplete asset parts until the whole container arrives and preserves surrounding links", () => {
+    const lead = "查看 [文档](https://example.org)。";
+    const asset = '<deliver-assets><media src="report.md" /></deliver-assets>';
+    const project = (content: string) => projectReplyMessageParts({
+      msgId: "reply",
+      msgContent: content,
+      parts: [{ type: "text", id: "answer", content }],
+    }, true);
+    for (let i = 1; i < asset.length; i += 1) {
+      expect(project(lead + asset.slice(0, i))).toEqual([{ type: "text", id: "answer", content: lead }]);
+    }
+    expect(project(lead + asset + "结束。")).toMatchObject([
+      { type: "text", content: lead + "结束。" },
+      { type: "asset_list", assets: [{ src: "report.md" }] },
+    ]);
+  });
+
+  it("keeps literal examples and restores ambiguous prefixes when the same message settles", () => {
+    const asset = '<deliver-assets><media src="report.md" /></deliver-assets>';
+    const code = "示例 " + "`" + asset + "`\n```html\n" + asset + "\n```";
+    const message = { msgId: "reply", msgContent: code + "\n" + asset + "<del" };
+    expect(projectReplyMessage(message, true)).toMatchObject([
+      { kind: "assistant", text: code }, { activityType: "asset_list" },
+    ]);
+    expect(projectReplyMessage(message)).toMatchObject([
+      { kind: "assistant", text: code + "\n<del" }, { activityType: "asset_list" },
+    ]);
+  });
+
   it("does not project media nested in a delivered-assets container twice", () => {
     const parts = projectReplyMessageParts({
       msgId: "nested-media",

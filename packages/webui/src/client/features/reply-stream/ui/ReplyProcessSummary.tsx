@@ -1,8 +1,4 @@
-// Static process summary for a settled reply: the process disclosure shell,
-// delivered asset list, and agent-joined group. Completed-turn only: no live
-// ticking, interruption context, or streaming transition.
-
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { WebuiAgentAvatar } from "../../../ui/agent-avatar.js";
 import { WebuiButton } from "../../../ui/button.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
@@ -14,13 +10,21 @@ import type { MarkdownFileReference } from "../../markdown/contracts/file-refere
 import { MarkdownFileMedia } from "../../markdown/ui/MarkdownDocument.public.js";
 import type { ReplyDeliveredAsset } from "../contracts/reply-model.js";
 
-export function ReplyDeliveredAssets({ assets, workspaceDir, onOpenFile }: {
+export function ReplyDeliveredAssets({ assets, workspaceDir, onOpenFile, surfaceKey, shownSurfaces, active }: {
+  readonly surfaceKey: string;
+  readonly shownSurfaces?: Set<string>;
+  readonly active: boolean;
   readonly assets: readonly ReplyDeliveredAsset[];
   readonly workspaceDir?: string;
   readonly onOpenFile?: (reference: MarkdownFileReference) => void;
 }): ReactElement | null {
+  // The same delivery can move between expanded and collapsed process views.
+  const [enter] = useState(() => active && shownSurfaces !== undefined && !shownSurfaces.has(surfaceKey));
+  useLayoutEffect(() => {
+    shownSurfaces?.add(surfaceKey);
+  }, [shownSurfaces, surfaceKey]);
   if (assets.length === 0) return null;
-  return <WebuiStack as="ul" gap="small" className="webui-delivered-assets" data-testid="delivered-assets-list">{assets.map((asset, index) => {
+  return <WebuiStack as="ul" gap="small" className={active && enter ? "webui-delivered-assets webui-markdown-block-enter" : "webui-delivered-assets"} data-testid="delivered-assets-list">{assets.map((asset, index) => {
     const src = typeof asset.src === "string" ? asset.src : "";
     const name = String(asset.name ?? (basenamePath(src) || "文件"));
     const caption = typeof asset.caption === "string" && asset.caption !== name ? asset.caption : undefined;
@@ -78,7 +82,6 @@ export function ReplyAgentJoinedGroup({
   );
 }
 
-/** Completed-turn process disclosure without live state. */
 export function ReplyTurnProcess({
   tokenCount,
   requestDurationMs,

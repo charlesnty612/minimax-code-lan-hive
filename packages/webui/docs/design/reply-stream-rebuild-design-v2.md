@@ -198,20 +198,15 @@ flowchart TB
 
 ---
 
-## 5. 渐变揭示动画规格
+## 5. Continuous reveal with a blue-violet glow
 
-观感按用户已定口径：**按词错峰淡入：每帧全局最多 4 小段、每段 ≤24 码点、依次错开 10ms、每段 180ms；超预算文字当帧定稿**。
+The reply store commits every character immediately. Animation is a presentation of that commit and does not control turn completion or history synchronization.
 
-- 段落划分：每次提交中按文档顺序统计所有流式文本块（answer/thinking/code 正文等可见字符）的新增码点；每个揭示 run ≤24 码点；一帧最多给前 4 个 run 打揭示标记，延迟 `0/10/20/30ms`，时长 180ms，`opacity 0 → 1`，无位移/缩放（避免“文字本身在动”）。
-- 超预算：同一帧第 5 个及之后的码点合并为一个已定稿 run，立刻以 opacity 1 呈现，不带动画属性。
-- 实现：CSS 一次性动画，无 JS 定时器。模型在 run 上记录 `reveal?: 0|1|2|3`；DOM 渲染为 `<span data-webui-reply-run data-webui-reveal="i">`；CSS 在共享样式表 `client/styles/markdown.css` 用属性选择器给 4 档 `animation-delay`，时长用 `var(--webui-motion-duration-surface)`（180ms）。不写内联 `style`（`check-webui-motion` 禁止内联 animation/transition 属性，`scripts/check-webui-motion.mjs:326-341`）。
-- 不重播：run 完成后由块级 `animationend` 委托事件清除其揭示标记（仅清理该块，不用定时器）；组件重渲染/结构重排不会重放。普通历史渲染、reduced-motion、完成/中断时立刻定稿（无标记、无动画；reduced-motion 由 `@media (prefers-reduced-motion: reduce)` 设 `animation: none`）。
-- 各类内容边界：
-  - 段落/列表/表格单元格/引用内追加文本：按上述码点 run。
-  - 代码围栏：新追加的代码正文按 run；围栏行/行号 gutter 不动画；行完成后的高亮升级不重置 opacity、不重播旧行动画。
-  - 数学块/行内公式、Mermaid、diff、工具卡等：不做逐字符动画；首次生成/插入时整块一次性 180ms opacity 淡入（不占文本 4 段预算的字符额度，工具状态 running→completed 不闪动）；媒体加载完成不做淡入以免延迟内容出现。
-  - 新块首次挂载：同块级单次 180ms 淡入；折叠内容（thinking 详情、工具详情）首次展开才挂载并**不播动画**（历史无动画口径，展开不是流式追加）。
-- 门禁契约：在 `packages/webui/docs/design/motion-inventory.json` 注册新 keyframe 与时长；删除 `markdown.css` 的 `webui-markdown-stream-reveal` 条目、`transcript.css` 的 `message-appear` 条目与 0.18s；同步 `scripts/check-webui-motion.mjs` 的 `BUSINESS_MOTION_STYLESHEET_EXCEPTIONS`/`BUSINESS_ANIMATION_EXCEPTIONS`（移除 `message-appear`）；更新 `packages/webui/test/unit/webui-w0-css-structure.test.ts:889-928,974-1020` 的 reduced-motion 与 keyframe 精确清单。
+- `useReplyReveal` compares a surface with its last committed text. Each append reveals up to four grapheme-aligned groups in the last 96 UTF-16 units. The leading overflow is already legible. Each surface keeps at most 48 live ranges. Replacement, truncation, a burst of 50 frames, reduced motion and termination settle immediately.
+- `webui-markdown-reveal-glow` starts groups at 0, 50, 100 and 150 ms. Opacity reaches one in 170 ms. A stationary blue-violet shadow and tint fade to the inherited text style over 610 ms. The animation runs once and keeps the glyph geometry fixed.
+- Markdown offsets are absolute throughout the incremental window. A block containing an active range stays in the tail. A surviving span keeps its key, and a replacement span resumes at the elapsed time of the original append. Tool text uses the same span renderer. A code fence restores highlighting after the live runs finish.
+- Disclosure changes, history loads and session restoration are not appends. Math, Mermaid and delivered assets use a separate whole-block entrance. Text never fades at both parent and child levels.
+- History reconciliation observes committed reply records independently of turn state. A failed synchronization appears once after the last assistant turn, before any queued user send, with a retry action. With no assistant turn, it follows the final row or appears in the empty transcript.
 
 ---
 
@@ -338,7 +333,7 @@ flowchart TB
 
 1. **纯函数/对等层**：markdown 规则逐条对等测试（用同一输入组对比旧行为规格预期，不导入旧实现）；增量窗口不变量与 link-reference 解冻；`buildReplyTurn` 历史/活流模型一致性；`streaming-reply` 不修改旧块引用；调度器假时钟/50 帧突发/预算切片；turn 控制面 reducer。
 2. **组件/SSR 层**：`MarkdownDocument` 静态/活流同一 DOM 契约；回答单处挂载；历史无动画；折叠首次展开才挂载；块级订阅只重渲染活跃块；取消/中断/完成定格。
-3. **浏览器行为/视觉层**：渐变动画规格（4 段/24 码点/10ms/180ms、超预算定稿、reduced motion）；retry/edit/rewind；跨段选区与复制；滚动跟随/用户接管/跳转高亮；会话切换不重播；性能指标（p95 延迟、脚本预算、0 长任务、长回复/代码块）；
+3. **浏览器行为/视觉层**：渐变动画规格（§5, including reduced motion and burst settlement）；retry/edit/rewind；跨段选区与复制；滚动跟随/用户接管/跳转高亮；会话切换不重播；性能指标（p95 延迟、脚本预算、0 长任务、长回复/代码块）；
 4. **门禁层**：依赖/角色/发布边界/呈现清单/动效/浮层/路径元数据/源清单/旧符号守卫。
 
 ---
@@ -419,7 +414,7 @@ flowchart TB
 
 ### 10.3 浏览器与视觉测试
 
-- `packages/webui/test/browser/transcript.spec.mjs:812-1290`：旧 `[data-webui-markdown-stream="new"]` 查询、reduced motion（1003）、interrupted（1060）、switch（1211）等全部改写为新属性/新模型；补充：4 段/24 码点/10ms/180ms 规格、超预算定稿、跳转高亮、跨段选区与复制、retry/edit/rewind。
+- `packages/webui/test/browser/transcript.spec.mjs` checks §5 with visible glyphs, progressive appends, interruption, session restoration, syntax highlighting and delivered files.
 - `packages/webui/test/browser/streaming-performance.spec.mjs:35-46,70-72,149-269,380-419`：改为新指标（提交开始→DOM+绘制 p95 ≤16.7ms、脚本 ≤4ms/长回复与代码块 ≤8ms、流式 0 长任务、仅活跃块渲染、50 帧突发不丢字）；结算/高亮切片纳入预算断言。
 - `packages/webui/test/browser/visual-baselines.spec.mjs:59-107` 与 `transcript-and-composer-{linux,darwin,win32}.png`：静态历史视觉应无差异；仅在确认有意视觉变更后三平台一并重生成并评审。
 
@@ -444,7 +439,7 @@ flowchart TB
 | # | 问题 | 推荐 | 备选 |
 |---|---|---|---|
 | Q1 | 新业务边界与命名：拆 `features/markdown`（内容引擎+单块渲染+外部三业务共用）与 `features/reply-stream`（回复内容/结算/UI）；turn 新契约为 `TurnStreamState` | **A：按上述双业务+新契约命名**（职责最清晰，守卫可做旧名零命中） | B：全部塞进 `features/reply-stream`（markdown 被三外部业务共用，容易再长成旧 `markdown.public`）；C：保留部分旧名（破坏零命中验收） |
-| Q2 | 渐变动画覆盖范围 | **A：所有流式可见文本（回答、thinking、代码正文）按 4 段×≤24 码点错峰；表格/引用内文本同样；数学/fence 边界/工具卡/媒体只做整块 180ms 或不加** | B：仅回答正文，过程区不动画；C：工具卡/diff/所有块都逐段动画（噪声大、预算不可控） |
+| Q2 | Reveal coverage | Continuous reveal and blue-violet glow for appended text as specified in §5 | Whole-block animation for structured content only |
 | Q3 | 高亮与结构升级时机 | **A：当帧先显示定稿文本/未高亮代码，空闲分片升级结构/高亮（满足延迟与 0 长任务）** | B：等高亮/解析完成再一起显示（延迟变大，违背 p95 目标） |
 | Q4 | 已结算轮 DOM 策略 | **A：同一 `ReplyTurn` 模型与同一组件原地结算，不做历史投影重挂载；历史只补缺页，显式替换事件才更新** | B：结算时用历史模型替换内容但保持同一组件（需额外模型一致性测试，且更易出现结构变化闪动） |
 | Q5 | 静态视觉基线处置 | **A：静态外观保持像素级一致，不改设计语言；3 平台基线不应有 diff** | B：借这次重建调整过程/回答间距或动画观感（需先看新截图评审，再重生成基线） |

@@ -1,15 +1,37 @@
 import type { Token } from "marked";
 import type {
   MarkdownBlock,
-  MarkdownInlineNode,
   MarkdownRevealRange,
 } from "../contracts/markdown.js";
+import { plainTextBlock } from "./block-model.js";
 import { lexMarkdownDocument } from "./inline-rules.js";
 import {
   parseMarkdownDocument,
   parseMarkdownDocumentWithWork,
   type ParseMarkdownDocumentOptions,
 } from "./parse-document.js";
+import { visibleMarkdownStreamSource } from "./streaming-guard.js";
+
+/** Separate renderer-owned tags from prose while leaving literal Markdown examples intact. */
+export function* markdownAssetSegments(source: string, streaming: boolean): Generator<{
+  type: "text" | "container" | "media";
+  value: string;
+}> {
+  while (source) {
+    const prefix = visibleMarkdownStreamSource(source);
+    if (prefix) yield { type: "text", value: prefix };
+    source = source.slice(prefix.length);
+    if (!source) break;
+    const tag = /^(?:<(deliver-assets|deliver_assets|image-gallery)\b[^>]*>[\s\S]*?<\/\1\s*>|<media\b[^>]*>)/iu.exec(source);
+    if (!tag) {
+      // An ambiguous prefix such as "<del" can become ordinary prose.
+      if (!streaming) yield { type: "text", value: source };
+      break;
+    }
+    yield { type: tag[1] ? "container" : "media", value: tag[0] };
+    source = source.slice(tag[0].length);
+  }
+}
 
 /** The default tail budget before an unfinished block degrades to plain text. */
 export const DEFAULT_MARKDOWN_WINDOW_MAX_LENGTH = 16_384;
@@ -160,11 +182,12 @@ function tokenComplete(spans: readonly RawTokenSpan[], index: number): boolean {
 function safeCutOffset(
   spans: readonly RawTokenSpan[],
   budget: ParseMarkdownDocumentOptions["budget"],
+  freezeLimit: number,
 ): number {
   let cutIndex = -1;
   for (let index = 0; index < spans.length; index += 1) {
     if (budget && budget.now() >= budget.deadline) break;
-    if (!tokenComplete(spans, index)) break;
+    if (spans[index]!.end > freezeLimit || !tokenComplete(spans, index)) break;
     cutIndex = index;
   }
   return cutIndex >= 0 ? spans[cutIndex]!.end : 0;
@@ -195,14 +218,8 @@ function parseWithReferencePrelude(
   const prefix = referencePrelude.endsWith("\n\n") ? referencePrelude : `${referencePrelude}\n\n`;
   const preludeBlocks = parseMarkdownDocument(prefix, { workspaceDir: options.workspaceDir }).blocks.length;
   const offset = prefix.length;
-  const shiftedReveal = options.revealRuns?.map((range) => ({
-    start: range.start + offset,
-    end: range.end + offset,
-    slot: range.slot,
-  }));
   const parsed = parseMarkdownDocumentWithWork(`${prefix}${tail}`, {
     ...options,
-    ...(shiftedReveal !== undefined ? { revealRuns: shiftedReveal } : {}),
     // The prelude sits before the tail; shift the combined offsets back so
     // every returned block keeps its offset in the full document source.
     baseOffset: baseOffset - offset,
@@ -213,75 +230,6 @@ function parseWithReferencePrelude(
   };
 }
 
-function stripRevealFromInlineNodes(nodes: readonly MarkdownInlineNode[]): MarkdownInlineNode[] {
-  return nodes.map((node): MarkdownInlineNode => {
-    if (node.type === "text") {
-      return node.runs ? { type: "text", text: node.text } : node;
-    }
-    if (node.type === "strong" || node.type === "em") {
-      return { ...node, children: stripRevealFromInlineNodes(node.children) };
-    }
-    if (node.type === "code") {
-      const { runs: _runs, reveal: _reveal, ...rest } = node;
-      return rest;
-    }
-    if (node.type === "link") {
-      const { reveal: _reveal, ...rest } = node;
-      return { ...rest, children: stripRevealFromInlineNodes(node.children) };
-    }
-    if (node.type === "file-literal") {
-      const { reveal: _reveal, ...rest } = node;
-      return rest;
-    }
-    return node;
-  });
-}
-
-function stripRevealFromBlocks(blocks: readonly MarkdownBlock[]): MarkdownBlock[] {
-  return blocks.map((block): MarkdownBlock => {
-    if (block.type === "paragraph" || block.type === "heading") {
-      return { ...block, content: stripRevealFromInlineNodes(block.content) };
-    }
-    if (block.type === "code") {
-      const { runs: _runs, ...rest } = block;
-      return rest;
-    }
-    if (block.type === "table") {
-      const stripCell = (cell: (typeof block.header)[number]) => ({
-        ...cell,
-        content: stripRevealFromInlineNodes(cell.content),
-      });
-      return { ...block, header: block.header.map(stripCell), rows: block.rows.map((row) => row.map(stripCell)) };
-    }
-    if (block.type === "blockquote") {
-      return { ...block, blocks: stripRevealFromBlocks(block.blocks) };
-    }
-    if (block.type === "list") {
-      return {
-        ...block,
-        items: block.items.map((item) => ({ ...item, blocks: stripRevealFromBlocks(item.blocks) })),
-      };
-    }
-    return block;
-  });
-}
-
-function clampTailRevealRanges(
-  ranges: readonly MarkdownRevealRange[] | undefined,
-  frozenLength: number,
-  tailLength: number,
-): readonly MarkdownRevealRange[] | undefined {
-  if (!ranges?.length || tailLength === 0) return undefined;
-  const shifted = ranges
-    .map((range) => ({
-      start: Math.max(0, range.start - frozenLength),
-      end: Math.min(tailLength, range.end - frozenLength),
-      slot: range.slot,
-    }))
-    .filter((range) => range.end > range.start);
-  return shifted.length > 0 ? shifted : undefined;
-}
-
 /**
  * Advances the bounded parsing window for one source update.
  *
@@ -289,7 +237,7 @@ function clampTailRevealRanges(
  * the tail is parsed, and a tail over the size budget degrades to one plain
  * text block until later updates let it freeze structurally. When a parse
  * budget is supplied, one call stops at that budget, shows whatever it could
- * not finish as final text, and reports `dirty` so the caller can slice again.
+ * not finish as plain text, and reports `dirty` so the caller can slice again.
  */
 export function updateMarkdownWindow(
   previous: MarkdownWindowState | undefined,
@@ -303,9 +251,14 @@ export function updateMarkdownWindow(
   let frozenPrefix = reusePrevious ? previous.frozenPrefix : "";
   let frozenBlocks: readonly MarkdownBlock[] = reusePrevious ? previous.frozenBlocks : [];
   let referencePrelude = reusePrevious ? previous.referencePrelude : extractReferencePrelude(frozenPrefix);
+  // A new carrier after a structural upgrade must not restart the fade of
+  // text already visible in the previous committed window.
+  const revealRuns = options.revealRuns?.map((range) =>
+    previous && range.end <= previous.source.length ? { ...range, continued: true } : range);
   const baseParseOptions = {
     ...(options.workspaceDir !== undefined ? { workspaceDir: options.workspaceDir } : {}),
     ...(budget !== undefined ? { budget } : {}),
+    revealRuns,
     trackOffsets: true,
   } satisfies ParseMarkdownDocumentOptions;
   // Frozen blocks are an invariant of the window: they are always complete
@@ -334,7 +287,13 @@ export function updateMarkdownWindow(
   let cut = 0;
   if (!overBudget()) {
     const spans = rawTokenSpans(tailBeforeCut);
-    cut = spans ? safeCutOffset(spans, budget) : 0;
+    // Keep live blocks in the tail until their last reveal expires. Frozen
+    // blocks then need neither mutable markers nor a second cleanup pass.
+    const freezeLimit = options.revealRuns?.reduce(
+      (limit, range) => range.end > frozenPrefix.length ? Math.min(limit, range.start) : limit,
+      source.length,
+    ) ?? source.length;
+    cut = spans ? safeCutOffset(spans, budget, freezeLimit - frozenPrefix.length) : 0;
   }
   if (cut > 0) {
     const segment = tailBeforeCut.slice(0, cut);
@@ -368,35 +327,28 @@ export function updateMarkdownWindow(
       // keep it in the tail so a later slice can upgrade and freeze it.
       cut = 0;
     } else {
-      const segmentBlocks = stripRevealFromBlocks(parsedSegment.model.blocks);
-      frozenBlocks = [...frozenBlocks, ...segmentBlocks];
+      frozenBlocks = [...frozenBlocks, ...parsedSegment.model.blocks];
       frozenPrefix += segment;
       referencePrelude = extractReferencePrelude(frozenPrefix);
     }
   }
 
   const tail = source.slice(frozenPrefix.length);
-  const reveal = clampTailRevealRanges(options.revealRuns, frozenPrefix.length, tail.length);
   let tailBlocks: readonly MarkdownBlock[];
   let tailPlainText = false;
   let overWindow = false;
   let pendingUpgrade = false;
   if (tail.length === 0) {
     tailBlocks = [];
-  } else if (tail.length > maxTailLength) {
-    tailBlocks = [{ type: "plain-text", raw: tail, text: tail, offset: frozenPrefix.length }];
+  } else if (tail.length > maxTailLength || overBudget()) {
+    tailBlocks = [plainTextBlock(tail, frozenPrefix.length, { trackOffsets: true, reveal: revealRuns })];
     tailPlainText = true;
-    overWindow = true;
-  } else if (overBudget()) {
-    // New text still lands this frame, as finalized plain text; the next slice
-    // upgrades its structure and highlighting without delaying the characters.
-    tailBlocks = [{ type: "plain-text", raw: tail, text: tail, offset: frozenPrefix.length }];
-    tailPlainText = true;
+    overWindow = tail.length > maxTailLength;
   } else {
     const parsedTail = parseWithReferencePrelude(
       tail,
       referencePrelude,
-      { ...baseParseOptions, ...(reveal !== undefined ? { revealRuns: reveal } : {}) },
+      baseParseOptions,
       frozenPrefix.length,
     );
     tailBlocks = parsedTail.model.blocks;

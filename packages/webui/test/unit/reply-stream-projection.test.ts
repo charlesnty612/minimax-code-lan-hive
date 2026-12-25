@@ -125,7 +125,7 @@ describe("reply-stream projection · buildReplyTurns", () => {
         msgContent: "<questionnaire-response><requestId>req-1</requestId><answer><option>opt-a</option></answer></questionnaire-response>",
       }),
     ];
-    const items = messages.flatMap(projectReplyMessage);
+    const items = messages.flatMap((message) => projectReplyMessage(message));
     const groups = groupReplyTranscriptItems(items);
     expect(groups).toHaveLength(1);
     const turns = buildReplyTurns({ messages });

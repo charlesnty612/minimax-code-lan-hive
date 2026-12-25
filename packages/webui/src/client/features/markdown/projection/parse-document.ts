@@ -14,7 +14,7 @@ import {
 
 export interface ParseMarkdownDocumentOptions {
   readonly workspaceDir?: string;
-  /** Pending streaming reveal ranges, addressed in the raw source. */
+  /** Pending streaming reveal ranges, addressed in the full raw document. */
   readonly revealRuns?: readonly MarkdownRevealRange[];
   /** Bounds one slice of block building and highlighting. */
   readonly budget?: MarkdownParseBudget;
@@ -38,8 +38,11 @@ export function parseMarkdownDocumentWithWork(
 ): ParsedMarkdownDocumentWithWork {
   const work: MarkdownParseWork = options.work ?? { truncated: false, highlightPending: false };
   const normalized = normalizeMarkdownSourceWithMapping(source);
-  const reveal = mapMarkdownRevealRanges(options.revealRuns, normalized.mapOffset);
   const baseOffset = options.baseOffset ?? 0;
+  // Normalization is local to this slice. Both reveals and tokens use full
+  // document offsets, including when a synthetic reference prelude is present.
+  const reveal = mapMarkdownRevealRanges(options.revealRuns, (offset) =>
+    baseOffset + normalized.mapOffset(offset - baseOffset));
   const inlineOptions = {
     ...(options.workspaceDir !== undefined ? { workspaceDir: options.workspaceDir } : {}),
     ...(options.budget !== undefined ? { budget: options.budget } : {}),

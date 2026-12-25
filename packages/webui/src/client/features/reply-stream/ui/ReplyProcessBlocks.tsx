@@ -1,10 +1,5 @@
-// Static process blocks for a settled reply: tool rows, tool results, thinking
-// blocks, and activity groups. They render the process DOM contract without
-// streaming timers, live indicators, or reveal state; collapsed details mount
-// on first open.
-
 import { memo, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { ReplyStreamMarkdown, ReplyRevealText, type ReplyRevealAllocator } from "./ReplyStreamMarkdown.js";
+import { ReplyStreamMarkdown, ReplyRevealText, type ShownReplySurfaces } from "./ReplyStreamMarkdown.js";
 import { ReplyActivityIndicator } from "./ReplyActivityIndicator.public.js";
 import { IconBrowser, IconBrain, IconCode, IconFile, IconHammer, IconHexagon, IconListCheck, IconMusic, IconPhoto, IconRobot, IconSearch, IconSquares, IconTarget, IconTerminal2, IconVideo, IconWorld } from "@tabler/icons-react";
 import {
@@ -41,14 +36,14 @@ import {
 function ReplyToolRowView({
   tool,
   index,
-  allocator,
+  shownSurfaces,
   active,
   settled,
   revealPrefix,
 }: {
   readonly tool: Record<string, unknown>;
   readonly index: number;
-  readonly allocator?: ReplyRevealAllocator;
+  readonly shownSurfaces?: ShownReplySurfaces;
   readonly active?: boolean;
   readonly settled?: boolean;
   readonly revealPrefix?: string;
@@ -88,7 +83,7 @@ function ReplyToolRowView({
           <ReplyToolIcon category={toolCallIconCategory(tool)} />
         </span>
         <span className="webui-tool-label">
-          <ReplyRevealText allocator={allocator} textKey={revealKey("label")} text={`${label}${statusLabel ? ` · ${statusLabel}` : ""}`} active={revealActive} />
+          <ReplyRevealText shownSurfaces={shownSurfaces} textKey={revealKey("label")} text={`${label}${statusLabel ? ` · ${statusLabel}` : ""}`} active={revealActive} />
         </span>
         {resourcePath ? <span className="webui-tool-resource-path" title={resourcePath}>{resourceLabel}</span> : null}
         {!resourcePath ? (
@@ -104,9 +99,9 @@ function ReplyToolRowView({
           </ReplyToolDetailShell>
         ) : input || result || error ? (
           <ReplyToolDetailShell title={label}>
-            {input !== undefined ? <ReplyToolDetailSection label="输入" value={formatToolInputForDisplay(input)} allocator={allocator} active={revealActive} textKey={revealKey("input")} /> : null}
-            {result !== undefined ? <ReplyToolDetailSection label="结果" value={result} allocator={allocator} active={revealActive} textKey={revealKey("result")} /> : null}
-            {error !== undefined ? <ReplyToolDetailSection label="错误" value={error} error allocator={allocator} active={revealActive} textKey={revealKey("error")} /> : status === "error" ? <ReplyToolDetailSection label="错误" value="执行失败" error /> : null}
+            {input !== undefined ? <ReplyToolDetailSection label="输入" value={formatToolInputForDisplay(input)} shownSurfaces={shownSurfaces} active={revealActive} textKey={revealKey("input")} /> : null}
+            {result !== undefined ? <ReplyToolDetailSection label="结果" value={result} shownSurfaces={shownSurfaces} active={revealActive} textKey={revealKey("result")} /> : null}
+            {error !== undefined ? <ReplyToolDetailSection label="错误" value={error} error shownSurfaces={shownSurfaces} active={revealActive} textKey={revealKey("error")} /> : status === "error" ? <ReplyToolDetailSection label="错误" value="执行失败" error /> : null}
           </ReplyToolDetailShell>
         ) : null}
       </WebuiDisclosure>
@@ -152,21 +147,21 @@ function ReplyToolDetailSectionView({
   label,
   value,
   error = false,
-  allocator,
+  shownSurfaces,
   active,
   textKey,
 }: {
   readonly label: string;
   readonly value: string;
   readonly error?: boolean;
-  readonly allocator?: ReplyRevealAllocator;
+  readonly shownSurfaces?: ShownReplySurfaces;
   readonly active?: boolean;
   readonly textKey?: string;
 }): ReactElement {
   return (
     <WebuiStack as="section" gap="small" className="webui-tool-detail-section">
       <div className={error ? "webui-tool-detail-label is-error" : "webui-tool-detail-label"}>{label}</div>
-      <pre>{allocator && active && textKey ? <ReplyRevealText allocator={allocator} textKey={textKey} text={value.length > 2000 ? `${value.slice(0, 2000)}...` : value} active settledOnMount /> : value.length > 2000 ? `${value.slice(0, 2000)}...` : value}</pre>
+      <pre>{shownSurfaces && active && textKey ? <ReplyRevealText shownSurfaces={shownSurfaces} textKey={textKey} text={value.length > 2000 ? `${value.slice(0, 2000)}...` : value} active settledOnMount /> : value.length > 2000 ? `${value.slice(0, 2000)}...` : value}</pre>
     </WebuiStack>
   );
 }
@@ -189,7 +184,7 @@ interface ReplyToolResultsProps {
   readonly tools: readonly Record<string, unknown>[];
   readonly authoritativeDiffAvailable?: boolean;
   readonly showEditToolRows?: boolean;
-  readonly allocator?: ReplyRevealAllocator;
+  readonly shownSurfaces?: ShownReplySurfaces;
   readonly active?: boolean;
   readonly settled?: boolean;
   readonly revealPrefix?: string;
@@ -215,7 +210,7 @@ function ReplyToolResultsView({
   tools,
   authoritativeDiffAvailable = false,
   showEditToolRows = false,
-  allocator,
+  shownSurfaces,
   active,
   settled,
   revealPrefix,
@@ -230,7 +225,7 @@ function ReplyToolResultsView({
         key={`tool-call-${toolCallName(tool)}-${index}`}
         tool={tool}
         index={index}
-        allocator={allocator}
+        shownSurfaces={shownSurfaces}
         active={active}
         settled={settled}
         revealPrefix={`${revealPrefix ?? "tools"}:${index}`}
@@ -321,7 +316,7 @@ export const ReplyToolResults = memo(ReplyToolResultsView, (previous, next) =>
   sameToolList(previous.tools, next.tools) &&
   previous.authoritativeDiffAvailable === next.authoritativeDiffAvailable &&
   previous.showEditToolRows === next.showEditToolRows &&
-  previous.allocator === next.allocator &&
+  previous.shownSurfaces === next.shownSurfaces &&
   previous.active === next.active &&
   previous.settled === next.settled &&
   previous.revealPrefix === next.revealPrefix,
@@ -336,7 +331,7 @@ interface ReplyActivityGroupProps {
   readonly authoritativeDiffAvailable?: boolean;
   readonly activityItems?: readonly ReplyActivityGroupItem[];
   readonly initiallyExpanded?: boolean;
-  readonly allocator?: ReplyRevealAllocator;
+  readonly shownSurfaces?: ShownReplySurfaces;
   readonly active?: boolean;
   readonly settled?: boolean;
   readonly streaming?: boolean;
@@ -373,7 +368,7 @@ function ReplyActivityGroupView({
   authoritativeDiffAvailable = false,
   activityItems,
   initiallyExpanded = false,
-  allocator,
+  shownSurfaces,
   active,
   settled,
   streaming,
@@ -401,16 +396,17 @@ function ReplyActivityGroupView({
       const item = activityItems[index];
       if (!item) continue;
       if (item.type === "thinking") {
-        detailItems.push(<ReplyThinkingBlock key={`thinking-${index}`} text={item.text} durationMs={item.durationMs} summaryLabel="思考过程" allocator={allocator} active={active} settled={settled} streaming={streaming} processingStartedAtMs={processingStartedAtMs} showStreamingStatus={false} revealKey={`${revealPrefix ?? "group"}:${index}:thinking`} />);
+        detailItems.push(<ReplyThinkingBlock key={`thinking-${index}`} text={item.text} durationMs={item.durationMs} summaryLabel="思考过程" shownSurfaces={shownSurfaces} active={active} settled={settled} streaming={streaming} processingStartedAtMs={processingStartedAtMs} showStreamingStatus={false} revealKey={`${revealPrefix ?? "group"}:${index}:thinking`} />);
         continue;
       }
+      const groupStart = index;
       const groupedTools: Record<string, unknown>[] = [item.tool];
       while (activityItems[index + 1]?.type === "tool") {
         index += 1;
         const next = activityItems[index];
         if (next?.type === "tool") groupedTools.push(next.tool);
       }
-      detailItems.push(<ReplyToolResults key={`tools-${index}`} tools={groupedTools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows allocator={allocator} active={active} settled={settled} revealPrefix={`${revealPrefix ?? "group"}:${index}`} />);
+      detailItems.push(<ReplyToolResults key={`tools-${groupStart}`} tools={groupedTools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows shownSurfaces={shownSurfaces} active={active} settled={settled} revealPrefix={`${revealPrefix ?? "group"}:${groupStart}`} />);
     }
   }
   return (
@@ -437,7 +433,7 @@ function ReplyActivityGroupView({
         <div className="activity-group-body">
           <span className="timeline-spine" aria-hidden="true" />
           <div className="activity-group-items">
-            {activityItems ? detailItems : <ReplyToolResults tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows allocator={allocator} active={active} settled={settled} revealPrefix={revealPrefix} />}
+            {activityItems ? detailItems : <ReplyToolResults tools={tools} authoritativeDiffAvailable={authoritativeDiffAvailable} showEditToolRows shownSurfaces={shownSurfaces} active={active} settled={settled} revealPrefix={revealPrefix} />}
           </div>
         </div>
       </WebuiDisclosure>
@@ -450,7 +446,7 @@ export const ReplyActivityGroup = memo(ReplyActivityGroupView, (previous, next) 
   previous.authoritativeDiffAvailable === next.authoritativeDiffAvailable &&
   sameActivityItems(previous.activityItems, next.activityItems) &&
   previous.initiallyExpanded === next.initiallyExpanded &&
-  previous.allocator === next.allocator &&
+  previous.shownSurfaces === next.shownSurfaces &&
   previous.active === next.active &&
   previous.settled === next.settled &&
   previous.streaming === next.streaming &&
@@ -467,7 +463,7 @@ function ReplyThinkingBlockView({
   streaming = false,
   processingStartedAtMs,
   showStreamingStatus = true,
-  allocator,
+  shownSurfaces,
   active,
   settled,
   revealKey,
@@ -480,7 +476,7 @@ function ReplyThinkingBlockView({
   readonly streaming?: boolean;
   readonly processingStartedAtMs?: number;
   readonly showStreamingStatus?: boolean;
-  readonly allocator?: ReplyRevealAllocator;
+  readonly shownSurfaces?: ShownReplySurfaces;
   readonly active?: boolean;
   readonly settled?: boolean;
   readonly revealKey?: string;
@@ -554,7 +550,7 @@ function ReplyThinkingBlockView({
             ref={contentRef}
             style={contentOverflows ? { maxHeight: `${contentExpanded ? contentHeight : 224}px`, overflow: "hidden" } : undefined}
           >
-            {allocator && active && revealKey ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active={active} settled={settled === true} allocator={allocator} /> : <MarkdownDocument source={text} />}
+            {shownSurfaces && active && revealKey ? <ReplyStreamMarkdown source={text} streamKey={revealKey} active={active} settled={settled === true} shownSurfaces={shownSurfaces} /> : <MarkdownDocument source={text} />}
           </div>
           {contentOverflows ? (
             <WebuiButton variant="quiet-subtle" size="inline" className="webui-thinking-expand" onClick={() => setContentExpanded((expanded) => !expanded)}>

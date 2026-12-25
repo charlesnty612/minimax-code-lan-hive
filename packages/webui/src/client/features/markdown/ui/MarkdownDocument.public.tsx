@@ -3,20 +3,35 @@ import {
   clearMarkdownRevealMarker,
   markdownBlockKey,
   type MarkdownBlock,
+  type MarkdownRevealRange,
   type MarkdownWorkspaceFileUrlBuilder,
 } from "../contracts/markdown.js";
 import type { MarkdownFileReference } from "../contracts/file-reference.js";
 import { parseMarkdownDocument } from "../projection/parse-document.js";
+import { MarkdownTextRuns } from "./MarkdownInlineView.js";
+import { textNodeWithReveal } from "../projection/inline-rules.js";
 import { MarkdownBlockView } from "./MarkdownBlockView.js";
 import {
   MarkdownFileMedia as MarkdownFileMediaView,
   MarkdownWorkspaceFileUrlContext,
 } from "./MarkdownMedia.js";
 
+// Frozen blocks retain object identity across appends.
+const DocumentBlock = memo(MarkdownBlockView);
+
+export function MarkdownStreamingText({ text, ranges }: {
+  readonly text: string;
+  readonly ranges: readonly MarkdownRevealRange[];
+}): ReactElement {
+  const { runs } = textNodeWithReveal(text, text, 0, ranges);
+  return runs ? <MarkdownTextRuns runs={runs} /> : <>{text}</>;
+}
+
 const EMPTY_BLOCKS: readonly MarkdownBlock[] = [];
 
 export interface MarkdownDocumentProps {
   readonly source?: string;
+  readonly onRevealComplete?: () => void;
   readonly blocks?: readonly MarkdownBlock[];
   readonly onOpenFile?: (reference: MarkdownFileReference) => void;
   readonly workspaceDir?: string;
@@ -24,6 +39,7 @@ export interface MarkdownDocumentProps {
 
 function MarkdownDocumentView({
   source = "",
+  onRevealComplete,
   blocks,
   onOpenFile,
   workspaceDir,
@@ -37,10 +53,13 @@ function MarkdownDocumentView({
     <div
       data-webui-markdown="true"
       className="matrix-markdown webui-markdown"
-      onAnimationEnd={clearMarkdownRevealMarker}
+      onAnimationEnd={(event) => {
+        clearMarkdownRevealMarker(event);
+        if (onRevealComplete && !event.currentTarget.querySelector("[data-webui-reply-reveal]")) onRevealComplete();
+      }}
     >
       {renderedBlocks.map((block, index) => (
-        <MarkdownBlockView
+        <DocumentBlock
           key={markdownBlockKey(block, index)}
           block={block}
           onOpenFile={onOpenFile}

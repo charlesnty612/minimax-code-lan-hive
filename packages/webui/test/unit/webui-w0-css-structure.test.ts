@@ -920,9 +920,7 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // gets durations near zero, which every surface that reads a duration
       // token inherits.
       ":root",
-      // Streaming reply runs and a live block's one-off entrance both read the
-      // shared surface duration, which already collapses; their reduced-motion
-      // rule names the animation explicitly so a run never flashes.
+      // Disable both the staggered glow and the standalone block entrance.
       "[data-webui-reply-run][data-webui-reply-reveal], .webui-markdown-block-enter",
     ]);
   });
@@ -995,9 +993,9 @@ describe("W0 · at-rules and animations W5/W6 must not remove", () => {
       // The shared feedback family's spinner: the busy state turns while it
       // waits, so it is a declared animation of its own.
       "webui-feedback-spin",
-      // Streaming reply runs fade in per reveal slot, and a first-inserted
-      // block fades once, both through this keyframe.
+      // Standalone blocks fade in. Only appended text carries the halo.
       "webui-markdown-reveal-fade",
+      "webui-markdown-reveal-glow",
       // The shared motion foundations' own four: the panel enters, expands and
       // collapses, and the surface enters and leaves.
       "webui-motion-panel-collapse",

@@ -15,7 +15,7 @@ import { projectWebuiDiffFiles } from "../../../projection/common/diff-workspace
 import type { WorkspacePanelCommand } from "../../workspace/contracts/panel-command.js";
 import type { ReplyAssistantTurn, ReplyTurn, ReplyUserTurn } from "../contracts/reply-model.js";
 import type { ReplyTurnLive } from "../contracts/reply-stream.js";
-import type { ReplyRevealAllocator } from "./ReplyStreamMarkdown.js";
+import type { ShownReplySurfaces } from "./ReplyStreamMarkdown.js";
 import { WebuiIconCommandGoal } from "../../../shell/icons.js";
 import {
   WebuiMessageActions,
@@ -48,7 +48,7 @@ interface ReplyTurnRowProps {
   readonly onOpenTurnReview?: (command: Extract<WorkspacePanelCommand, { type: "open-turn-review" }>) => void;
   readonly transcriptCommands?: WebuiTranscriptCommands;
   readonly live?: ReplyTurnLive;
-  readonly revealAllocator?: ReplyRevealAllocator;
+  readonly shownSurfaces?: ShownReplySurfaces;
 }
 
 function sameReplyTurnLive(previous: ReplyTurnLive | undefined, next: ReplyTurnLive | undefined): boolean {
@@ -67,7 +67,7 @@ function areReplyTurnRowPropsEqual(previous: ReplyTurnRowProps, next: ReplyTurnR
     previous.transcriptCommands === next.transcriptCommands &&
     previous.turn === next.turn &&
     sameReplyTurnLive(previous.live, next.live) &&
-    previous.revealAllocator === next.revealAllocator;
+    previous.shownSurfaces === next.shownSurfaces;
 }
 
 function ReplyTurnRowView({
@@ -77,7 +77,7 @@ function ReplyTurnRowView({
   onOpenFile,
   onOpenTurnReview,
   live,
-  revealAllocator,
+  shownSurfaces,
 }: ReplyTurnRowProps): ReactElement | null {
   const { dom, dataDir } = useWebuiBrowserCapabilities();
   const messageId = turn.messageId;
@@ -303,7 +303,7 @@ function ReplyTurnRowView({
         onOpenFile={handleOpenFile}
         onOpenTurnReview={handleOpenTurnReview}
         live={live}
-        allocator={revealAllocator}
+        shownSurfaces={shownSurfaces}
       />
       {miniappSuggestion && sessionId ? (
         <MiniAppSuggestionCard

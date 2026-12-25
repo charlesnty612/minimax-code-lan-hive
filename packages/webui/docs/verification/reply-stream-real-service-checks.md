@@ -39,16 +39,10 @@ reduced-motion, interrupt or completion; leave collapsed content unmounted.
 
 ## Reveal animation rhythm
 
-Live answer runs render as `<span data-webui-reply-run="true" data-webui-reply-reveal="0|1|2|3">` and are
-styled in `client/styles/markdown.css` by `webui-markdown-reveal-fade` over
-`var(--webui-motion-duration-surface)` (180 ms). Whole inserted blocks use
-`.webui-markdown-block-enter` with the same keyframe.
+For the timing and allocation rules see [the reveal design](../design/reply-stream-rebuild-design-v2.md#5-continuous-reveal-with-a-blue-violet-glow).
 
-- At most 4 disclosure runs per commit across all streaming text blocks; each run holds ≤24 code
-  points; delays are 0/10/20/30 ms; duration is 180 ms; only `opacity` animates (no translate or
-  scale).
-- Code points past the fourth run in one commit merge into a settled run at opacity 1 with no
-  animation attributes.
+- Inspect the text of the new `[data-webui-reply-reveal]` nodes after a frozen prefix. Sample successive frames for intermediate opacity and a fading shadow. Check that appending another batch does not restart the first one. A marker elsewhere in the answer is insufficient.
+- Force a budget fallback and a structural upgrade during an append. The original glyph must keep increasing in opacity through both changes. Check the same behavior with a file delivery, including a partial asset tag.
 - Code-fence text animates by run, but fence lines and the line-number gutter do not; a highlighting
   upgrade after a line completes neither resets opacity nor replays earlier runs. A live fence over the
   slice budget stays escaped plain text until a later slice can highlight the whole block at once
@@ -58,7 +52,7 @@ styled in `client/styles/markdown.css` by `webui-markdown-reveal-fade` over
 - Tool row labels and expanded tool detail text (input/result/error) share the same budgeted
   reveal rather than being excluded from it; text that already existed when a collapsed detail
   first expands is registered as settled, so only later growth reveals.
-- Math, Mermaid and diffs fade in once as a whole block rather than per character; media load
+- Math, Mermaid and delivered asset cards fade in once as a whole block rather than per character; media load
   completion adds no fade; tool state changes (`running` → `completed`) do not flash.
 - A finished run clears its reveal mark through `animationend` on the owning surface (the markdown
   root, the tool row, or the tool detail shell); re-render, layout change, completion and retry do

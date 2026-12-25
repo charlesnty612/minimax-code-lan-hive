@@ -89,6 +89,16 @@ describe("bounded markdown window", () => {
     expect(DEFAULT_MARKDOWN_WINDOW_MAX_LENGTH).toBe(16_384);
   });
 
+  it("allows a diagram to enter when the fence language arrives in a later chunk", () => {
+    const opening = "```";
+    const source = opening + "mermaid\ngraph TD";
+    const first = updateMarkdownWindow(undefined, opening);
+    const next = updateMarkdownWindow(first, source, {
+      revealRuns: [{ start: opening.length, end: source.length, slot: 0 }],
+    });
+    expect(next.tailBlocks[0]).toMatchObject({ type: "mermaid", enter: true });
+  });
+
   it("freezes complete top-level blocks as the source grows and keeps earlier frozen blocks", () => {
     const first = updateMarkdownWindow(undefined, "第一段。\n\n");
     assertWindowInvariants(first);
@@ -215,28 +225,73 @@ describe("bounded markdown window", () => {
     expect(renderBlocks(markdownWindowBlocks(state))).toContain('href="https://example.org"');
   });
 
-  it("clamps reveal ranges to the tail and strips reveal from frozen blocks", () => {
+  it("reveals the exact appended substring after a frozen prefix and clears it on settlement", () => {
     const source = "第一段。\n\n第二段落正在生成";
-    const first = updateMarkdownWindow(undefined, source, {
-      revealRuns: [
-        { start: 0, end: 4, slot: 0 },
-        { start: source.indexOf("第二"), end: source.length, slot: 2 },
-      ],
+    const initial = updateMarkdownWindow(undefined, source.slice(0, -2));
+    expect(initial.frozenPrefix).toBe("第一段。\n\n");
+    const active = updateMarkdownWindow(initial, source, {
+      revealRuns: [{ start: source.indexOf("生成"), end: source.length, slot: 2 }],
     });
-    assertWindowInvariants(first);
-    expect(first.frozenPrefix).toBe("第一段。\n\n");
-    expect(JSON.stringify(first.frozenBlocks)).not.toContain("reveal");
-    expect(JSON.stringify(first.frozenBlocks)).not.toContain("runs");
-    const markup = renderBlocks(markdownWindowBlocks(first));
-    expect(markup).toContain('data-webui-reply-run="true"');
-    expect(markup).toContain('data-webui-reply-reveal="2"');
-    expect(markup).not.toContain('data-webui-reply-reveal="0"');
+    assertWindowInvariants(active);
+    expect(active.frozenBlocks[0]).toBe(initial.frozenBlocks[0]);
+    const markup = renderBlocks(markdownWindowBlocks(active));
+    expect(markup).toContain('data-webui-reply-reveal="2">生成</span>');
+    const settled = updateMarkdownWindow(active, source);
+    expect(renderBlocks(markdownWindowBlocks(settled))).toBe(renderSource(source));
+  });
 
-    const frozenOnly = updateMarkdownWindow(first, source, {
-      revealRuns: [{ start: 0, end: 4, slot: 1 }],
+  it("does not count synthetic reference definitions in the reveal coordinates", () => {
+    const source = "[ref]: https://example.org\n\n已有段落。\n\n见 [文档][ref]。";
+    const initial = updateMarkdownWindow(undefined, source);
+    const appended = updateMarkdownWindow(initial, source + "新增", {
+      revealRuns: [{ start: source.length, end: source.length + 2, slot: 3 }],
     });
-    assertWindowInvariants(frozenOnly);
-    expect(renderBlocks(markdownWindowBlocks(frozenOnly))).not.toContain("data-webui-reply-run");
+    expect(initial.referencePrelude).toContain("[ref]");
+    expect(renderBlocks(appended.tailBlocks)).toContain('data-webui-reply-reveal="3">新增</span>');
+  });
+
+  it("freezes complete blocks only after the last active run in each block expires", () => {
+    const source = "历史。\n\n第一段。\n\n第二段。";
+    const runs = [
+      { start: 5, end: 9, slot: 0 },
+      { start: 11, end: 15, slot: 1 },
+    ] as const;
+    const first = updateMarkdownWindow(undefined, source, { revealRuns: runs });
+    expect(first.frozenPrefix).toBe("历史。\n\n");
+    expect(renderBlocks(first.tailBlocks)).toContain('data-webui-reply-reveal="0">第一段。</span>');
+    const second = updateMarkdownWindow(first, source, { revealRuns: runs.slice(1) });
+    expect(second.frozenPrefix).toBe("历史。\n\n第一段。\n\n");
+    expect(renderBlocks(second.frozenBlocks)).not.toContain("data-webui-reply-run");
+    // A fresh render is a remount. Only a surviving carrier may continue its animation.
+    expect(renderBlocks(second.tailBlocks)).not.toContain("data-webui-reply-reveal");
+    expect(renderBlocks(markdownWindowBlocks(updateMarkdownWindow(second, source)))).toBe(renderSource(source));
+  });
+
+  it("does not restart an earlier range across forced plain-text fallback and recovery", () => {
+    const source = "完成，查看 `report.md`。";
+    const revealRuns = [{ start: 0, end: 2, slot: 0 }, { start: 2, end: 5, slot: 1 }] as const;
+    const first = updateMarkdownWindow(undefined, "完成", { revealRuns: revealRuns.slice(0, 1) });
+    const fallback = updateMarkdownWindow(first, source, { revealRuns, budget: { now: () => 2, deadline: 1 } });
+    expect(fallback.tailPlainText).toBe(true);
+    expect(renderBlocks(fallback.tailBlocks)).not.toContain('data-webui-reply-reveal="0"');
+    expect(renderBlocks(fallback.tailBlocks)).toContain('data-webui-reply-reveal="1"');
+    const restored = updateMarkdownWindow(fallback, source, { revealRuns });
+    expect(renderBlocks(restored.tailBlocks)).toContain("<code>report.md</code>");
+    expect(renderBlocks(restored.tailBlocks)).not.toContain("data-webui-reply-reveal");
+  });
+
+  it("keeps absolute reveals on plain-text fallbacks without losing line breaks", () => {
+    const initial = updateMarkdownWindow(undefined, "before\n\nold");
+    const source = initial.source + "\nnew";
+    const revealRuns = [{ start: initial.source.length, end: source.length, slot: 3 }] as const;
+    const budget = { now: () => 1, deadline: 0 };
+    for (const limit of [{ maxTailLength: 1 }, { budget }]) {
+      const state = updateMarkdownWindow(initial, source, { revealRuns, ...limit });
+      expect(state.tailPlainText).toBe(true);
+      expect(renderBlocks(state.tailBlocks)).toContain('data-webui-reply-reveal="3"><br/>new</span>');
+    }
+    const parsed = parseMarkdownDocument("old\nnew", { budget, revealRuns, baseOffset: initial.frozenPrefix.length });
+    expect(renderBlocks(parsed.blocks)).toContain('data-webui-reply-reveal="3"><br/>new</span>');
   });
 
   it("produces the same DOM from a window state as from a static document after progressive updates", () => {
@@ -286,6 +341,16 @@ describe("markdown parse budget and stable keys", () => {
     expect(parsed.model.blocks[1]?.raw).toContain("第二段");
     expect(parsed.model.blocks[1]?.type === "plain-text" ? parsed.model.blocks[1].text : undefined).toBe(parsed.model.blocks[1]?.raw);
     expect(parsed.model.blocks[1]?.offset).toBe(3);
+  });
+
+  it("reveals a fence body matching the language, then restores highlighting", () => {
+    const source = "before\n\n```ts\nts\n```\n";
+    const start = source.lastIndexOf("ts");
+    const active = updateMarkdownWindow(undefined, source, { revealRuns: [{ start, end: start + 2, slot: 1 }] });
+    expect(renderBlocks(active.tailBlocks)).toContain('data-webui-reply-reveal="1">ts</span>');
+    expect(active.tailBlocks[0]).not.toHaveProperty("highlightedHtml");
+    const settled = updateMarkdownWindow(active, source);
+    expect(renderBlocks(markdownWindowBlocks(settled))).toBe(renderSource(source));
   });
 
   it("defers a fresh code highlight when the remaining budget is short, then upgrades it from cache", () => {

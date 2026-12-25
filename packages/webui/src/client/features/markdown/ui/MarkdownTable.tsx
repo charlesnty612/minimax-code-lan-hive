@@ -13,9 +13,8 @@ export function MarkdownTable({
   readonly block: MarkdownTableBlockModel;
   readonly onOpenFile?: (reference: MarkdownFileReference) => void;
 }): ReactElement {
-  const rootClass = `webui-table-shell${block.enter ? " webui-markdown-block-enter" : ""}`;
   return (
-    <div className={rootClass}>
+    <div className="webui-table-shell">
       <table>
         <thead>
           <tr>

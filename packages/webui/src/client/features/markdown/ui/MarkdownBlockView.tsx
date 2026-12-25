@@ -1,18 +1,14 @@
-import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
+import { createElement, Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { markdownBlockKey, type MarkdownBlock } from "../contracts/markdown.js";
 import type { MarkdownFileReference } from "../contracts/file-reference.js";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock.js";
-import { MarkdownInlineView } from "./MarkdownInlineView.js";
+import { MarkdownInlineView, MarkdownTextRuns } from "./MarkdownInlineView.js";
 import { MarkdownTable } from "./MarkdownTable.js";
 import { MermaidDiagram } from "./MermaidDiagram.public.js";
 
 interface MarkdownBlockViewProps {
   readonly block: MarkdownBlock;
   readonly onOpenFile?: (reference: MarkdownFileReference) => void;
-}
-
-function enterClassName(block: MarkdownBlock): string | undefined {
-  return block.enter ? "webui-markdown-block-enter" : undefined;
 }
 
 function plainTextLines(text: string): ReactNode[] {
@@ -24,42 +20,45 @@ function plainTextLines(text: string): ReactNode[] {
   ));
 }
 
+// A fence may acquire its language in a later chunk. Only the first mount
+// of the recognized diagram starts its entrance, even as its body grows.
+function DiagramBlock({ block }: { block: Extract<MarkdownBlock, { type: "math" | "mermaid" }> }): ReactElement {
+  const [enter] = useState(block.enter);
+  const className = enter ? "webui-markdown-block-enter" : undefined;
+  if (block.type === "mermaid") {
+    return <div className={className}><MermaidDiagram text={block.text} lang={block.lang} /></div>;
+  }
+  return block.html === undefined
+    ? <pre className={className}>{block.tex}</pre>
+    : <span className={className ? `webui-math webui-math-block ${className}` : "webui-math webui-math-block"}
+        dangerouslySetInnerHTML={{ __html: block.html }} />;
+}
+
 /** Dispatches one markdown block model to its single DOM renderer. */
 export function MarkdownBlockView({ block, onOpenFile }: MarkdownBlockViewProps): ReactElement {
-  const className = enterClassName(block);
   switch (block.type) {
     case "paragraph":
       return (
-        <p className={className}>
+        <p>
           <MarkdownInlineView nodes={block.content} onOpenFile={onOpenFile} />
         </p>
       );
     case "heading":
       return createElement(
         `h${block.depth}`,
-        className ? { className } : null,
+        null,
         <MarkdownInlineView nodes={block.content} onOpenFile={onOpenFile} />,
       );
     case "math":
-      return block.html === undefined
-        ? <pre className={className}>{block.tex}</pre>
-        : (
-            <span
-              className={className ? `webui-math webui-math-block ${className}` : "webui-math webui-math-block"}
-              dangerouslySetInnerHTML={{ __html: block.html }}
-            />
-          );
-    case "mermaid": {
-      const diagram = <MermaidDiagram text={block.text} lang={block.lang} />;
-      return block.enter ? <span className="webui-markdown-block-enter">{diagram}</span> : diagram;
-    }
+    case "mermaid":
+      return <DiagramBlock block={block} />;
     case "code":
       return <MarkdownCodeBlock block={block} />;
     case "table":
       return <MarkdownTable block={block} onOpenFile={onOpenFile} />;
     case "blockquote":
       return (
-        <blockquote className={className}>
+        <blockquote>
           {block.blocks.map((child, index) => (
             <MarkdownBlockView key={markdownBlockKey(child, index)} block={child} onOpenFile={onOpenFile} />
           ))}
@@ -68,7 +67,7 @@ export function MarkdownBlockView({ block, onOpenFile }: MarkdownBlockViewProps)
     case "list":
       return block.ordered
         ? (
-            <ol className={className}>
+            <ol>
               {block.items.map((item, index) => (
                 <li key={item.blocks[0]?.offset !== undefined ? `item@${item.blocks[0].offset}` : index}>
                   {item.blocks.map((child, childIndex) => (
@@ -79,7 +78,7 @@ export function MarkdownBlockView({ block, onOpenFile }: MarkdownBlockViewProps)
             </ol>
           )
         : (
-            <ul className={className}>
+            <ul>
               {block.items.map((item, index) => (
                 <li key={item.blocks[0]?.offset !== undefined ? `item@${item.blocks[0].offset}` : index}>
                   {item.blocks.map((child, childIndex) => (
@@ -90,13 +89,17 @@ export function MarkdownBlockView({ block, onOpenFile }: MarkdownBlockViewProps)
             </ul>
           );
     case "hr":
-      return <hr className={className} />;
+      return <hr />;
     case "space":
       return <br />;
     case "fallback":
-      return <p className={className}>{block.text}</p>;
+      return <p>{block.text}</p>;
     case "plain-text":
-      return <p className={className}>{plainTextLines(block.text)}</p>;
+      return (
+        <p>
+          {block.runs ? <MarkdownTextRuns runs={block.runs} renderText={plainTextLines} /> : plainTextLines(block.text)}
+        </p>
+      );
     default: {
       const unexpected: never = block;
       return unexpected;

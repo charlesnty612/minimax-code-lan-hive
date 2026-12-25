@@ -315,15 +315,32 @@
     font-weight: var(--weight_medium);
   }
 
-  /* Reply-stream reveal runs: up to four staggered slots per commit, each run
-   * at most 24 code points, 10ms apart, on the shared surface duration. A run
-   * without data-webui-reply-reveal is already settled and never animates. */
+  /* One animation owns both properties, so completing the fade cannot clear
+   * the marker while the halo is still settling. Backfill only the delay. */
   [data-webui-reply-run][data-webui-reply-reveal] {
-    animation: webui-markdown-reveal-fade var(--webui-motion-duration-surface) var(--webui-motion-ease-enter) both;
+    --reply-ink: rgb(90 93 192);
+    animation: webui-markdown-reveal-glow 610ms ease-in-out backwards;
   }
-  [data-webui-reply-run][data-webui-reply-reveal="1"] { animation-delay: 10ms; }
-  [data-webui-reply-run][data-webui-reply-reveal="2"] { animation-delay: 20ms; }
-  [data-webui-reply-run][data-webui-reply-reveal="3"] { animation-delay: 30ms; }
+  .dark [data-webui-reply-run][data-webui-reply-reveal] {
+    --reply-ink: rgb(181 186 255);
+  }
+  [data-webui-reply-run][data-webui-reply-reveal="1"] { animation-delay: 50ms; }
+  [data-webui-reply-run][data-webui-reply-reveal="2"] { animation-delay: 100ms; }
+  [data-webui-reply-run][data-webui-reply-reveal="3"] { animation-delay: 150ms; }
+  @keyframes webui-markdown-reveal-glow {
+    from { opacity: 0; }
+    /* Hold the tint for 115ms, then blend back to the underlying text style. */
+    0%, 18.85% {
+      color: var(--reply-ink);
+      text-shadow: 0 0 4px rgb(117 119 255 / 38%), 0 0 13px rgb(117 119 255 / 70%);
+    }
+    /* The text is fully legible at 170ms, well before the glow disappears. */
+    27.87% { opacity: 1; }
+    to {
+      opacity: 1;
+      text-shadow: 0 0 4px transparent, 0 0 13px transparent;
+    }
+  }
   @keyframes webui-markdown-reveal-fade {
     from { opacity: 0; }
     to { opacity: 1; }

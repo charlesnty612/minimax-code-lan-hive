@@ -6,6 +6,7 @@ import {
   recordValue,
   stringAmongKeys,
 } from "../../../contracts/value-readers.js";
+import { markdownAssetSegments } from "../../markdown/projection/incremental-window.public.js";
 import { basenamePath } from "../../../projection/common/paths.js";
 import { flattenPtcParts, ptcToolCallId } from "./ptc-blocks.js";
 import type {
@@ -235,36 +236,31 @@ function decodeXmlAttribute(value: string): string {
   return value.replace(/&quot;/giu, '"').replace(/&apos;/giu, "'").replace(/&lt;/giu, "<").replace(/&gt;/giu, ">").replace(/&amp;/giu, "&");
 }
 
-function projectReplyDeliveredAssets(content: string, messageId: string): { content: string; parts: ReplyMessagePart[] } {
+function projectReplyDeliveredAssets(
+  content: string,
+  messageId: string,
+  streaming: boolean,
+): { content: string; parts: ReplyMessagePart[] } {
   const parts: ReplyMessagePart[] = [];
-  const containers = /<(deliver-assets|deliver_assets|image-gallery)\b[^>]*>([\s\S]*?)<\/\1\s*>/giu;
-  const containerRanges: Array<{ start: number; end: number }> = [];
-  let cleaned = content;
-  let match: RegExpExecArray | null;
-  while ((match = containers.exec(content)) !== null) {
-    containerRanges.push({ start: match.index, end: match.index + match[0].length });
-    const inner = match[2] ?? "";
+  if (!content.includes("<")) return { content, parts };
+  let cleaned = "";
+  let standaloneIndex = 0;
+  for (const segment of markdownAssetSegments(content, streaming)) {
+    if (segment.type === "text") {
+      cleaned += segment.value;
+      continue;
+    }
     const assets: ReplyDeliveredAsset[] = [];
-    for (const mediaMatch of inner.matchAll(/<media\b([^>]*?)\/?\s*>/giu)) {
-      const asset = parseReplyMediaAsset(mediaMatch[1] ?? "");
+    for (const media of segment.value.matchAll(/<media\b([^>]*?)\/?\s*>/giu)) {
+      const asset = parseReplyMediaAsset(media[1] ?? "");
       if (asset) assets.push(asset);
     }
-    if (assets.length) parts.push({ id: `delivered-assets-${messageId}-${parts.length}`, type: "asset_list", assets });
-    cleaned = cleaned.replace(match[0], "");
-  }
-
-  // The transcript projector also accepts standalone `<media />` tags.
-  // Only lift tags outside a recognized container so nested assets are emitted once.
-  let standaloneIndex = 0;
-  for (const mediaMatch of content.matchAll(/<media\b([^>]*?)\/?\s*>/giu)) {
-    const start = mediaMatch.index ?? 0;
-    if (containerRanges.some((range) => start >= range.start && start < range.end)) continue;
-    const asset = parseReplyMediaAsset(mediaMatch[1] ?? "");
-    if (asset) {
-      parts.push({ id: `delivered-media-${messageId}-${standaloneIndex}`, type: "asset_list", assets: [asset] });
-      standaloneIndex += 1;
+    if (assets.length) {
+      const id = segment.type === "container"
+        ? `delivered-assets-${messageId}-${parts.length}`
+        : `delivered-media-${messageId}-${standaloneIndex++}`;
+      parts.push({ id, type: "asset_list", assets });
     }
-    cleaned = cleaned.replace(mediaMatch[0], "");
   }
   return { content: cleaned, parts };
 }
@@ -292,7 +288,7 @@ function parseReplyMediaAsset(attributes: string): ReplyDeliveredAsset | undefin
   };
 }
 
-const INTERNAL_MESSAGE_BLOCK = /<(agent-message|agent-context|system-reminder|peer-memory-path|engine-message|inbound-context|archon_internal_context|locale-context|runtime-data-context|permission-ask|permission-response|questionnaire-ask|deliver-assets|deliver_assets|image-gallery)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
+const INTERNAL_MESSAGE_BLOCK = /<(agent-message|agent-context|system-reminder|peer-memory-path|engine-message|inbound-context|archon_internal_context|locale-context|runtime-data-context|permission-ask|permission-response|questionnaire-ask)\b[^>]*>[\s\S]*?<\/\1\s*>/giu;
 
 function stripReplyInternalMessageBlocks(content: string): string {
   return content
@@ -319,13 +315,12 @@ function projectReplyMavisThinking(content: string, messageId: string): { conten
 /** Build parts in the transcript's order: thinking, text, then tool calls. */
 export function projectReplyMessageParts(
   message: ReplyMessageForParts,
+  streaming = false,
 ): readonly ReplyMessagePart[] {
   // `todo_updated` is a persisted SystemEvent envelope. Workspace progress
   // consumes it separately; the rule here is to omit it from the
   // conversational transcript while retaining actual `todowrite` calls.
   if (isReplyTodoUpdatedEventMessage(message)) return [];
-  const assetProjection = projectReplyDeliveredAssets(message.msgContent ?? "", message.msgId);
-  const thinkingProjection = projectReplyMavisThinking(assetProjection.content, message.msgId);
   if (Array.isArray(message.parts) && message.parts.length > 0) {
     const ordered: ReplyMessagePart[] = [];
     for (const [index, raw] of message.parts.entries()) {
@@ -341,7 +336,7 @@ export function projectReplyMessageParts(
         // Persisted messages may already have an ordered parts array,
         // while still carrying renderer-only XML inside a text part. Apply
         // the same special-message projection as the string `msgContent` path.
-        const assetProjection = projectReplyDeliveredAssets(content, `${message.msgId}-${id}`);
+        const assetProjection = projectReplyDeliveredAssets(content, `${message.msgId}-${id}`, streaming);
         const thinkingProjection = projectReplyMavisThinking(assetProjection.content, `${message.msgId}-${id}`);
         const strippedContent = stripReplyQuestionnaireResponse(
           stripReplyInternalMessageBlocks(thinkingProjection.content),
@@ -395,6 +390,8 @@ export function projectReplyMessageParts(
         : {}),
     });
   }
+  const assetProjection = projectReplyDeliveredAssets(message.msgContent ?? "", message.msgId, streaming);
+  const thinkingProjection = projectReplyMavisThinking(assetProjection.content, message.msgId);
   parts.push(...thinkingProjection.parts);
   const strippedContent = stripReplyQuestionnaireResponse(stripReplyInternalMessageBlocks(thinkingProjection.content));
   if (strippedContent.content.trim()) {
@@ -682,14 +679,13 @@ export function projectReplyMessageAttachments(
   return projected.length > 0 ? projected : undefined;
 }
 
-// One message object is projected once; settled history keeps stable item identity
-// while a live turn updates other messages.
-const replyMessageProjectionCache = new WeakMap<WebuiClientMessage, ReplyTranscriptItem[]>();
+// An ambiguous prefix becomes literal text on settlement, even if the wire object is unchanged.
+const replyMessageProjectionCache = new WeakMap<WebuiClientMessage, { streaming: boolean; items: ReplyTranscriptItem[] }>();
 
 /** Convert one wire message into ordered reply items in source order. */
-export function projectReplyMessage(message: WebuiClientMessage): ReplyTranscriptItem[] {
+export function projectReplyMessage(message: WebuiClientMessage, streaming = false): ReplyTranscriptItem[] {
   const cached = replyMessageProjectionCache.get(message);
-  if (cached) return cached;
+  if (cached?.streaming === streaming) return cached.items;
   const normalized = normalizeWebuiClientMessage(message);
   const orderedItems: ReplyTranscriptItem[] = [];
   const attachments = projectReplyMessageAttachments(normalized.attachments);
@@ -700,7 +696,7 @@ export function projectReplyMessage(message: WebuiClientMessage): ReplyTranscrip
     ...(normalized.timestamp !== undefined ? { timestamp: normalized.timestamp } : {}),
     ...(messageUsage ? { usage: messageUsage } : {}),
   };
-  for (const part of projectReplyMessageParts(normalized)) {
+  for (const part of projectReplyMessageParts(normalized, streaming)) {
     let item: ReplyTranscriptItem | undefined;
     if (part.type === "thinking") {
       item = {
@@ -753,6 +749,6 @@ export function projectReplyMessage(message: WebuiClientMessage): ReplyTranscrip
       orderedItems[last] = { ...lastItem, diff };
     }
   }
-  replyMessageProjectionCache.set(message, orderedItems);
+  replyMessageProjectionCache.set(message, { streaming, items: orderedItems });
   return orderedItems;
 }

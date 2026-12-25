@@ -7,7 +7,7 @@ type MarkdownCodeBlockModel = Extract<MarkdownBlock, { type: "code" }>;
 /** Renders one fenced code block, its gutter and its highlighted body. */
 export function MarkdownCodeBlock({ block }: { readonly block: MarkdownCodeBlockModel }): ReactElement {
   const numbered = block.gutter.length > 0;
-  const rootClass = `webui-code-block${numbered ? " webui-code-block--numbered" : ""}${block.enter ? " webui-markdown-block-enter" : ""}`;
+  const rootClass = `webui-code-block${numbered ? " webui-code-block--numbered" : ""}`;
   const body = block.highlightedHtml !== undefined && !block.runs
     ? (
         <code

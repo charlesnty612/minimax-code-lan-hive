@@ -445,20 +445,11 @@ describe("15 · reveal runs and block enter markers", () => {
     expect(mapped).toContain('<span data-webui-reply-run="true" data-webui-reply-reveal="3">摘要</span>');
   });
 
-  it("puts the one-off block enter class on each block carrier that supports it", () => {
-    const blocks: readonly MarkdownBlock[] = [
-      { type: "paragraph", raw: "p", enter: true, content: [{ type: "text", text: "p" }] },
-      { type: "heading", raw: "# h", depth: 1, enter: true, content: [{ type: "text", text: "h" }] },
-      { type: "code", raw: "", text: "x", gutter: [], enter: true },
-      { type: "table", raw: "", header: [{ content: [] }], rows: [], enter: true },
-      { type: "blockquote", raw: "", enter: true, blocks: [] },
-      { type: "list", raw: "", ordered: false, enter: true, items: [] },
-      { type: "hr", raw: "", enter: true },
-      { type: "fallback", raw: "", text: "f", enter: true },
-    ];
-    const html = render("", { blocks });
-    expect(html.match(/webui-markdown-block-enter/gu)?.length).toBe(blocks.length);
-    expect(render("", { blocks: [{ type: "paragraph", raw: "p", content: [{ type: "text", text: "p" }] }] }))
-      .not.toContain("webui-markdown-block-enter");
+  it("reserves block fade for standalone diagrams and math, never a parent of glowing runs", () => {
+    const source = "普通段落\n\n```math\nx\n```";
+    const html = render(source, { revealRuns: [{ start: 0, end: source.length, slot: 0 }] });
+    expect(html.match(/webui-markdown-block-enter/gu)).toHaveLength(1);
+    expect(html).toContain('<p><span data-webui-reply-run="true"');
+    expect(render(source)).not.toContain("webui-markdown-block-enter");
   });
 });

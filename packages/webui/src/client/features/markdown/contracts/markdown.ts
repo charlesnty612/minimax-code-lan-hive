@@ -6,7 +6,7 @@ export type MarkdownRevealSlot = 0 | 1 | 2 | 3;
 /** A text run with an optional streaming reveal slot. */
 export interface MarkdownTextRun {
   readonly text: string;
-  readonly reveal?: MarkdownRevealSlot;
+  readonly reveal?: MarkdownRevealRange;
 }
 
 /** A source range that asks for the streaming reveal slot when rendered. */
@@ -14,6 +14,10 @@ export interface MarkdownRevealRange {
   readonly start: number;
   readonly end: number;
   readonly slot: MarkdownRevealSlot;
+  /** Monotonic creation time of a live append, shared by all its carriers. */
+  readonly startedAt?: number;
+  /** Already committed in an earlier tree. May continue, but never start on remount. */
+  readonly continued?: boolean;
 }
 
 export type MarkdownInlineMediaKind = "image" | "video" | "audio";
@@ -39,7 +43,7 @@ export type MarkdownInlineNode =
       readonly text: string;
       readonly runs?: readonly MarkdownTextRun[];
       readonly fileReference?: MarkdownFileReference;
-      readonly reveal?: MarkdownRevealSlot;
+      readonly reveal?: MarkdownRevealRange;
     }
   | {
       readonly type: "link";
@@ -48,7 +52,7 @@ export type MarkdownInlineNode =
       readonly children: readonly MarkdownInlineNode[];
       readonly fileReference?: MarkdownFileReference;
       readonly showFileIcon: boolean;
-      readonly reveal?: MarkdownRevealSlot;
+      readonly reveal?: MarkdownRevealRange;
     }
   | {
       readonly type: "file-literal";
@@ -56,7 +60,7 @@ export type MarkdownInlineNode =
       readonly text: string;
       readonly href: string;
       readonly fileReference?: MarkdownFileReference;
-      readonly reveal?: MarkdownRevealSlot;
+      readonly reveal?: MarkdownRevealRange;
     }
   | { readonly type: "image"; readonly raw: string; readonly href: string; readonly text: string; readonly mediaPath?: string }
   | { readonly type: "media"; readonly raw: string; readonly path: string }
@@ -84,8 +88,6 @@ export interface MarkdownBlockBase {
   readonly raw: string;
   /** Absolute source offset when a live window built the block; stable render key. */
   readonly offset?: number;
-  /** Runs the one-off block fade once, when a live block is first inserted. */
-  readonly enter?: boolean;
 }
 
 /** Injected clock and deadline for one bounded slice of markdown work. */
@@ -114,8 +116,8 @@ export type MarkdownBlock =
       readonly gutter: readonly number[];
       readonly runs?: readonly MarkdownTextRun[];
     })
-  | (MarkdownBlockBase & { readonly type: "math"; readonly tex: string; readonly html?: string })
-  | (MarkdownBlockBase & { readonly type: "mermaid"; readonly text: string; readonly lang?: string })
+  | (MarkdownBlockBase & { readonly type: "math"; readonly enter?: boolean; readonly tex: string; readonly html?: string })
+  | (MarkdownBlockBase & { readonly type: "mermaid"; readonly enter?: boolean; readonly text: string; readonly lang?: string })
   | (MarkdownBlockBase & {
       readonly type: "table";
       readonly align?: readonly (MarkdownTableAlign | undefined)[];
@@ -127,7 +129,7 @@ export type MarkdownBlock =
   | (MarkdownBlockBase & { readonly type: "hr" })
   | (MarkdownBlockBase & { readonly type: "space" })
   | (MarkdownBlockBase & { readonly type: "fallback"; readonly text: string })
-  | (MarkdownBlockBase & { readonly type: "plain-text"; readonly text: string });
+  | (MarkdownBlockBase & { readonly type: "plain-text"; readonly text: string; readonly runs?: readonly MarkdownTextRun[] });
 
 export interface MarkdownDocumentModel {
   readonly source: string;

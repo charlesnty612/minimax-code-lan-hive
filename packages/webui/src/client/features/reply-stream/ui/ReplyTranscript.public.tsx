@@ -12,7 +12,7 @@ import type { WebuiClientMessagePage } from "../../transcript/contracts/message-
 import type { WebuiQuestionnaireRequest } from "../../../../shared/contracts/interactions.js";
 import { ReplyTurnRow } from "./ReplyTurnRow.js";
 import { ReplyAfterQueryStreamingPlaceholder, ReplyActivityIndicator } from "./ReplyActivityIndicator.public.js";
-import { createReplyRevealAllocator, type ReplyRevealAllocator } from "./ReplyStreamMarkdown.js";
+import type { ShownReplySurfaces } from "./ReplyStreamMarkdown.js";
 import { projectReplyLayout } from "../projection/reply-layout.js";
 import {
   useWebuiSessionQuestionnaire,
@@ -44,7 +44,7 @@ export interface ReplyTranscriptProps {
   /** Host-anchored content rendered after the matching turn (plan card). */
   readonly renderTurnAfter?: (turn: ReplyTurn) => ReactNode;
   readonly liveByTurnId?: ReadonlyMap<string, import("../contracts/reply-stream.js").ReplyTurnLive>;
-  readonly revealAllocator?: ReplyRevealAllocator;
+  readonly shownSurfaces?: ShownReplySurfaces;
 }
 
 function ReplyTranscriptView({
@@ -55,7 +55,7 @@ function ReplyTranscriptView({
   transcriptCommands,
   renderTurnAfter,
   liveByTurnId,
-  revealAllocator,
+  shownSurfaces,
 }: ReplyTranscriptProps): ReactElement {
   return (
     <>
@@ -68,7 +68,7 @@ function ReplyTranscriptView({
             onOpenTurnReview={onOpenTurnReview}
             transcriptCommands={transcriptCommands}
             live={liveByTurnId?.get(turn.id)}
-            revealAllocator={revealAllocator}
+            shownSurfaces={shownSurfaces}
           />
           {renderTurnAfter?.(turn)}
         </Fragment>
@@ -179,8 +179,14 @@ function WebuiReplyTranscriptView({
     if (initialMessages) historyOwner?.seed(sessionId, initialMessages);
     void historyOwner?.loadPage(sessionId);
   }, [historyOwner, initialMessages, sessionId]);
-  const allocator = useMemo(() => createReplyRevealAllocator(), [sessionId]);
-  const revealSettled = reply.commit?.settleImmediately === true;
+  const shownSurfaces = useMemo<ShownReplySurfaces>(() => new Set(), [sessionId]);
+  // Restoring a session can mount an already streaming snapshot.
+  const mountedSession = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    mountedSession.current = sessionId;
+  }, [sessionId]);
+  const revealSettled = mountedSession.current !== sessionId || stream.messageSource === "history" ||
+    reply.commit?.settleImmediately === true;
   const layout = useMemo(
     () => projectReplyLayout({
       sessionId,
@@ -197,11 +203,6 @@ function WebuiReplyTranscriptView({
     }),
     [error, loading, reply.records, revealSettled, sessionId, stream.messageSource, stream.phase, stream.processingStartedAtMs, transcriptState.queueSends, transcriptState.retainedMessages, visiblePage],
   );
-  // Children report their reveal ranges in their own layout effects; this
-  // parent passive effect runs after them and closes the frame for the next render.
-  useEffect(() => {
-    allocator.commit();
-  });
   const { turns, turnLive, showEmptyState, showThinking, showAfterQuery, liveByTurnId } = layout;
   const compactionSummary = compactionOutput?.replace(/\s*\r?\n\s*/gu, " · ").trim();
   const { releaseAutoFollow } = useWebuiTranscriptScroll({ transcriptRef, sessionId, turnLive });
@@ -250,8 +251,12 @@ function WebuiReplyTranscriptView({
       </div>
     );
   };
+  // Keep recovery with the last answer, even if a queued user row follows.
+  const syncHost = transcriptState.synchronization?.phase === "failed"
+    ? turns.findLast((turn) => turn.role === "assistant") ?? turns.at(-1)
+    : undefined;
   const synchronizationFailure = transcriptState.synchronization?.phase === "failed" ? (
-    <WebuiInline gap="small" data-webui-transcript-sync="failed" className="w-full">
+    <WebuiInline gap="small" data-webui-transcript-sync="failed" data-webui-sync-turn={syncHost?.id} className="w-full">
       <FeedbackLiveRegion className="text-text_default_secondary text-caption-base leading-line_height_16">回复内容已保留，历史记录尚未同步。</FeedbackLiveRegion>
       <WebuiButton variant="plain" size="regular" onClick={() => settlementOwner?.retry(sessionId)}>重试同步</WebuiButton>
     </WebuiInline>
@@ -284,11 +289,16 @@ function WebuiReplyTranscriptView({
             onOpenFile={onOpenFile}
             onOpenTurnReview={onOpenTurnReview}
             transcriptCommands={transcriptCommands}
-            renderTurnAfter={renderPlanAnchorAfterTurn}
+            renderTurnAfter={(turn) => (
+              <>
+                {renderPlanAnchorAfterTurn(turn)}
+                {turn === syncHost ? synchronizationFailure : null}
+              </>
+            )}
             liveByTurnId={liveByTurnId}
-            revealAllocator={allocator}
+            shownSurfaces={shownSurfaces}
           />
-          {synchronizationFailure}
+          {!syncHost ? synchronizationFailure : null}
           {showAfterQuery ? <ReplyAfterQueryStreamingPlaceholder /> : null}
           {showThinking ? (
             <div className="webui-session-stream-status" data-webui-live-thinking="true">

@@ -46,6 +46,11 @@ function budgetExhausted(options: MarkdownInlineOptions): boolean {
   return budget !== undefined && budget.now() >= budget.deadline;
 }
 
+export function plainTextBlock(text: string, start: number, options: MarkdownInlineOptions): MarkdownBlock {
+  const { runs } = textNodeWithReveal(text, text, start, options.reveal);
+  return { type: "plain-text", raw: text, text, ...offsetField(options, start), ...(runs ? { runs } : {}) };
+}
+
 /** Builds the block list for a Markdown token sequence. */
 export function buildMarkdownBlocks(
   tokens: readonly Token[] | undefined,
@@ -64,7 +69,7 @@ export function buildMarkdownBlocks(
     if (budgetExhausted(options)) {
       const remaining = rawContainer !== undefined ? rawContainer.slice(starts[index] ?? 0) : raw;
       if (options.work) options.work.truncated = true;
-      blocks.push({ type: "plain-text", raw: remaining, text: remaining, ...offsetField(options, tokenStart) });
+      blocks.push(plainTextBlock(remaining, tokenStart, options));
       break;
     }
     if (token.type === "paragraph") {
@@ -92,6 +97,7 @@ export function buildMarkdownBlocks(
       const html = renderMarkdownMathHtml(tex, true);
       blocks.push({
         type: "math",
+        enter: options.reveal?.some((r) => !r.continued && r.start < tokenStart + raw.length && r.end > tokenStart),
         raw,
         tex,
         ...offsetField(options, tokenStart),
@@ -102,6 +108,7 @@ export function buildMarkdownBlocks(
     if (token.type === "code" && isMarkdownMermaidFence(markdownCodeFenceLanguage(fields.lang))) {
       blocks.push({
         type: "mermaid",
+        enter: options.reveal?.some((r) => !r.continued && r.start < tokenStart + raw.length && r.end > tokenStart),
         raw,
         text: fields.text ?? "",
         ...offsetField(options, tokenStart),
@@ -112,9 +119,15 @@ export function buildMarkdownBlocks(
     if (token.type === "code") {
       const text = fields.text ?? "";
       const language = markdownCodeFenceLanguage(fields.lang);
+      // A short body can match the language in the opening fence.
+      const bodyStart = /^ {0,3}(?:`{3,}|~{3,})/u.test(raw) ? raw.indexOf("\n") + 1 : 0;
+      const contentStart = Math.max(bodyStart, raw.indexOf(text, bodyStart));
+      const revealed = textNodeWithReveal(text, text, tokenStart + contentStart, options.reveal);
       let highlighted: string | undefined;
       let highlightPending = false;
-      if (language !== undefined) {
+      // Active runs render escaped text, so highlighting now would discard
+      // the result. The next parse without runs restores the whole fence.
+      if (language !== undefined && !revealed.runs) {
         if (options.budget === undefined) {
           // Static/history parses keep the exact whole-block hljs output.
           highlighted = highlightMarkdownCodeFence(text, language);
@@ -131,9 +144,6 @@ export function buildMarkdownBlocks(
         }
       }
       const gutter = markdownCodeFenceGutter(text);
-      let contentStart = raw ? raw.indexOf(text) : 0;
-      if (contentStart < 0) contentStart = 0;
-      const revealed = text ? textNodeWithReveal(text, text, tokenStart + contentStart, options.reveal) : undefined;
       blocks.push({
         type: "code",
         raw,
@@ -144,7 +154,7 @@ export function buildMarkdownBlocks(
         ...(highlighted !== undefined ? { highlightedHtml: highlighted } : {}),
         ...(highlightPending ? { highlightPending: true } : {}),
         gutter,
-        ...(revealed?.runs ? { runs: revealed.runs } : {}),
+        ...(revealed.runs ? { runs: revealed.runs } : {}),
       });
       continue;
     }

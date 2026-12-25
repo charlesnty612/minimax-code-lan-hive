@@ -7,10 +7,10 @@ import { createWebuiSessionStore } from "../../src/client/application/session-st
 import { initialTurnStreamState } from "../../src/client/features/turn/contracts/turn-stream.js";
 import { WebuiReplyTranscript } from "../../src/client/features/reply-stream/ui/ReplyTranscript.public.js";
 import {
-  createReplyRevealAllocator,
-  ReplyRevealSpans,
+  projectReplyReveal,
   ReplyRevealText,
 } from "../../src/client/features/reply-stream/ui/ReplyStreamMarkdown.js";
+import { MarkdownStreamingText } from "../../src/client/features/markdown/ui/MarkdownDocument.public.js";
 import type { WebuiApplicationSessionState } from "../../src/client/application/state.js";
 
 function renderTranscript(overrides: Partial<WebuiApplicationSessionState>, props: Record<string, unknown> = {}) {
@@ -28,63 +28,32 @@ function renderTranscript(overrides: Partial<WebuiApplicationSessionState>, prop
   );
 }
 
-describe("reply reveal allocator", () => {
-  it("reveals each frame in bounded runs and never splits a surrogate pair", () => {
-    const allocator = createReplyRevealAllocator();
-    expect(allocator.report("k1", "x".repeat(20), true)).toEqual([
-      { start: 0, end: 20, slot: 0 },
-    ]);
-    allocator.commit();
-
-    expect(allocator.report("k1", "x".repeat(30), true)).toEqual([
-      { start: 20, end: 30, slot: 0 },
-    ]);
-    allocator.commit();
-
-    const emoji = "😀".repeat(25);
-    expect(allocator.report("k2", emoji, true)).toEqual([
-      { start: 0, end: 48, slot: 0 },
-      { start: 48, end: 50, slot: 1 },
-    ]);
-    allocator.commit();
-
-    // Inactive content (settled, interrupted, reduced motion) records its length
-    // without markers, so a later live frame starts after the shown text.
-    expect(allocator.report("k3", "x".repeat(10), false)).toEqual([]);
-    allocator.commit();
-    expect(allocator.report("k3", "x".repeat(12), true)).toEqual([
-      { start: 10, end: 12, slot: 0 },
-    ]);
+describe("live reply ranges", () => {
+  it("retains unfinished runs across appends and settles corrections without replay", () => {
+    const first = projectReplyReveal("", "新😀字", [], 0);
+    expect(first.map(({ start, end, slot }) => [start, end, slot])).toEqual([[0, 1, 0], [1, 3, 1], [3, 4, 2]]);
+    const next = projectReplyReveal("新😀字", "新😀字。", first, 90);
+    expect(next.slice(0, 3)).toEqual(first);
+    expect(next.at(-1)).toMatchObject({ start: 4, end: 5 });
+    expect(projectReplyReveal("新😀字。", "新😀字。", next, 800)).toEqual([]);
+    expect(projectReplyReveal("新😀字。", "修正后的回复", next, 100)).toEqual([]);
+    expect(projectReplyReveal("新😀字。", "新", next, 100)).toEqual([]);
   });
 
-  it("caps one frame at four runs across keys and commits overflow as settled text", () => {
-    const allocator = createReplyRevealAllocator();
-    const slots = ["k1", "k2", "k3", "k4", "k5"].map((key) => {
-      const ranges = allocator.report(key, "abcdefghij", true);
-      return ranges.map((range) => range.slot);
-    });
-    expect(slots).toEqual([[0], [1], [2], [3], []]);
-
-    allocator.commit();
-    // Over-budget text is committed as shown; only later growth is revealed.
-    expect(allocator.report("k5", "abcdefghij", true)).toEqual([]);
-    allocator.commit();
-    expect(allocator.report("k5", "abcdefghijX", true)).toEqual([
-      { start: 10, end: 11, slot: 0 },
-    ]);
-  });
-
-  it("is idempotent within one frame and skips replay for text present on mount", () => {
-    const allocator = createReplyRevealAllocator();
-    const first = allocator.report("d", "abc", true);
-    expect(allocator.report("d", "abc", true)).toEqual(first);
-    allocator.commit();
-
-    expect(allocator.report("detail", "already shown", true, { settledOnMount: true })).toEqual([]);
-    allocator.commit();
-    expect(allocator.report("detail", "already shown more", true)).toEqual([
-      { start: 13, end: 18, slot: 0 },
-    ]);
+  it("bounds bursts and keeps grapheme clusters together", () => {
+    const text = "a".repeat(500) + "👩‍💻".repeat(8);
+    const runs = projectReplyReveal("", text, [], 0);
+    expect(runs).toHaveLength(4);
+    expect(runs.at(-1)?.end).toBe(text.length);
+    expect(runs.map((r) => text.slice(r.start, r.end)).join("")).toBe(text.slice(-96));
+    let live = runs;
+    let before = text;
+    for (let i = 0; i < 50; i++) {
+      live = projectReplyReveal(before, before + "1234", live, i);
+      before += "1234";
+    }
+    expect(live).toHaveLength(48);
+    expect(live.at(-1)?.end).toBe(before.length);
   });
 
   it("renders revealed runs as markers and keeps overflow text intact", () => {
@@ -95,7 +64,7 @@ describe("reply reveal allocator", () => {
     expect(overflow).not.toContain("data-webui-reply-run");
 
     const partial = renderToStaticMarkup(
-      createElement(ReplyRevealSpans, {
+      createElement(MarkdownStreamingText, {
         text: "abcdefghij",
         ranges: [
           { start: 0, end: 4, slot: 0 },
@@ -174,5 +143,20 @@ describe("live reply transcript render", () => {
     expect(summary).toContain('data-webui-command-output="true"');
     expect(summary).toContain("压缩完成 · 保留 3 条");
     expect(summary).toContain('data-webui-transcript-sync="failed"');
+  });
+
+  it("anchors one retry under the last answer before a queued send", () => {
+    const html = renderTranscript({
+      stream: { ...initialTurnStreamState, phase: "idle" },
+      reply: { records: [] },
+      transcript: {
+        generation: 0, page: {}, loading: false,
+        retainedMessages: [{ id: "last-answer", answer: "retained", thinking: "" }],
+        queueSends: [{ itemId: "queued", content: "next", phase: "pending" }],
+        synchronization: { phase: "failed", error: "stale history" },
+      },
+    });
+    expect(html.match(/重试同步/gu)).toHaveLength(1);
+    expect(html).toMatch(/data-message-id="last-answer"[\s\S]*data-webui-sync-turn="last-answer"[\s\S]*data-webui-pending-queue-item="queued"/u);
   });
 });

@@ -1,11 +1,35 @@
 import { expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 
-import { attachJsonEvidence, configureFixture, openApp, startTurn, switchSession, test } from "./harness.mjs";
+import { attachJsonEvidence, configureFixture, emitAgentMessage, emitStream, openApp, startTurn, switchSession, test } from "./harness.mjs";
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (error) => console.error("BROWSER_PAGE_ERROR", error.stack ?? error.message));
   page.on("console", (message) => { if (message.type() === "error") console.error("BROWSER_CONSOLE_ERROR", message.text()); });
+});
+
+test("new answer parts and delivered cards enter once without replaying the earlier answer", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Deliver two parts");
+  const parts = [
+    { id: "thought", type: "thinking", content: "检查文件。" },
+    { id: "first", type: "text", content: "第一段。" },
+  ];
+  const update = () => emitAgentMessage(page, "A", { msg_id: "multiple", parts });
+  await update();
+  const body = page.locator('[data-webui-assistant-body="multiple"]');
+  const answers = body.locator('[data-webui-message-kind="assistant"]');
+  await expect(answers.first()).toHaveText("第一段。");
+  await expect(answers.first().locator("[data-webui-reply-reveal]")).toHaveCount(0);
+  parts.push({ id: "second", type: "text", content: '第二段。<deliver-assets><media src="/synthetic/sample.md" /></deliver-assets>' });
+  await update();
+  await expect(answers.last()).toHaveText("第二段。");
+  await expect(answers.last().locator("[data-webui-reply-reveal]").first()).toBeAttached();
+  await expect(answers.first().locator("[data-webui-reply-reveal]")).toHaveCount(0);
+  await expect(body.getByTestId("delivered-assets-list")).toHaveCSS("animation-name", "webui-markdown-reveal-fade");
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  await expect(body.getByTestId("delivered-assets-list")).toHaveCSS("animation-name", "none");
 });
 
 test("a goal update does not duplicate its persisted goal message", async ({ page }) => {
@@ -830,7 +854,7 @@ test("streaming text fades only newly appended content and settles visibly when 
         };
         requestAnimationFrame(tick);
       });
-    const spans = () => [...(bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]') ?? [])];
+    const spans = () => [...(bodyOf()?.querySelectorAll('[data-webui-reply-reveal]') ?? [])];
     const minOpacity = () => {
       const active = spans();
       return active.length === 0
@@ -886,7 +910,7 @@ test("streaming text fades only newly appended content and settles visibly when 
             oldParagraph === null || oldParagraph === undefined
               ? null
               : Number(getComputedStyle(oldParagraph).opacity),
-          oldTextSpans: oldParagraph?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+          oldTextSpans: oldParagraph?.querySelectorAll('[data-webui-reply-reveal]').length ?? 0,
         });
         if (performance.now() - markdownStart < 260) requestAnimationFrame(sample);
         else resolve();
@@ -898,7 +922,7 @@ test("streaming text fades only newly appended content and settles visibly when 
       strong: bodyOf()?.querySelector("strong")?.textContent ?? "",
       code: bodyOf()?.querySelector("code")?.textContent ?? "",
       codeBlock: bodyOf()?.querySelector(".webui-code-block")?.textContent ?? "",
-      spans: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+      spans: bodyOf()?.querySelectorAll('[data-webui-reply-reveal]').length ?? 0,
     };
 
     // Many small chunks must not leave one span per character behind.
@@ -920,10 +944,39 @@ test("streaming text fades only newly appended content and settles visibly when 
     );
     await waitFor(() => spans().length === 0, "bulk fade to clean up");
     const bulk = {
-      spans: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+      spans: bodyOf()?.querySelectorAll('[data-webui-reply-reveal]').length ?? 0,
       paragraphs: bodyOf()?.querySelectorAll(".webui-markdown p").length ?? 0,
       text: bodyOf()?.textContent ?? "",
     };
+
+    // After the preceding paragraphs freeze, sample the actual appended glyph,
+    // not a marker elsewhere in the answer. Append again during its fade.
+    const tailFrames = [];
+    const append = (msg_content) => frame({
+      type: "agent_message_chunk",
+      agent_message_chunk: { msg_id: "fade-live", msg_content },
+    });
+    append("雾色");
+    let appended = false;
+    await waitFor(() => {
+      const glyph = spans().find((span) => span.textContent.includes("雾"));
+      if (!glyph) return appended;
+      const style = getComputedStyle(glyph);
+      const opacity = Number(style.opacity);
+      tailFrames.push({
+        opacity,
+        shadow: style.textShadow,
+        visible: glyph.getBoundingClientRect().width > 0 && style.visibility === "visible",
+        continued: bodyOf().textContent.includes("雾色渐深"),
+        prefixReplayed: spans().some((span) => !"雾色渐深".includes(span.textContent)),
+      });
+      if (!appended && opacity > 0) {
+        append("渐深");
+        appended = true;
+      }
+      return false;
+    }, "tail reveal after a frozen prefix");
+    await waitFor(() => spans().length === 0, "tail fade to clean up");
 
     // Completion inside the fade window must show the last words immediately.
     frame({
@@ -947,7 +1000,7 @@ test("streaming text fades only newly appended content and settles visibly when 
     );
     await waitFor(() => spans().length === 0, "completion clears reveal spans");
     const completed = {
-      spans: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+      spans: bodyOf()?.querySelectorAll('[data-webui-reply-reveal]').length ?? 0,
       opacity: minOpacity(),
       text: bodyOf()?.textContent ?? "",
     };
@@ -957,6 +1010,7 @@ test("streaming text fades only newly appended content and settles visibly when 
       markdownFrames,
       markdown,
       maxActiveSpans,
+      tailFrames,
       bulk,
       completed,
       finalFrames,
@@ -986,18 +1040,79 @@ test("streaming text fades only newly appended content and settles visibly when 
   expect(result.markdownFrames.some((entry) => entry.opacity < 0.95)).toBe(true);
   // Repeated chunks keep a bounded number of reveal nodes and clean up to zero.
   expect(result.maxActiveSpans).toBeGreaterThan(0);
-  expect(result.maxActiveSpans).toBeLessThan(40);
+  expect(result.maxActiveSpans).toBeLessThanOrEqual(48);
   expect(result.bulk).toMatchObject({ spans: 0 });
   expect(result.bulk.text).toContain("批量分片 29：保持节点数量有界。");
+  expect(result.tailFrames.some(({ visible, opacity, shadow }) =>
+    visible && opacity > 0 && opacity < 1 && shadow !== "none")).toBe(true);
+  expect(result.tailFrames.some(({ continued, shadow, opacity }) =>
+    continued && opacity === 1 && shadow !== "none")).toBe(true);
+  expect(result.tailFrames.every(({ opacity, prefixReplayed }, i, frames) =>
+    !prefixReplayed && (i === 0 || opacity >= frames[i - 1].opacity))).toBe(true);
   // The final chunk lands with DONE and is fully visible; no reveal span lingers.
   expect(result.completed.text).toContain("最终一段完整显示。");
-  expect(result.finalFrames.some((entry) => entry.text.includes("最终一段完整显示。") && entry.opacity < 0.95)).toBe(true);
+  expect(result.finalFrames.some((entry) => entry.text.includes("最终一段完整显示。") && entry.opacity < 1)).toBe(false);
   await attachJsonEvidence("stream-fade-frames.json", {
     markdownFrames: result.markdownFrames,
+    tailFrames: result.tailFrames,
     maxActiveSpans: result.maxActiveSpans,
     markdown: result.markdown,
     completed: result.completed,
   });
+});
+
+test("streaming code glows during append and restores syntax highlighting at completion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Write a JavaScript example");
+  const append = (msg_content) => emitStream(page, "A", { dataJson: JSON.stringify({
+    type: "agent_message_chunk", agent_message_chunk: { msg_id: "code-live", msg_content },
+  }) });
+  const code = page.locator('[data-webui-assistant-body="code-live"] .webui-code-block code');
+  await append("Example:\n\n```js\nconst x = 1;");
+  await expect(code).toContainText("const x = 1;");
+  await append("\nconst y = x;");
+  const tail = code.locator("[data-webui-reply-reveal]").filter({ hasText: "y" });
+  await expect(tail).toHaveCSS("text-shadow", /rgba\(/u);
+  await append("\n```");
+  // While the provider pauses, the completed fence should already have its ink.
+  await expect(code.locator(".hljs-keyword")).toHaveText(["const", "const"]);
+  await expect(code.locator("[data-webui-reply-reveal]")).toHaveCount(0);
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  await expect(code).toHaveText("const x = 1;\nconst y = x;");
+  await expect(code.locator("[data-webui-reply-reveal]")).toHaveCount(0);
+});
+
+test("streaming tool output glows only for the appended text in an open disclosure", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openApp(page);
+  await startTurn(page, "A", "Read the sample");
+  const update = (tool_call_result_data) => emitAgentMessage(page, "A", {
+    msg_id: "tool-live",
+    tool_calls: [{ tool_name: "read", tool_call_id: "read-1", tool_call_status: 2,
+      tool_call_args: '{"file_path":"example.txt"}', tool_call_result_data }],
+  });
+  await update("first line");
+  const body = page.locator('[data-webui-assistant-body="tool-live"]');
+  const process = body.getByTestId("turn-process-trigger");
+  await expect(process).toBeVisible();
+  if (await process.getAttribute("aria-expanded") === "false") await process.click();
+  const group = body.locator(".activity-group-header");
+  await expect(group).toBeVisible();
+  if (await group.getAttribute("aria-expanded") === "false") await group.click();
+  const row = body.locator('[data-webui-tool-call="read"]');
+  await row.locator(".webui-tool-row-summary").click();
+  const output = row.locator("pre").filter({ hasText: "first line" });
+  await expect(output).toBeVisible();
+  const runs = output.locator("[data-webui-reply-reveal]");
+  await expect(runs).toHaveCount(0);
+  await update("first line\nsecond line");
+  await expect(output).toContainText("second line");
+  await expect(runs.first()).toHaveCSS("text-shadow", /rgba\(/u);
+  expect((await runs.allTextContents()).join("").trim()).toBe("second line");
+  await emitStream(page, "A", { dataJson: "[DONE]" });
+  await expect(output).toContainText("second line");
+  await expect(runs).toHaveCount(0);
 });
 
 test("streaming text skips the fade under reduced motion", async ({ page }) => {
@@ -1036,18 +1151,18 @@ test("streaming text skips the fade under reduced motion", async ({ page }) => {
       () => bodyOf()?.textContent?.includes("减少动效下新文字立即完整显示。"),
       "reduced motion chunk",
     );
-    const active = [...(bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]') ?? [])];
+    const active = [...(bodyOf()?.querySelectorAll('[data-webui-reply-reveal]') ?? [])];
     const durations = active.map((span) => getComputedStyle(span).animationDuration);
     const opacities = active.map((span) => Number(getComputedStyle(span).opacity));
     await waitFor(
-      () => (bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0) === 0,
+      () => (bodyOf()?.querySelectorAll('[data-webui-reply-reveal]').length ?? 0) === 0,
       "reduced motion cleanup",
     );
     return {
       durationSeconds: durations.map((value) => Number.parseFloat(value)),
       opacities,
       text: bodyOf()?.textContent ?? "",
-      spans: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+      spans: bodyOf()?.querySelectorAll('[data-webui-reply-reveal]').length ?? 0,
     };
   });
 
@@ -1101,15 +1216,15 @@ test("interrupted streaming reveals all streamed text without a lingering fade",
       () => bodyOf()?.textContent?.includes("中断前的最后一段文字。"),
       "second chunk",
     );
-    const activeBefore = bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0;
+    const activeBefore = bodyOf()?.querySelectorAll('[data-webui-reply-reveal]').length ?? 0;
     frame({ type: "session.error", error: { message: "synthetic interruption" } });
     await waitFor(
-      () => (bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 1) === 0,
+      () => (bodyOf()?.querySelectorAll('[data-webui-reply-reveal]').length ?? 1) === 0,
       "interruption clears reveal spans",
     );
     return {
       activeBefore,
-      activeAfter: bodyOf()?.querySelectorAll('[data-webui-markdown-stream="new"]').length ?? 0,
+      activeAfter: bodyOf()?.querySelectorAll('[data-webui-reply-reveal]').length ?? 0,
       text: bodyOf()?.textContent ?? "",
       opacity: Number(getComputedStyle(bodyOf()).opacity),
     };
@@ -1132,8 +1247,14 @@ test("ordered streamed thinking and quick asset reply stay soft across completio
     window.__fadeSamples = [];
     const sample = () => {
       const body = document.querySelector('[data-webui-assistant-body="synthetic-fade"]');
-      const spans = [...(body?.querySelectorAll('[data-webui-markdown-stream="new"]') ?? [])];
-      window.__fadeSamples.push({ text: body?.textContent ?? "", opacity: spans.length ? Math.min(...spans.map((el) => Number(getComputedStyle(el).opacity))) : 1, thinking: spans.some((el) => Boolean(el.closest('[data-webui-thinking-block]'))), fileFading: spans.some((el) => el.textContent?.includes("report.md") && Number(getComputedStyle(el).opacity) < 0.95) });
+      const spans = [...(body?.querySelectorAll('[data-webui-reply-reveal]') ?? [])];
+      window.__fadeSamples.push({
+        text: body?.textContent ?? "",
+        opacity: spans.length ? Math.min(...spans.map((el) => Number(getComputedStyle(el).opacity))) : 1,
+        thinking: spans.some((el) => Boolean(el.closest('[data-webui-thinking-block]'))),
+        fileFading: spans.some((el) => (el.closest("code, a") ?? el).textContent.includes("report.md") &&
+          Number(getComputedStyle(el).opacity) < 0.95),
+      });
       if (window.__fadeSamples.length < 400) requestAnimationFrame(sample);
     };
     requestAnimationFrame(sample);
@@ -1146,13 +1267,13 @@ test("ordered streamed thinking and quick asset reply stay soft across completio
   const thinking = body.locator('[data-webui-thinking-block]').first();
   await thinking.locator('[data-webui-thinking]').click();
   await thinking.locator('[data-webui-thinking]').click();
-  await expect(thinking.locator('[data-webui-markdown-stream="new"]')).toHaveCount(0);
+  await expect(thinking.locator('[data-webui-reply-reveal]')).toHaveCount(0);
   await page.evaluate(async () => {
     window.__fadeEmit({ msg_id: "synthetic-fade", thinking_content: "先分析问题。", parts: [{ id: "reason", type: "thinking", content: "先分析问题。" }, { id: "reply", type: "text", content: "完成" }] });
     await new Promise((resolve, reject) => {
       const started = performance.now();
       const capture = () => {
-        const span = document.querySelector('[data-webui-assistant-body="synthetic-fade"] [data-webui-message-kind="assistant"] [data-webui-markdown-stream="new"]');
+        const span = document.querySelector('[data-webui-assistant-body="synthetic-fade"] [data-webui-message-kind="assistant"] [data-webui-reply-reveal]');
         const animation = span?.getAnimations()[0];
         if (animation) { animation.pause(); animation.currentTime = 50; return resolve(); }
         if (performance.now() - started > 1000) return reject(new Error("answer reveal did not start"));
@@ -1163,8 +1284,8 @@ test("ordered streamed thinking and quick asset reply stay soft across completio
   });
   const answer = body.locator('[data-webui-message-kind="assistant"]').last();
   const early = await answer.screenshot({ animations: "allow" });
-  await page.evaluate(() => document.querySelector('[data-webui-assistant-body="synthetic-fade"] [data-webui-message-kind="assistant"] [data-webui-markdown-stream="new"]')?.getAnimations()[0]?.play());
-  await page.waitForTimeout(240);
+  await page.evaluate(() => document.querySelector('[data-webui-assistant-body="synthetic-fade"] [data-webui-message-kind="assistant"] [data-webui-reply-reveal]')?.getAnimations()[0]?.play());
+  await expect(answer.locator("[data-webui-reply-reveal]")).toHaveCount(0);
   const settled = await answer.screenshot({ animations: "allow" });
   const earlyPath = test.info().outputPath("answer-early.png");
   const settledPath = test.info().outputPath("answer-settled.png");
@@ -1217,7 +1338,7 @@ test("returning to an active session does not replay old text", async ({ page })
   await page.evaluate(() => {
     window.__replayed = false;
     const observer = new MutationObserver(() => {
-      if (document.querySelector('[data-webui-assistant-body="switch-fade"] [data-webui-markdown-stream="new"]')) window.__replayed = true;
+      if (document.querySelector('[data-webui-assistant-body="switch-fade"] [data-webui-reply-reveal]')) window.__replayed = true;
     });
     observer.observe(document.body, { childList: true, subtree: true });
     window.__fadeObserver = observer;
@@ -1231,7 +1352,7 @@ test("returning to an active session does not replay old text", async ({ page })
     return await new Promise((resolve) => {
       const started = performance.now();
       const sample = () => {
-        const span = document.querySelector('[data-webui-assistant-body="switch-fade"] [data-webui-markdown-stream="new"]');
+        const span = document.querySelector('[data-webui-assistant-body="switch-fade"] [data-webui-reply-reveal]');
         if (span && Number(getComputedStyle(span).opacity) < 0.95) return resolve(true);
         if (performance.now() - started > 1000) return resolve(false);
         requestAnimationFrame(sample);
@@ -1244,17 +1365,19 @@ test("returning to an active session does not replay old text", async ({ page })
 });
 
 test("stop control settles an active reveal without replay", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await openApp(page);
   await startTurn(page, "A", "Stop a synthetic stream");
   await page.evaluate(() => window.__fixture.emitStream("A", { dataJson: JSON.stringify({ type: "agent_message_chunk", agent_message_chunk: { msg_id: "stop-fade", msg_content: "停止前的合成文字。" } }) }));
   const body = page.locator('[data-webui-assistant-body="stop-fade"]');
   await expect(body).toContainText("停止前的合成文字。");
+  await expect(body.locator("[data-webui-reply-reveal]").first()).toBeAttached();
   await page.getByRole("button", { name: "停止", exact: true }).click();
   await expect(body).toContainText("停止前的合成文字。");
-  await expect(body.locator('[data-webui-markdown-stream="new"]')).toHaveCount(0);
+  await expect(body.locator('[data-webui-reply-reveal]')).toHaveCount(0);
 });
 
-test("first answer arriving with DONE fades after thinking", async ({ page }) => {
+test("first answer arriving with DONE settles immediately after thinking", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await openApp(page);
   await startTurn(page, "A", "Quick synthetic answer");
@@ -1266,7 +1389,7 @@ test("first answer arriving with DONE fades after thinking", async ({ page }) =>
     return await new Promise((resolve) => {
       const started = performance.now();
       const sample = () => {
-        const span = document.querySelector('[data-webui-assistant-body="quick-first"] [data-webui-message-kind="assistant"] [data-webui-markdown-stream="new"]');
+        const span = document.querySelector('[data-webui-assistant-body="quick-first"] [data-webui-message-kind="assistant"] [data-webui-reply-reveal]');
         if (span && Number(getComputedStyle(span).opacity) < 0.95) return resolve(true);
         if (performance.now() - started > 800) return resolve(false);
         requestAnimationFrame(sample);
@@ -1274,7 +1397,7 @@ test("first answer arriving with DONE fades after thinking", async ({ page }) =>
       requestAnimationFrame(sample);
     });
   });
-  expect(faded).toBe(true);
+  expect(faded).toBe(false);
   await expect(page.locator('[data-webui-assistant-body="quick-first"]')).toContainText("完成短句。");
 });
 
@@ -1304,7 +1427,8 @@ test("rapid asset completion never fades earlier answer text again", async ({ pa
       const answer = body?.querySelector('[data-webui-message-kind="assistant"]');
       const walker = answer && document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
       let textNode;
-      while (walker && (textNode = walker.nextNode()) && !textNode.textContent.includes("完成")) {}
+      // The two glyphs may be separate runs. Track the first through every append.
+      while (walker && (textNode = walker.nextNode()) && !textNode.textContent.includes("完")) {}
       let opacity = 1;
       for (let el = textNode?.parentElement; el && el !== answer; el = el.parentElement) opacity *= Number(getComputedStyle(el).opacity);
       window.__rapidSamples.push({ t: performance.now() - start, text: answer?.textContent ?? "", opacity: textNode ? opacity : null });
@@ -1322,6 +1446,7 @@ test("rapid asset completion never fades earlier answer text again", async ({ pa
   await attachJsonEvidence("rapid-no-replay.json", samples);
   const observed = samples.filter((sample) => sample.opacity !== null);
   expect(observed.length).toBeGreaterThan(5);
+  expect(observed.some(({ opacity }) => opacity > 0 && opacity < 1)).toBe(true);
   expect(observed.every((sample, index) => index === 0 || sample.opacity + 0.03 >= observed[index - 1].opacity)).toBe(true);
   expect(samples.every((sample) => !sample.text.includes("<deliver-assets") && !sample.text.includes("<media"))).toBe(true);
   await expect(page.locator('[data-webui-assistant-body="rapid-no-replay"]').getByTestId("delivered-assets-list")).toBeVisible();
