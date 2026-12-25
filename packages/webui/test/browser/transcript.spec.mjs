@@ -8,6 +8,40 @@ test.beforeEach(async ({ page }) => {
   page.on("console", (message) => { if (message.type() === "error") console.error("BROWSER_CONSOLE_ERROR", message.text()); });
 });
 
+test("thinking shares the terminal and file activity layout without a separate panel", async ({ page }) => {
+  await openApp(page, "#session=A");
+  await startTurn(page, "A", "Inspect the page");
+  await emitAgentMessage(page, "A", {
+    msg_id: "mixed-activity",
+    parts: [
+      { id: "terminal", type: "tool_call", tool_call: { tool_name: "bash", tool_call_id: "term", tool_call_status: 2, tool_call_args: "{}" } },
+      { id: "file", type: "tool_call", tool_call: { tool_name: "read", tool_call_id: "read", tool_call_status: 2, tool_call_args: '{"file_path":"example.html"}' } },
+      { id: "reasoning", type: "thinking", content: "正在检查动画的运动轨迹和页面布局。\n\n".repeat(12) },
+    ],
+  });
+  const group = page.locator('[data-webui-assistant-body="mixed-activity"] .activity-group-items');
+  const thinking = group.locator("[data-webui-thinking-block]");
+  await expect(thinking).toBeVisible();
+  await expect(thinking.getByRole("button")).toHaveCount(0);
+  const rows = await group.locator(".webui-tool-row-summary").evaluateAll((nodes) => nodes.map((row) => {
+    const label = row.querySelector(".webui-tool-label");
+    const style = getComputedStyle(label);
+    return {
+      icon: row.querySelector(".webui-tool-icon").getBoundingClientRect().left,
+      label: label.getBoundingClientRect().left,
+      height: row.getBoundingClientRect().height,
+      font: style.fontSize,
+      color: style.color,
+    };
+  }));
+  expect(rows).toHaveLength(3);
+  expect(rows[2]).toEqual(rows[1]);
+  expect(rows[2]).toEqual(rows[0]);
+  await expect(thinking).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(thinking).toHaveCSS("border-top-width", "0px");
+  await group.screenshot({ path: test.info().outputPath("mixed-activity.png") });
+});
+
 test("new answer parts and delivered cards enter once without replaying the earlier answer", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await openApp(page);

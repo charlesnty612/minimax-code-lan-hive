@@ -475,9 +475,9 @@ function ReplyThinkingBlockView({
   if (!hasText) return null;
   return (
     <section className="webui-thinking-block" data-webui-thinking-block="true">
-      <div className="webui-thinking-detail-heading">
+      <div className="webui-tool-row-summary">
         <span className="webui-tool-icon webui-tool-icon--thinking" aria-hidden="true"><ReplyToolIcon category="thinking" /></span>
-        <span>{summaryLabel}</span>
+        <span className="webui-tool-label">{summaryLabel}</span>
         {!active && durationMs !== undefined && durationMs > 0 ? (
           <span className="webui-thinking-elapsed">{Math.max(1, Math.floor(durationMs / 1000))}s</span>
         ) : null}

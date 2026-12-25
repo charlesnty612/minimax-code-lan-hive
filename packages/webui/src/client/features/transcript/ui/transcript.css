@@ -245,14 +245,8 @@
     min-width: 0;
   }
 
-  .webui-thinking-block {
-    min-width: 0;
-    border: 1px solid var(--border_light);
-    border-radius: var(--radius_12);
-    background: var(--bg_default_secondary);
-    padding: var(--spacing_12) var(--spacing_16);
-  }
-  .webui-tool-row-summary:hover {
+  button.webui-tool-row-summary { cursor: pointer; }
+  button.webui-tool-row-summary:hover {
     color: var(--text_default_secondary);
   }
 
@@ -345,18 +339,11 @@
     line-height: var(--line_height_22);
   }
   .webui-turn-live-activity-copy { color: var(--text_default_secondary); }
-  .webui-thinking-detail-heading {
-    display: flex;
-    min-height: 20px;
-    align-items: center;
-    gap: var(--spacing_8);
-    margin-bottom: var(--spacing_8);
-    color: var(--text_default_tertiary);
-    font-size: var(--size_14);
-    line-height: var(--line_height_20);
-  }
   .webui-thinking-detail-content {
-    max-height: min(224px, 32dvh);
+    /* Align the text with the activity label after the icon and gap. */
+    margin-inline-start: var(--spacing_24);
+    margin-top: var(--spacing_4);
+    max-height: min(220px, 32dvh);
     overflow: auto;
     overscroll-behavior-y: contain;
     overflow-anchor: none;
@@ -364,7 +351,7 @@
     scrollbar-width: thin;
   }
   .webui-thinking-detail-content[data-webui-thinking-scroll="live"] {
-    height: min(224px, 32dvh);
+    height: min(220px, 32dvh);
   }
   .webui-thinking-detail { display: flow-root; }
   .webui-thinking-detail .webui-markdown {
@@ -385,7 +372,8 @@
   .webui-tool-list {
     min-width: 0;
   }
-  .webui-tool-row {
+  .webui-tool-row,
+  .webui-thinking-block {
     min-width: 0;
     color: var(--text_default_tertiary);
     font-size: var(--size_14);
@@ -396,7 +384,6 @@
     min-width: 0;
     width: fit-content;
     max-width: 80%;
-    cursor: pointer;
     align-items: center;
     gap: var(--spacing_8);
     color: var(--text_default_tertiary);
