@@ -4,7 +4,7 @@
 
 import type { WebuiSessionStore } from "../../../application/session-store.js";
 import type { WebuiTranscriptHistoryOwner } from "../../../conversation/transcript-history.js";
-import { isTurnStreamLive } from "../../turn/contracts/turn-stream.js";
+import { isTurnStreamLive, type TurnStreamState } from "../../turn/contracts/turn-stream.js";
 import type { WebuiClientMessagePage } from "../../transcript/contracts/message-view.js";
 import {
   REPLY_BURST_FRAME_LIMIT,
@@ -28,7 +28,8 @@ export interface ReplySettlementOwner {
 }
 
 interface SettlementAttempt {
-  stream?: unknown;
+  stream?: TurnStreamState;
+  records?: readonly ReplyObservedRecord[];
   page?: WebuiClientMessagePage;
   reads: number;
   inFlight: boolean;
@@ -114,13 +115,20 @@ export function createReplySettlementOwner(deps: {
           const { stream, transcript } = session;
           const records = session.reply.records;
           let retained = transcript.retainedMessages ?? [];
-          const streamChanged = attempt.stream !== stream;
+          const recordsChanged = attempt.records !== records;
           const pageChanged = attempt.page !== transcript.page;
-          if (streamChanged || pageChanged) {
-            const previousReplacement = (attempt.stream as { historyReplacement?: number } | undefined)?.historyReplacement;
-            if (stream.historyReplacement !== undefined && stream.historyReplacement !== previousReplacement) retained = [];
+          const replaced = stream.historyReplacement !== undefined &&
+            stream.historyReplacement !== attempt.stream?.historyReplacement;
+          if (stream !== attempt.stream && !isTurnStreamLive(stream.phase)) attempt.reads = 0;
+          attempt.stream = stream;
+          if (recordsChanged || pageChanged || replaced) {
+            if (replaced) retained = [];
             const byId = new Map(retained.map((message) => [message.id, message]));
-            if (streamChanged && stream.messageSource !== "history") for (const message of records) {
+            // Turn state can advance before the reply frame commits. Only a
+            // changed record observes new content. The reducer preserves the
+            // positions and identities of untouched history seeds.
+            if (recordsChanged && stream.messageSource !== "history") for (const [index, message] of records.entries()) {
+              if (attempt.records?.[index] === message) continue;
               // Goal-event bubbles are transient projections, not durable message identities.
               if (message.isGoal && message.id.startsWith("thread-goal-")) continue;
               byId.set(message.id, message);
@@ -132,9 +140,8 @@ export function createReplySettlementOwner(deps: {
             });
             if (next.length !== retained.length || next.some((message, index) => message !== retained[index]))
               retained = next;
-            attempt.stream = stream;
+            attempt.records = records;
             attempt.page = transcript.page;
-            if (streamChanged && !isTurnStreamLive(stream.phase)) attempt.reads = 0;
           }
           const activeIds = isTurnStreamLive(stream.phase)
             ? new Set(records.map((message) => message.id))
@@ -220,7 +227,13 @@ export function createReplySettlementOwner(deps: {
     invalidate: (sessionId, options) => {
       releaseSession(sessionId);
       const current = store.readSession(sessionId);
-      attempts.set(sessionId, { stream: current.stream, page: current.transcript.page, reads: 0, inFlight: false });
+      attempts.set(sessionId, {
+        stream: current.stream,
+        records: current.reply.records,
+        page: current.transcript.page,
+        reads: 0,
+        inFlight: false,
+      });
       store.updateSession(sessionId, (current) => ({
         ...current,
         transcript: {

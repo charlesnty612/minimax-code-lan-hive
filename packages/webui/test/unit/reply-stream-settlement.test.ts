@@ -47,6 +47,53 @@ function makeOwner(page: WebuiClientMessagePage = {}) {
 }
 
 describe("reply settlement owner", () => {
+  it("samples a delayed reply commit after the stream and page have already settled", async () => {
+    const harness = makeOwner({ messages: [{ msgId: "m1", role: "assistant", msgContent: "live" }] });
+    harness.owner.start();
+    expect(harness.synchronizeCalls()).toBe(0);
+    harness.store.updateSession("s1", (current) => ({
+      ...current,
+      reply: { records: [{ id: "m1", answer: "live tail", thinking: "" }] },
+    }));
+    await flush();
+    const session = harness.store.readSession("s1");
+    expect(session.transcript.retainedMessages).toEqual(session.reply.records);
+    expect(session.transcript.synchronization?.phase).toBe("pending");
+    expect(harness.synchronizeCalls()).toBe(1);
+    expect(harness.timers[0]?.delayMs).toBe(700);
+    harness.owner.dispose();
+  });
+
+  it("does not revive invalidated or replaced content across separate stream and reply writes", async () => {
+    const { store, owner, timers, synchronizeCalls } = makeOwner();
+    owner.start();
+    owner.invalidate("s1");
+    store.updateSession("s1", (current) => ({ ...current, stream: { ...current.stream } }));
+    expect(store.readSession("s1").transcript.retainedMessages).toEqual([]);
+    store.updateSession("s1", (current) => ({
+      ...current,
+      stream: { ...current.stream, messageSource: "history", historyReplacement: 1 },
+    }));
+    store.updateSession("s1", (current) => ({
+      ...current,
+      reply: { records: [{ id: "seed", answer: "from history", thinking: "" }] },
+    }));
+    store.updateSession("s1", (current) => ({
+      ...current,
+      stream: { ...current.stream, messageSource: "stream", phase: "streaming" },
+    }));
+    const fresh = { id: "fresh", answer: "new", thinking: "" };
+    store.updateSession("s1", (current) => ({
+      ...current,
+      reply: { records: [...current.reply.records, fresh] },
+    }));
+    await flush();
+    expect(store.readSession("s1").transcript.retainedMessages).toEqual([fresh]);
+    expect(synchronizeCalls()).toBe(1);
+    expect(timers).toEqual([]);
+    owner.dispose();
+  });
+
   it("keeps an observed reply until durable history covers it, then clears it", async () => {
     const harness = makeOwner();
     harness.owner.start();
@@ -123,6 +170,16 @@ describe("reply settlement owner", () => {
     expect(session.transcript.synchronization?.phase).toBe("failed");
     expect(session.transcript.synchronization?.error).toBeDefined();
     expect(harness.timers[0]?.delayMs).toBe(5000);
+
+    const retry = harness.timers[0];
+    harness.store.updateSession("s1", (current) => ({
+      ...current,
+      reply: { records: [{ id: "m1", answer: "updated", thinking: "" }] },
+    }));
+    session = harness.store.readSession("s1");
+    expect(session.transcript.retainedMessages).toEqual(session.reply.records);
+    expect(session.transcript.synchronization?.phase).toBe("failed");
+    expect(harness.timers[0]).toBe(retry);
 
     harness.owner.retry("s1");
     await flush();

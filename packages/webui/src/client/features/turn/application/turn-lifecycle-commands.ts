@@ -19,10 +19,7 @@ export function createWebuiTurnLifecycleCommands(
   const { setStream, setReply, setSending } = targets;
   return {
     resetStreamForTurn: () => {
-      // Clear the reply slice first: the settlement owner watches stream
-      // identity and retains observed records when it changes, so resetting the
-      // stream before clearing would make it re-retain the previous turn's
-      // records from the not-yet-cleared reply slice.
+      // Start the new stream with an empty reply snapshot.
       setReply(() => ({ records: [] }));
       setStream(() => ({
         ...initialTurnStreamState,
