@@ -54,6 +54,9 @@ for (const scenario of ["ordinary", "nested", "missing"]) {
     await emitAgentMessage(page, "A", { msg_id: "msg-user-settlement", msg_content: prompt });
     await emitAgentMessage(page, "A", { msg_id: "assistant-settlement", msg_content: "Tool completed.", tool_calls: liveTools });
     await expect(assistantBody(page, "assistant-settlement")).toContainText("Tool completed.");
+    const group = assistantBody(page, "assistant-settlement").locator(".activity-group-header");
+    await expect(group).toBeVisible();
+    if (await group.getAttribute("aria-expanded") === "false") await group.click();
     await expect(page.locator('[data-webui-tool-call="read"]')).toBeVisible();
     await expect(page.locator('[data-webui-tool-call="read"]')).toHaveAttribute("data-webui-tool-status", "completed");
     const user = { msgId: "msg-user-settlement", role: "user", msgContent: prompt };
@@ -63,25 +66,18 @@ for (const scenario of ["ordinary", "nested", "missing"]) {
     const readsBefore = await requestCount(page, "getMessages");
     await emitStream(page, "A", { dataJson: "[DONE]" });
     await expect.poll(() => requestCount(page, "getMessages")).toBeGreaterThan(readsBefore);
-    const transcript = page.locator('[data-webui-transcript="A"]');
     if (scenario === "missing") {
-      const retry = page.getByRole("button", { name: "重试同步" });
-      await expect(retry).toBeVisible({ timeout: 12000 });
-      await expect(assistantBody(page, "assistant-settlement")).toContainText("Tool completed.");
-      await stageHistory(page, [user, assistant]);
-      await retry.click();
-      await expect(retry).toHaveCount(0);
-      await expect(transcript).not.toHaveAttribute("data-webui-transcript-synchronization", /pending|failed/u);
-      await expect(assistantBody(page, "assistant-settlement")).toContainText("Tool completed.");
-    } else {
-      await expect(transcript).not.toHaveAttribute("data-webui-transcript-synchronization", /pending|failed/u, { timeout: 12000 });
-      // A false mismatch exhausts four reads in about 2.1 seconds; observe
-      // beyond that point instead of accepting a transient cleared state.
-      await page.waitForTimeout(3000);
-      await expect(transcript).not.toHaveAttribute("data-webui-transcript-synchronization", /pending|failed/u);
+      await expect.poll(() => requestCount(page, "getMessages"), { timeout: 12_000 }).toBeGreaterThanOrEqual(readsBefore + 5);
       await expect(page.getByRole("button", { name: "重试同步" })).toHaveCount(0);
       await expect(assistantBody(page, "assistant-settlement")).toContainText("Tool completed.");
+      const reads = await requestCount(page, "getMessages");
+      await stageHistory(page, [user, assistant]);
+      await expect.poll(() => requestCount(page, "getMessages"), { timeout: 7_000 }).toBeGreaterThan(reads);
     }
+    const settledReads = await requestCount(page, "getMessages");
+    await page.waitForTimeout(3000);
+    expect(await requestCount(page, "getMessages")).toBe(settledReads);
+    await expect(assistantBody(page, "assistant-settlement")).toContainText("Tool completed.");
   });
 }
 

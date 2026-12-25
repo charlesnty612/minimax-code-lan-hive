@@ -72,7 +72,6 @@ describe("application-owned content synchronization", () => {
     expect(f.view().messages.map((message) => message.msgContent)).toEqual(["AAAA"]);
     f.write("next reply", "streaming", "next");
     expect(f.view().messages.map((message) => message.msgContent)).toEqual(["AAAA", "next reply"]);
-    expect(f.store.readSession("S").transcript.synchronization?.phase).toBe("pending");
     f.dispose();
     expect(f.timers.size).toBe(0);
   });
@@ -86,12 +85,11 @@ describe("application-owned content synchronization", () => {
     await f.flush();
     expect(f.store.getSelectedSessionId()).toBe("other");
     expect(f.store.readSession("S").transcript.retainedMessages).toEqual([]);
-    expect(f.store.readSession("S").transcript.synchronization).toBeUndefined();
     expect(f.view().messages.map((message) => message.msgId)).toEqual(["reply"]);
     f.dispose();
   });
 
-  it("bounds fast retries, preserves content during slow reconciliation, and permits explicit recovery", async () => {
+  it("bounds fast retries, preserves content during slow reconciliation, and hands off automatically", async () => {
     const f = fixture();
     f.write("keep me", "done");
     for (let index = 0; index < 4; index += 1) {
@@ -101,14 +99,17 @@ describe("application-owned content synchronization", () => {
       const timer = [...f.timers][0];
       if (timer && index < 3) { f.timers.delete(timer); timer(); }
     }
-    expect(f.store.readSession("S").transcript.synchronization?.phase).toBe("failed");
     expect(f.timers.size).toBe(1);
     expect(f.view().messages[0]?.msgContent).toBe("keep me");
-    f.owner.retry("S");
+    const retry = [...f.timers][0]!;
+    f.timers.delete(retry);
+    retry();
     expect(f.reads).toHaveLength(5);
     f.reads[4]!({ messages: [{ msgId: "reply", msgContent: "keep me", role: "assistant" }] });
     await f.flush();
-    expect(f.store.readSession("S").transcript.synchronization).toBeUndefined();
+    expect(f.timers.size).toBe(0);
+    expect(f.store.readSession("S").transcript.retainedMessages).toEqual([]);
+    expect(f.view().messages.map((message) => message.msgContent)).toEqual(["keep me"]);
     f.dispose();
   });
 
@@ -157,7 +158,6 @@ describe("application-owned content synchronization", () => {
     f.reads[0]!({ messages: [{ msgId: "reply", role: "assistant", msgContent: "invalidated by overflow" }] });
     await f.flush();
     expect(f.view().messages.map((message) => message.msgContent)).toEqual(["Replacement history"]);
-    expect(f.store.readSession("S").transcript.synchronization).toBeUndefined();
     f.dispose();
   });
 

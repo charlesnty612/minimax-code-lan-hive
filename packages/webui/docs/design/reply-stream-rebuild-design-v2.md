@@ -206,7 +206,7 @@ The reply store commits every character immediately. Animation is a presentation
 - `webui-markdown-reveal-glow` starts successive glyphs up to 22 ms apart. Bursts shorten the spacing of pending glyphs to keep the lead within 420 ms. Visible glyphs keep their start times. Opacity rises from zero to full in 144 ms. A stationary blue-violet shadow and tint fade to the inherited text style over 480 ms. The animation runs once and keeps the glyph geometry fixed.
 - Markdown offsets are absolute throughout the incremental window. A block containing an active range stays in the tail. A surviving span keeps its key, and a replacement span resumes at the elapsed time of the original append. Tool text uses the same span renderer. A code fence restores highlighting after the live runs finish.
 - Disclosure changes, history loads and session restoration are not appends. Math, Mermaid and delivered assets use a separate whole-block entrance. Text never fades at both parent and child levels.
-- History reconciliation observes committed reply records independently of turn state. A failed synchronization appears once after the last assistant turn, before any queued user send, with a retry action. With no assistant turn, it follows the final row or appears in the empty transcript.
+- History reconciliation observes committed reply records independently of turn state. While history lags, the client retains the observed content and refreshes history in the background. A mismatch does not create a user-facing failure or require a manual retry.
 
 ---
 

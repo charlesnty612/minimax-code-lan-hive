@@ -127,7 +127,7 @@ describe("live reply transcript render", () => {
     expect(html).toContain("queued message");
   });
 
-  it("reports compaction progress and a synchronization failure", () => {
+  it("reports compaction progress and its result", () => {
     const compaction = renderTranscript(
       {
         stream: { ...initialTurnStreamState, phase: "waiting" },
@@ -136,14 +136,11 @@ describe("live reply transcript render", () => {
           generation: 0,
           page: {},
           loading: false,
-          synchronization: { phase: "failed", error: "stale history" },
         },
       },
       { compactionRunning: true },
     );
     expect(compaction).toContain('data-webui-command-running="true"');
-    expect(compaction).toContain('data-webui-transcript-synchronization="failed"');
-    expect(compaction).toContain("回复内容已保留，历史记录尚未同步。");
 
     const summary = renderTranscript(
       {
@@ -153,7 +150,6 @@ describe("live reply transcript render", () => {
           page: {},
           loading: false,
           retainedMessages: [{ id: "m1", answer: "live", thinking: "" }],
-          synchronization: { phase: "failed", error: "stale history" },
         },
       },
       { compactionOutput: "压缩完成\n保留 3 条" },
@@ -161,10 +157,9 @@ describe("live reply transcript render", () => {
     expect(summary).toContain('data-webui-compaction-result="true"');
     expect(summary).toContain('data-webui-command-output="true"');
     expect(summary).toContain("压缩完成 · 保留 3 条");
-    expect(summary).toContain('data-webui-transcript-sync="failed"');
   });
 
-  it("anchors one retry under the last answer before a queued send", () => {
+  it("keeps the retained answer before a queued send without a sync warning", () => {
     const html = renderTranscript({
       stream: { ...initialTurnStreamState, phase: "idle" },
       reply: { records: [] },
@@ -172,10 +167,10 @@ describe("live reply transcript render", () => {
         generation: 0, page: {}, loading: false,
         retainedMessages: [{ id: "last-answer", answer: "retained", thinking: "" }],
         queueSends: [{ itemId: "queued", content: "next", phase: "pending" }],
-        synchronization: { phase: "failed", error: "stale history" },
       },
     });
-    expect(html.match(/重试同步/gu)).toHaveLength(1);
-    expect(html).toMatch(/data-message-id="last-answer"[\s\S]*data-webui-sync-turn="last-answer"[\s\S]*data-webui-pending-queue-item="queued"/u);
+    expect(html).not.toContain("重试同步");
+    expect(html).not.toContain("历史记录尚未同步");
+    expect(html).toMatch(/data-message-id="last-answer"[\s\S]*data-webui-pending-queue-item="queued"/u);
   });
 });

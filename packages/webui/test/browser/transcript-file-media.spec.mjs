@@ -16,13 +16,13 @@
 import { expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-import { configureFixture, emitAgentMessage, emitStream, liveIndicator, openApp, startTurn, test } from "./harness.mjs";
+import { configureFixture, emitAgentMessage, emitStream, liveIndicator, openApp, requestCount, startTurn, test } from "./harness.mjs";
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#e05252"/></svg>';
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC", "base64");
 
 for (const theme of ["light", "dark"]) {
-test(`a different equal-length history reply keeps observed media and offers synchronization recovery (${theme})`, async ({ page }) => {
+test(`a different equal-length history reply keeps observed media without a sync warning (${theme})`, async ({ page }) => {
   await page.addInitScript((theme) => window.localStorage.setItem("webui-theme", theme), theme);
   await page.route("**/workspace-file**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: SVG }));
   await openApp(page, "#session=A");
@@ -33,33 +33,16 @@ test(`a different equal-length history reply keeps observed media and offers syn
   await page.evaluate(() => window.__fixture.setPage("A", { messages: [{
     msgId: "identity-check", role: "assistant", msgContent: 'BBBB<deliver-assets><media src="/synthetic/workspace/other.svg" name="replaced.svg" /></deliver-assets>',
   }], hasMore: false }));
+  const reads = await requestCount(page, "getMessages");
   await emitStream(page, "A", { dataJson: "[DONE]" });
-  const recovery = page.locator('[data-webui-transcript-sync="failed"]');
-  await expect(recovery).toBeVisible({ timeout: 10_000 });
-  await expect(recovery).toHaveAttribute("data-webui-sync-turn", "identity-check");
-  await expect(page.locator('[data-message-id="identity-check"] + [data-webui-transcript-sync="failed"]')).toHaveCount(1);
-  const noticeStyle = await recovery.locator('[role="status"]').evaluate((element) => {
-    const style = getComputedStyle(element);
-    const probe = document.createElement("span");
-    probe.style.color = "var(--text_default_secondary)";
-    document.body.appendChild(probe);
-    const secondaryColor = getComputedStyle(probe).color;
-    probe.remove();
-    return { fontSize: style.fontSize, lineHeight: style.lineHeight, color: style.color, secondaryColor };
-  });
-  expect(noticeStyle.fontSize).toBe("12px");
-  expect(noticeStyle.lineHeight).toBe("16px");
-  expect(noticeStyle.color).toBe(noticeStyle.secondaryColor);
+  await expect.poll(() => requestCount(page, "getMessages"), { timeout: 12_000 }).toBeGreaterThanOrEqual(reads + 5);
+  await expect(page.getByText("回复内容已保留，历史记录尚未同步。")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "重试同步" })).toHaveCount(0);
   await expect(page.getByTestId("turn-process-trigger")).toHaveAttribute("aria-expanded", "false");
   await expect(deliveredRow(page).getByText("observed.svg")).toBeVisible();
   await expect(deliveredRow(page).getByText("replaced.svg")).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("synchronization-recovery.png"), animations: "disabled" });
+  await page.screenshot({ path: test.info().outputPath("retained-media.png"), animations: "disabled" });
   await expect(deliveredRow(page).locator("img")).toBeVisible();
-  await page.evaluate((msgContent) => window.__fixture.setPage("A", { messages: [{
-    msgId: "identity-check", role: "assistant", msgContent,
-  }], hasMore: false }), observed);
-  await recovery.getByRole("button", { name: "重试同步" }).click();
-  await expect(recovery).toHaveCount(0);
   await expect(deliveredRow(page).getByText("observed.svg")).toHaveCount(1);
   await expect(deliveredRow(page).locator("img")).toHaveJSProperty("naturalWidth", 40);
 });

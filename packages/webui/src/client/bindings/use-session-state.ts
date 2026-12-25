@@ -43,11 +43,6 @@ export function useWebuiTranscriptHistoryOwner() {
   } : undefined, [owner]);
 }
 
-export function useWebuiTranscriptSettlementOwner() {
-  const owner = useWebuiApplicationOptional()?.transcriptSettlement;
-  return useMemo(() => owner ? { retry: owner.retry } : undefined, [owner]);
-}
-
 function useSessionSlice<T>(sessionId: string | undefined, select: (session: WebuiApplicationSessionState) => T): T {
   return useWebuiSessionStoreSelection(useCallback(
     (snapshot: WebuiApplicationState) => select(

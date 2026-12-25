@@ -1256,8 +1256,7 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
     await expect.poll(async () => (await port.listQueueMessages({ id: sessionId })).items ?? [])
       .toEqual([]);
     await browserExpect.poll(() => port.getActiveTurn({ id: sessionId }), { timeout: 20_000 }).toBeUndefined();
-    await browserExpect(page.locator(`[data-webui-transcript="${sessionId}"]`))
-      .not.toHaveAttribute("data-webui-transcript-synchronization", /pending|failed/u, { timeout: 15_000 });
+    await browserExpect(page.getByText("Queued follow-up delivered.")).toHaveCount(1);
     try {
       await browserExpect(page.locator("[data-webui-queue-item]")).toHaveCount(0, { timeout: 5_000 });
     } catch (error) {
@@ -2132,7 +2131,7 @@ it.each(["transcript", "cross-client", "external-active-mutation", "external-act
     }
     for (const client of [page, observer]) {
       await browserExpect(client.locator("[data-webui-composer-submit]")).toBeVisible();
-      await browserExpect(client.locator("[data-webui-transcript-synchronization]")).toHaveCount(0);
+      await browserExpect(client.getByText("回复内容已保留，历史记录尚未同步。")).toHaveCount(0);
       await browserExpect(client.getByText("Prior response completed before queue continuation.")).toBeVisible();
       const media = client.getByTestId("delivered-assets-list");
       await browserExpect(media.locator('img[alt="audit.svg"]')).toHaveJSProperty("naturalWidth", 40);

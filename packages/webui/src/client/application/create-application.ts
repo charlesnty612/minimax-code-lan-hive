@@ -66,7 +66,7 @@ import {
 } from "../features/turn/application/event-coordinator.js";
 import type { WebuiOpenEventChannel, WebuiProcessEventChannel } from "../features/turn/application/event-channel.js";
 import { createWebuiSessionStore, createWebuiTranscriptHistoryWriter } from "./session-store.js";
-import { createWebuiReplySettlementOwner, type WebuiReplySettlementOwner } from "../features/reply-stream/application/reply-settlement.public.js";
+import { createWebuiReplySettlementOwner } from "../features/reply-stream/application/reply-settlement.public.js";
 import type { ReplyFrameScheduler } from "../features/reply-stream/contracts/reply-stream.js";
 import { createWebuiQueueSendWorkflow } from "../features/composer/application/queue-send-workflow.js";
 import { isTurnStreamLive } from "../features/turn/contracts/turn-stream.js";
@@ -393,7 +393,6 @@ export interface WebuiApplication {
   /** The one owner of a turn's diff query and revert/reapply. */
   readonly turnReview: WebuiTurnReviewOwner;
   readonly transcriptHistory: WebuiTranscriptHistoryOwner;
-  readonly transcriptSettlement: WebuiReplySettlementOwner;
   /** Message actions exposed to transcript UI as application commands. */
   readonly transcriptCommands: WebuiTranscriptCommands;
   /** The one owner of per-session activity writes. */
@@ -1319,7 +1318,6 @@ export function createWebuiApplication(
     turnCapabilities,
     turnReview,
     transcriptHistory,
-    transcriptSettlement,
     transcriptCommands,
     sessionActivity,
     mcpAuthAttention,

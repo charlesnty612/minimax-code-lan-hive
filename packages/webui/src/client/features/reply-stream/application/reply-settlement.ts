@@ -18,7 +18,6 @@ import { reduceReplyStreamFrame } from "../projection/streaming-reply.js";
 
 export interface ReplySettlementOwner {
   readonly start: () => void;
-  readonly retry: (sessionId: string) => void;
   readonly invalidate: (
     sessionId: string,
     options?: { readonly preserveCurrentStream?: boolean },
@@ -147,32 +146,11 @@ export function createReplySettlementOwner(deps: {
             ? new Set(records.map((message) => message.id))
             : undefined;
           const pending = retained.some((message) => !activeIds?.has(message.id));
-          const phase = pending
-            ? attempt.reads >= 4 && !attempt.inFlight
-              ? "failed"
-              : transcript.synchronization?.phase === "failed"
-                ? "failed"
-                : "pending"
-            : undefined;
-          if (
-            (retained !== transcript.retainedMessages &&
-              (retained.length > 0 || transcript.retainedMessages !== undefined)) ||
-            phase !== transcript.synchronization?.phase
-          ) {
+          if (retained !== transcript.retainedMessages &&
+            (retained.length > 0 || transcript.retainedMessages !== undefined)) {
             store.updateSession(sessionId, (current) => ({
               ...current,
-              transcript: {
-                ...current.transcript,
-                retainedMessages: retained,
-                synchronization: phase
-                  ? {
-                      phase,
-                      ...(phase === "failed"
-                        ? { error: current.transcript.error ?? "History has not confirmed the observed reply content." }
-                        : {}),
-                    }
-                  : undefined,
-              },
+              transcript: { ...current.transcript, retainedMessages: retained },
             }));
           }
           if (!pending) {
@@ -186,7 +164,7 @@ export function createReplySettlementOwner(deps: {
               attempt.cancel = setTimer(() => {
                 target.cancel = undefined;
                 refresh(sessionId, target);
-              }, phase === "failed" ? 5_000 : 700);
+              }, attempt.reads < 4 ? 700 : 5_000);
             }
           }
         }
@@ -212,18 +190,6 @@ export function createReplySettlementOwner(deps: {
       unsubscribe = store.subscribe(reconcile);
       reconcile();
     },
-    retry: (sessionId) => {
-      const attempt = attempts.get(sessionId);
-      if (!attempt || disposed) return;
-      attempt.cancel?.();
-      attempt.cancel = undefined;
-      attempt.reads = 0;
-      store.updateSession(sessionId, (current) => ({
-        ...current,
-        transcript: { ...current.transcript, synchronization: { phase: "pending" } },
-      }));
-      reconcile();
-    },
     invalidate: (sessionId, options) => {
       releaseSession(sessionId);
       const current = store.readSession(sessionId);
@@ -239,7 +205,6 @@ export function createReplySettlementOwner(deps: {
         transcript: {
           ...current.transcript,
           retainedMessages: options?.preserveCurrentStream ? current.reply.records : [],
-          synchronization: undefined,
         },
       }));
     },

@@ -58,7 +58,6 @@ describe("reply settlement owner", () => {
     await flush();
     const session = harness.store.readSession("s1");
     expect(session.transcript.retainedMessages).toEqual(session.reply.records);
-    expect(session.transcript.synchronization?.phase).toBe("pending");
     expect(harness.synchronizeCalls()).toBe(1);
     expect(harness.timers[0]?.delayMs).toBe(700);
     harness.owner.dispose();
@@ -101,7 +100,6 @@ describe("reply settlement owner", () => {
 
     let session = harness.store.readSession("s1");
     expect(session.transcript.retainedMessages?.map((record) => record.id)).toEqual(["m1"]);
-    expect(session.transcript.synchronization?.phase).toBe("pending");
     expect(harness.synchronizeCalls()).toBe(1);
 
     // Still absent from history: the retry timer is scheduled.
@@ -119,7 +117,6 @@ describe("reply settlement owner", () => {
     await flush();
     session = harness.store.readSession("s1");
     expect(session.transcript.retainedMessages).toEqual([]);
-    expect(session.transcript.synchronization).toBeUndefined();
     harness.owner.dispose();
   });
 
@@ -152,7 +149,7 @@ describe("reply settlement owner", () => {
     owner.dispose();
   });
 
-  it("marks repeated synchronization attempts failed, then retry starts over", async () => {
+  it("keeps refreshing missing history silently at a slower cadence", async () => {
     const harness = makeOwner();
     harness.owner.start();
     await flush();
@@ -166,9 +163,6 @@ describe("reply settlement owner", () => {
       expect(harness.synchronizeCalls()).toBe(attempt);
     }
 
-    let session = harness.store.readSession("s1");
-    expect(session.transcript.synchronization?.phase).toBe("failed");
-    expect(session.transcript.synchronization?.error).toBeDefined();
     expect(harness.timers[0]?.delayMs).toBe(5000);
 
     const retry = harness.timers[0];
@@ -176,15 +170,13 @@ describe("reply settlement owner", () => {
       ...current,
       reply: { records: [{ id: "m1", answer: "updated", thinking: "" }] },
     }));
-    session = harness.store.readSession("s1");
+    const session = harness.store.readSession("s1");
     expect(session.transcript.retainedMessages).toEqual(session.reply.records);
-    expect(session.transcript.synchronization?.phase).toBe("failed");
     expect(harness.timers[0]).toBe(retry);
 
-    harness.owner.retry("s1");
+    harness.timers.shift()!.callback();
     await flush();
-    session = harness.store.readSession("s1");
-    expect(session.transcript.synchronization?.phase).toBe("pending");
+    expect(harness.timers[0]?.delayMs).toBe(5000);
     expect(harness.synchronizeCalls()).toBe(5);
     harness.owner.dispose();
   });
@@ -193,7 +185,6 @@ describe("reply settlement owner", () => {
     const harness = makeOwner();
     harness.owner.invalidate("s1", { preserveCurrentStream: true });
     expect(harness.store.readSession("s1").transcript.retainedMessages?.map((record) => record.id)).toEqual(["m1"]);
-    expect(harness.store.readSession("s1").transcript.synchronization).toBeUndefined();
 
     harness.owner.invalidate("s1");
     expect(harness.store.readSession("s1").transcript.retainedMessages).toEqual([]);

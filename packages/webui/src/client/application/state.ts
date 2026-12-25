@@ -34,10 +34,6 @@ export interface WebuiApplicationTranscriptState {
   readonly error?: string;
   readonly retainedMessages?: readonly ReplyObservedRecord[];
   readonly queueSends?: readonly WebuiQueueSend[];
-  readonly synchronization?: {
-    readonly phase: "pending" | "failed";
-    readonly error?: string;
-  };
 }
 
 /**

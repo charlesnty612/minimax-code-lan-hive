@@ -20,10 +20,9 @@ import {
   useWebuiSessionStream,
   useWebuiSessionTranscript,
   useWebuiTranscriptHistoryOwner,
-  useWebuiTranscriptSettlementOwner,
 } from "../../../bindings/use-session-state.js";
 import { WebuiButton } from "../../../ui/button.js";
-import { FeedbackBusy, FeedbackEmpty, FeedbackLiveRegion } from "../../../ui/feedback.js";
+import { FeedbackBusy, FeedbackEmpty } from "../../../ui/feedback.js";
 import { WebuiInline, WebuiStack } from "../../../ui/layout-primitives.js";
 import { useWebuiToastError } from "../../../ui/toast.js";
 import { scrollWebuiTargetIntoView } from "../../../bindings/browser-effects.js";
@@ -162,7 +161,6 @@ function WebuiReplyTranscriptView({
   onOpenPlanFile,
 }: WebuiReplyTranscriptProps): ReactElement {
   const historyOwner = useWebuiTranscriptHistoryOwner();
-  const settlementOwner = useWebuiTranscriptSettlementOwner();
   const transcriptState = useWebuiSessionTranscript(sessionId);
   const hasCanonicalPage = transcriptState.page.messages !== undefined;
   const visiblePage = hasCanonicalPage ? transcriptState.page : initialMessages ?? transcriptState.page ?? EMPTY_TRANSCRIPT_PAGE;
@@ -251,23 +249,12 @@ function WebuiReplyTranscriptView({
       </div>
     );
   };
-  // Keep recovery with the last answer, even if a queued user row follows.
-  const syncHost = transcriptState.synchronization?.phase === "failed"
-    ? turns.findLast((turn) => turn.role === "assistant") ?? turns.at(-1)
-    : undefined;
-  const synchronizationFailure = transcriptState.synchronization?.phase === "failed" ? (
-    <WebuiInline gap="small" data-webui-transcript-sync="failed" data-webui-sync-turn={syncHost?.id} className="w-full">
-      <FeedbackLiveRegion className="text-text_default_secondary text-caption-base leading-line_height_16">回复内容已保留，历史记录尚未同步。</FeedbackLiveRegion>
-      <WebuiButton variant="plain" size="regular" onClick={() => settlementOwner?.retry(sessionId)}>重试同步</WebuiButton>
-    </WebuiInline>
-  ) : undefined;
   return (
     <MarkdownWorkspaceFileUrlProvider build={buildFileUrl}>
       <section
         ref={transcriptRef}
         aria-label="Transcript"
         data-webui-transcript={sessionId}
-        data-webui-transcript-synchronization={transcriptState.synchronization?.phase}
         data-webui-transcript-empty={showEmptyState ? "true" : undefined}
         className="message-container-viewport scrollbar-hide webui-session-transcript-scroll relative flex w-full flex-col"
         data-webui-session-transcript-scroll="true"
@@ -289,16 +276,10 @@ function WebuiReplyTranscriptView({
             onOpenFile={onOpenFile}
             onOpenTurnReview={onOpenTurnReview}
             transcriptCommands={transcriptCommands}
-            renderTurnAfter={(turn) => (
-              <>
-                {renderPlanAnchorAfterTurn(turn)}
-                {turn === syncHost ? synchronizationFailure : null}
-              </>
-            )}
+            renderTurnAfter={renderPlanAnchorAfterTurn}
             liveByTurnId={liveByTurnId}
             shownSurfaces={shownSurfaces}
           />
-          {!syncHost ? synchronizationFailure : null}
           {showAfterQuery ? <ReplyAfterQueryStreamingPlaceholder /> : null}
           {showThinking ? (
             <div className="webui-session-stream-status" data-webui-live-thinking="true">

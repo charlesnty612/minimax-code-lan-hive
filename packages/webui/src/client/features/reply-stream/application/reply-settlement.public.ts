@@ -11,7 +11,6 @@ import {
 
 export interface WebuiReplySettlementOwner {
   readonly start: () => void;
-  readonly retry: (sessionId: string) => void;
   readonly invalidate: (
     sessionId: string,
     options?: { readonly preserveCurrentStream?: boolean },
