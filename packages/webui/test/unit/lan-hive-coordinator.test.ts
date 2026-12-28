@@ -6,6 +6,9 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PermissionReply } from "@mavis/local-runtime-v2/cli-service";
+import { createRuntimeHiveTaskExecutor } from "../../src/runtime/harness/lan-hive.js";
+import type { WebuiRuntimeHostHandle } from "../../src/runtime/harness/host-contract.js";
 import { evaluateSeatPermission } from "../../src/runtime/lan-hive/approval-queue.js";
 import { createLanHiveCoordinator, type LanHiveTaskExecutor } from "../../src/runtime/lan-hive/coordinator.js";
 import { createLanDesktopService } from "../../src/runtime/lan-desktop/service.js";
@@ -211,6 +214,185 @@ describe("M4 Agent Hive coordinator Split/Think & deduped approvals", () => {
       const shellTask = afterShell.tasks.find((t) => t.actionKind === "shell");
       expect(shellTask?.status).toBe("failed");
       expect(shellTask?.error).toContain("read-only");
+    } finally {
+      await h.cleanup();
+    }
+  });
+
+  it("handles concurrent permission.ask events on ask seats with real fields and waiting_approval state", async () => {
+    const replies: Array<{ name: string; requestId: string; reply: PermissionReply }> = [];
+    let emitEvent!: (event: { type: string; payload: Record<string, unknown> }) => void;
+    let finishTurn!: () => void;
+
+    const fakeCliService = {
+      createSession: async () => ({
+        session: { sessionId: "sess-ask-1", agentName: "main" },
+      }),
+      watchEvents: async function* (signal: AbortSignal) {
+        const buffer: Array<{ type: string; payload: Record<string, unknown> }> = [];
+        let wake: (() => void) | undefined;
+        emitEvent = (ev) => {
+          buffer.push(ev);
+          const fn = wake;
+          wake = undefined;
+          fn?.();
+        };
+        const onAbort = () => {
+          const fn = wake;
+          wake = undefined;
+          fn?.();
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        try {
+          while (!signal.aborted) {
+            if (buffer.length > 0) {
+              yield buffer.shift()!;
+              continue;
+            }
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+          }
+        } finally {
+          signal.removeEventListener("abort", onAbort);
+        }
+      },
+      replyPermission: async (input: { name: string; requestId: string; reply: PermissionReply }) => {
+        replies.push(input);
+      },
+      sendMessage: async () => ({
+        ok: true,
+        source: (async function* () {
+          await new Promise<void>((resolve) => {
+            finishTurn = resolve;
+          });
+          yield {
+            dataJson: JSON.stringify({
+              data: {
+                agent_message_chunk: {
+                  content: "both tools approved",
+                },
+              },
+            }),
+          };
+        })(),
+      }),
+      listMessages: async () => ({ messages: [] }),
+      abortSession: async () => undefined,
+    };
+
+    const fakeHost = {
+      cliService: fakeCliService,
+    } as unknown as WebuiRuntimeHostHandle;
+
+    const h = createHarness(
+      {
+        windowTitle: "Editor",
+        screenWidth: 1000,
+        screenHeight: 1000,
+        controls: [],
+      },
+      {
+        taskExecutor: createRuntimeHiveTaskExecutor(() => fakeHost),
+      },
+    );
+
+    try {
+      const localId = h.mesh.getLocalIdentity().deviceId;
+      const room = await h.hive.createRoom({
+        name: "Ask Concurrent Permissions",
+        mode: "think",
+        deviceIds: [localId],
+        defaultPermission: "ask",
+      });
+      const dispatchPromise = h.hive.dispatchRoom({
+        roomId: room.roomId,
+        prompt: "run two guarded tools",
+      });
+
+      // Wait for watchEvents & sendMessage to attach.
+      for (let i = 0; i < 40 && (!emitEvent || !finishTurn); i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(emitEvent).toBeDefined();
+      expect(finishTurn).toBeDefined();
+
+      emitEvent({
+        type: "permission.ask",
+        payload: {
+          requestId: "req-1",
+          sessionId: "sess-ask-1",
+          agentName: "worker-shell",
+          toolName: "bash",
+          toolDescription: "Run status check",
+          toolInput: "git status --short",
+          ruleContents: ["git status"],
+          reason: "需要确认只读命令",
+        },
+      });
+      emitEvent({
+        type: "permission.ask",
+        payload: {
+          requestId: "req-2",
+          sessionId: "sess-ask-1",
+          agentName: "worker-file",
+          toolName: "write_file",
+          toolDescription: "Write report",
+          toolInput: "summary.md",
+          ruleContents: ["summary.md"],
+          reason: "需要确认写入文件",
+        },
+      });
+
+      // Both approvals must appear concurrently without blocking the event stream.
+      for (let i = 0; i < 40 && h.hive.approvalQueue.listPending().length < 2; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      const pending = h.hive.approvalQueue.listPending();
+      expect(pending).toHaveLength(2);
+      const bashApproval = pending.find((a) => a.title.includes("bash"));
+      const fileApproval = pending.find((a) => a.title.includes("write_file"));
+      expect(bashApproval?.kind).toBe("shell");
+      expect(bashApproval?.detail).toContain("Run status check");
+      expect(bashApproval?.detail).toContain("git status --short");
+      expect(bashApproval?.reason).toContain("需要确认只读命令");
+      expect(fileApproval?.kind).toBe("file");
+      expect(fileApproval?.detail).toContain("summary.md");
+
+      // Task status must reflect waiting_approval while approvals are pending.
+      const waitingSnap = await h.hive.getSnapshot();
+      expect(waitingSnap.rooms[0]?.tasks[0]?.status).toBe("waiting_approval");
+
+      // Approve first item: still one pending -> task stays waiting_approval.
+      await h.hive.resolveApproval({
+        approvalId: bashApproval!.approvalId,
+        decision: "approve",
+      });
+      const stillWaitingSnap = await h.hive.getSnapshot();
+      expect(stillWaitingSnap.rooms[0]?.tasks[0]?.status).toBe("waiting_approval");
+
+      // Approve second item: count reaches 0 -> task returns to running.
+      await h.hive.resolveApproval({
+        approvalId: fileApproval!.approvalId,
+        decision: "approve",
+      });
+      const runningSnap = await h.hive.getSnapshot();
+      expect(runningSnap.rooms[0]?.tasks[0]?.status).toBe("running");
+
+      for (let i = 0; i < 40 && replies.length < 2; i += 1) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(replies).toEqual(
+        expect.arrayContaining([
+          { name: "worker-shell", requestId: "req-1", reply: PermissionReply.AllowOnce },
+          { name: "worker-file", requestId: "req-2", reply: PermissionReply.AllowOnce },
+        ]),
+      );
+
+      finishTurn();
+      const finished = await dispatchPromise;
+      expect(finished.tasks[0]?.status).toBe("done");
+      expect(finished.tasks[0]?.output).toContain("both tools approved");
     } finally {
       await h.cleanup();
     }

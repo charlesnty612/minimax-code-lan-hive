@@ -274,4 +274,149 @@ describe("LAN Hive two-node loopback integration", () => {
       rmSync(dirC, { recursive: true, force: true });
     }
   });
+
+  it("routes remote ask-seat runtime approvals back to coordinator Node A and cleans up on abort", async () => {
+    const dirA = mkdtempSync(join(tmpdir(), "hive-rt-apr-a-"));
+    const dirB = mkdtempSync(join(tmpdir(), "hive-rt-apr-b-"));
+    const mockA = createMockBackend({
+      windowTitle: "Editor-A",
+      screenWidth: 1000,
+      screenHeight: 1000,
+      controls: [],
+    });
+    const mockB = createMockBackend({
+      windowTitle: "Editor-B",
+      screenWidth: 1000,
+      screenHeight: 1000,
+      controls: [],
+    });
+
+    const meshA = createLanMeshService({
+      dataDir: dirA,
+      deviceName: "NodeA-Coord",
+      getAccountId: () => "acct-rt-apr",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: 0,
+      ignoreEnvFlag: true,
+    });
+    const meshB = createLanMeshService({
+      dataDir: dirB,
+      deviceName: "NodeB-Worker",
+      getAccountId: () => "acct-rt-apr",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: 0,
+      ignoreEnvFlag: true,
+    });
+
+    const desktopA = createLanDesktopService({ mesh: meshA, backend: mockA.backend, brakePollIntervalMs: 5_000 });
+    const desktopB = createLanDesktopService({ mesh: meshB, backend: mockB.backend, brakePollIntervalMs: 5_000 });
+
+    let workerAbortCtrl: AbortController | undefined;
+    const workerExecutor: LanHiveTaskExecutor = async (task, ctx) => {
+      if (!ctx.requestRuntimeApproval) {
+        return { ok: false, error: "missing requestRuntimeApproval" };
+      }
+      const ac = new AbortController();
+      workerAbortCtrl = ac;
+      const decision = await ctx.requestRuntimeApproval({
+        kind: task.prompt.includes("abort-case") ? "file" : "shell",
+        title: `${task.title} · 请求权限 (bash)`,
+        detail: `cmd:${task.prompt}`,
+        reason: "远端席位需要审批",
+        signal: ac.signal,
+      });
+      if (decision !== "approve") {
+        return { ok: false, error: `denied:${decision}` };
+      }
+      return { ok: true, output: `remote-approved:${ctx.deviceName}:${task.prompt}` };
+    };
+
+    const hiveA = createLanHiveCoordinator({
+      dataDir: dirA,
+      mesh: meshA,
+      desktop: desktopA,
+    });
+    const hiveB = createLanHiveCoordinator({
+      dataDir: dirB,
+      mesh: meshB,
+      desktop: desktopB,
+      taskExecutor: workerExecutor,
+    });
+
+    try {
+      await Promise.all([meshA.setSettings(true), meshB.setSettings(true)]);
+      const qrB = await meshB.getPairingQr();
+      const pairRes = await meshA.requestPair({ qrPayload: qrB.payload });
+      expect(pairRes.ok).toBe(true);
+
+      const idB = meshB.getLocalIdentity().deviceId;
+      const room = await hiveA.createRoom({
+        name: "Cross-Node Approval Room",
+        mode: "think",
+        deviceIds: [idB],
+        defaultPermission: "ask",
+      });
+
+      // Case 1: approve on Node A unblocks Node B and finishes task.
+      const dispatch1 = hiveA.dispatchRoom({
+        roomId: room.roomId,
+        prompt: "approve-case",
+      });
+      for (let i = 0; i < 60 && hiveA.approvalQueue.listPending().length === 0; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const pending1 = hiveA.approvalQueue.listPending();
+      expect(pending1).toHaveLength(1);
+      expect(pending1[0]?.deviceId).toBe(idB);
+      expect(pending1[0]?.detail).toBe("cmd:approve-case");
+      // Node B must NOT hoard the approval locally.
+      expect(hiveB.approvalQueue.listPending()).toHaveLength(0);
+
+      const waitSnap = await hiveA.getSnapshot();
+      expect(waitSnap.rooms[0]?.tasks[0]?.status).toBe("waiting_approval");
+
+      await hiveA.resolveApproval({
+        approvalId: pending1[0]!.approvalId,
+        decision: "approve",
+      });
+      const done1 = await dispatch1;
+      const approvedTask = done1.tasks.find((t) => t.prompt === "approve-case");
+      expect(approvedTask?.status).toBe("done");
+      expect(approvedTask?.output).toBe("remote-approved:NodeB-Worker:approve-case");
+
+      // Case 2: worker abort cleans up pending approval on Node A (no zombie item).
+      const dispatch2 = hiveA.dispatchRoom({
+        roomId: room.roomId,
+        prompt: "abort-case",
+      });
+      for (let i = 0; i < 60 && hiveA.approvalQueue.listPending().length === 0; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      const pending2 = hiveA.approvalQueue.listPending();
+      expect(pending2).toHaveLength(1);
+      expect(pending2[0]?.kind).toBe("file");
+      expect(workerAbortCtrl).toBeDefined();
+
+      workerAbortCtrl!.abort();
+      const done2 = await dispatch2;
+      const abortedTask = done2.tasks.find((t) => t.prompt === "abort-case");
+      expect(abortedTask?.status).toBe("failed");
+
+      for (let i = 0; i < 60 && hiveA.approvalQueue.listPending().length > 0; i += 1) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      expect(hiveA.approvalQueue.listPending()).toHaveLength(0);
+    } finally {
+      await hiveA.dispose();
+      await hiveB.dispose();
+      await desktopA.dispose();
+      await desktopB.dispose();
+      await meshA.dispose();
+      await meshB.dispose();
+      rmSync(dirA, { recursive: true, force: true });
+      rmSync(dirB, { recursive: true, force: true });
+    }
+  });
 });

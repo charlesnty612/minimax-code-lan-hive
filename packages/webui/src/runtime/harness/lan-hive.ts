@@ -225,13 +225,15 @@ export function createRuntimeHiveTaskExecutor(
       ctx.seatPermission === "full-access" || ctx.approvedOverride === true;
 
     // Watch session-scoped permission requests and route ask/smart seats to the
-    // Unified Approval Queue instead of silently auto-denying them.
+    // Unified Approval Queue without blocking the event stream.
     let permTask: Promise<void> | undefined;
     if (
       typeof cliService.watchEvents === "function" &&
       typeof cliService.replyPermission === "function"
     ) {
       permTask = (async () => {
+        const handledRequestIds = new Set<string>();
+        const inFlightReplies = new Set<Promise<void>>();
         try {
           for await (const event of cliService.watchEvents(permAbort.signal)) {
             if (permAbort.signal.aborted) break;
@@ -240,54 +242,99 @@ export function createRuntimeHiveTaskExecutor(
             if (payload?.sessionId !== activeSessionId) continue;
             const requestId =
               typeof payload.requestId === "string" ? payload.requestId : "";
-            if (!requestId) continue;
+            if (!requestId || handledRequestIds.has(requestId)) continue;
+            handledRequestIds.add(requestId);
 
-            let reply: PermissionReply;
-            if (allowPermissions) {
-              reply = PermissionReply.AllowOnce;
-            } else if (
-              ctx.seatPermission === "read-only" ||
-              !ctx.requestRuntimeApproval
-            ) {
-              reply = PermissionReply.Deny;
-            } else {
-              const toolLabel =
-                typeof payload.toolName === "string"
-                  ? payload.toolName
-                  : typeof payload.permission === "string"
-                    ? payload.permission
-                    : typeof payload.title === "string"
-                      ? payload.title
-                      : "Runtime 工具权限";
-              const detailText =
-                typeof payload.description === "string" && payload.description.trim()
-                  ? payload.description
-                  : typeof payload.command === "string" && payload.command.trim()
-                    ? payload.command
-                    : task.prompt;
-              const decision = await ctx.requestRuntimeApproval({
-                title: `${task.title} · 请求权限 (${toolLabel})`,
-                detail: detailText,
-                reason: `席位策略 (${ctx.seatPermission ?? "ask"}) 要求人工确认后再在「${ctx.deviceName}」执行该工具。`,
-                signal: permAbort.signal,
-              });
-              if (permAbort.signal.aborted) break;
-              reply =
-                decision === "approve"
-                  ? PermissionReply.AllowOnce
-                  : PermissionReply.Deny;
-            }
+            const replyAgentName =
+              typeof payload.agentName === "string" && payload.agentName.trim()
+                ? payload.agentName
+                : agentName;
 
-            await cliService
-              .replyPermission({
-                name: agentName,
-                requestId,
-                reply,
-              })
-              .catch(() => undefined);
+            const replyPromise = (async () => {
+              let reply: PermissionReply;
+              if (allowPermissions) {
+                reply = PermissionReply.AllowOnce;
+              } else if (
+                ctx.seatPermission === "read-only" ||
+                !ctx.requestRuntimeApproval
+              ) {
+                reply = PermissionReply.Deny;
+              } else {
+                const toolLabel =
+                  typeof payload.toolName === "string" && payload.toolName.trim()
+                    ? payload.toolName
+                    : typeof payload.permission === "string" && payload.permission.trim()
+                      ? payload.permission
+                      : typeof payload.title === "string" && payload.title.trim()
+                        ? payload.title
+                        : "Runtime 工具权限";
+                const toolDesc =
+                  typeof payload.toolDescription === "string" && payload.toolDescription.trim()
+                    ? payload.toolDescription.trim()
+                    : typeof payload.description === "string" && payload.description.trim()
+                      ? payload.description.trim()
+                      : "";
+                const toolInput =
+                  typeof payload.toolInput === "string" && payload.toolInput.trim()
+                    ? payload.toolInput.trim()
+                    : typeof payload.command === "string" && payload.command.trim()
+                      ? payload.command.trim()
+                      : "";
+                const ruleSummary = Array.isArray(payload.ruleContents)
+                  ? payload.ruleContents
+                      .filter((entry): entry is string => typeof entry === "string")
+                      .map((entry) => entry.trim())
+                      .filter(Boolean)
+                      .join("; ")
+                  : "";
+                const detailParts: string[] = [];
+                for (const part of [toolDesc, toolInput, ruleSummary]) {
+                  if (part && !detailParts.includes(part)) detailParts.push(part);
+                }
+                const detailText =
+                  detailParts.length > 0 ? detailParts.join("\n") : task.prompt;
+                const payloadReason =
+                  typeof payload.reason === "string" ? payload.reason.trim() : "";
+                const reason = payloadReason
+                  ? `席位策略 (${ctx.seatPermission ?? "ask"}) 要求人工确认后再在「${ctx.deviceName}」执行该工具：${payloadReason}`
+                  : `席位策略 (${ctx.seatPermission ?? "ask"}) 要求人工确认后再在「${ctx.deviceName}」执行该工具。`;
+                const kind: "shell" | "file" =
+                  /^(write|edit|patch|delete|rm|file|multi_edit|notebook_edit)/iu.test(
+                    toolLabel,
+                  )
+                    ? "file"
+                    : "shell";
+
+                const decision = await ctx.requestRuntimeApproval({
+                  kind,
+                  title: `${task.title} · 请求权限 (${toolLabel})`,
+                  detail: detailText,
+                  reason,
+                  signal: permAbort.signal,
+                });
+                if (permAbort.signal.aborted) return;
+                reply =
+                  decision === "approve"
+                    ? PermissionReply.AllowOnce
+                    : PermissionReply.Deny;
+              }
+
+              await cliService
+                .replyPermission({
+                  name: replyAgentName,
+                  requestId,
+                  reply,
+                })
+                .catch(() => undefined);
+            })().finally(() => {
+              inFlightReplies.delete(replyPromise);
+            });
+            inFlightReplies.add(replyPromise);
           }
         } catch {
           // Stream closed or aborted on teardown.
+        } finally {
+          await Promise.allSettled([...inFlightReplies]);
         }
       })();
     }

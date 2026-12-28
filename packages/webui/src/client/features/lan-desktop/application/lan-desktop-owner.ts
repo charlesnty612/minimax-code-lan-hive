@@ -1,11 +1,84 @@
 // Framework-free owner for LAN mesh settings, discovery list, and pairing workflows.
 
+import type { LanDesktopInputEvent } from "../../../../shared/contracts/lan-desktop.js";
 import type {
   WebuiLanMeshRequestPairInput,
   WebuiLanMeshRespondPairInput,
 } from "../../../../shared/contracts/lan-mesh.js";
 import type { LanDesktopPort } from "../contracts/lan-desktop-port.js";
 import type { WebuiLanDesktopSnapshot } from "../projection/lan-desktop-view.js";
+
+export interface SerializedDesktopInputQueue {
+  readonly enqueue: (event: LanDesktopInputEvent) => void;
+  readonly flush: () => Promise<void>;
+  readonly clearPending: () => void;
+}
+
+/**
+ * Serializes desktop input events in strict FIFO order so `mouse_up` can never
+ * overtake `mouse_down` over jittery LAN RPCs, while coalescing back-to-back
+ * unsent `move` events to avoid drag backlog.
+ */
+export function createSerializedDesktopInputQueue(
+  send: (event: LanDesktopInputEvent) => Promise<void>,
+): SerializedDesktopInputQueue {
+  const pending: LanDesktopInputEvent[] = [];
+  const flushWaiters: Array<() => void> = [];
+  let running = false;
+
+  const resolveFlushWaiters = (): void => {
+    while (flushWaiters.length > 0) {
+      flushWaiters.shift()?.();
+    }
+  };
+
+  const drain = (): void => {
+    if (running) return;
+    running = true;
+    void (async () => {
+      while (pending.length > 0) {
+        const next = pending.shift()!;
+        try {
+          await send(next);
+        } catch {
+          // Caller handles send errors; never jam subsequent inputs (e.g. mouse_up).
+        }
+      }
+      running = false;
+      if (pending.length > 0) {
+        drain();
+      } else {
+        resolveFlushWaiters();
+      }
+    })();
+  };
+
+  return {
+    enqueue: (event) => {
+      if (
+        event.kind === "move" &&
+        pending.length > 0 &&
+        pending[pending.length - 1]!.kind === "move"
+      ) {
+        pending[pending.length - 1] = event;
+      } else {
+        pending.push(event);
+      }
+      drain();
+    },
+    flush: () => {
+      if (!running && pending.length === 0) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve) => {
+        flushWaiters.push(resolve);
+      });
+    },
+    clearPending: () => {
+      pending.length = 0;
+    },
+  };
+}
 
 export type WebuiLanDesktopMutation =
   | { readonly ok: true; readonly message?: string }

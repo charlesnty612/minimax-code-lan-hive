@@ -28,6 +28,10 @@ import { WebuiTextInput } from "../../../ui/field.js";
 import { FeedbackEmpty } from "../../../ui/feedback.js";
 import { WebuiInline } from "../../../ui/layout-primitives.js";
 import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
+import {
+  createSerializedDesktopInputQueue,
+  type SerializedDesktopInputQueue,
+} from "../application/lan-desktop-owner.js";
 
 const DRAG_MOVE_THROTTLE_MS = 50;
 
@@ -70,6 +74,8 @@ export function LanDesktopPanelHost({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const activeButtonRef = useRef<LanDesktopMouseButton | null>(null);
   const lastMoveSentAtRef = useRef<number>(0);
+  const lastPointRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const inputQueueRef = useRef<SerializedDesktopInputQueue | null>(null);
 
   useWebuiToastSuccess(toastSuccess, { testId: "lan-desktop-toast-success" });
   useWebuiToastError(toastError, { testId: "lan-desktop-toast-error" });
@@ -120,11 +126,17 @@ export function LanDesktopPanelHost({
     return () => stop();
   }, [slice, deviceId, fps]);
 
-  const sendHumanEvent = (event: LanDesktopInputEvent): void => {
-    if (!slice?.lanDesktopSendInput) return;
-    void slice
-      .lanDesktopSendInput({ deviceId, actor: "human", event })
-      .then((res) => {
+  useEffect(() => {
+    const sendInput = slice?.lanDesktopSendInput;
+    if (!sendInput) {
+      inputQueueRef.current = null;
+      return;
+    }
+    let active = true;
+    const queue = createSerializedDesktopInputQueue(async (event) => {
+      try {
+        const res = await sendInput({ deviceId, actor: "human", event });
+        if (!active) return;
         setStatus((prev) =>
           prev ? { ...prev, state: res.brakeState } : prev,
         );
@@ -132,12 +144,45 @@ export function LanDesktopPanelHost({
           setToastError(undefined);
           setToastError(res.message);
         }
-      })
-      .catch((error: unknown) => {
+      } catch (error: unknown) {
+        if (!active) return;
         setToastError(
           error instanceof Error ? error.message : "发送桌面输入失败",
         );
+      }
+    });
+    inputQueueRef.current = queue;
+
+    const releaseActiveButton = (): void => {
+      const button = activeButtonRef.current;
+      if (!button) return;
+      activeButtonRef.current = null;
+      const pt = lastPointRef.current ?? { x: 500, y: 500 };
+      queue.enqueue({
+        kind: "mouse_up",
+        x: pt.x,
+        y: pt.y,
+        button,
       });
+    };
+
+    const handleBlur = (): void => {
+      releaseActiveButton();
+    };
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      active = false;
+      window.removeEventListener("blur", handleBlur);
+      queue.clearPending();
+      releaseActiveButton();
+      if (inputQueueRef.current === queue) {
+        inputQueueRef.current = null;
+      }
+    };
+  }, [slice, deviceId]);
+
+  const sendHumanEvent = (event: LanDesktopInputEvent): void => {
+    inputQueueRef.current?.enqueue(event);
   };
 
   const toNormalized = (
@@ -158,6 +203,16 @@ export function LanDesktopPanelHost({
     viewportRef.current?.focus();
     const pt = toNormalized(event.clientX, event.clientY);
     if (!pt) return;
+    lastPointRef.current = pt;
+    const prevButton = activeButtonRef.current;
+    if (prevButton) {
+      sendHumanEvent({
+        kind: "mouse_up",
+        x: pt.x,
+        y: pt.y,
+        button: prevButton,
+      });
+    }
     const button = resolveMouseButton(event.button);
     activeButtonRef.current = button;
     lastMoveSentAtRef.current = Date.now();
@@ -175,6 +230,7 @@ export function LanDesktopPanelHost({
     if (now - lastMoveSentAtRef.current < DRAG_MOVE_THROTTLE_MS) return;
     const pt = toNormalized(event.clientX, event.clientY);
     if (!pt) return;
+    lastPointRef.current = pt;
     lastMoveSentAtRef.current = now;
     sendHumanEvent({
       kind: "move",
@@ -190,6 +246,7 @@ export function LanDesktopPanelHost({
     activeButtonRef.current = null;
     const pt = toNormalized(event.clientX, event.clientY);
     if (!pt) return;
+    lastPointRef.current = pt;
     sendHumanEvent({
       kind: "mouse_up",
       x: pt.x,

@@ -35,6 +35,7 @@ import {
 } from "./task-board.js";
 
 export type LanHiveRuntimeApprovalRequester = (input: {
+  readonly kind?: "shell" | "file";
   readonly title: string;
   readonly detail: string;
   readonly reason: string;
@@ -138,6 +139,51 @@ export function createLanHiveCoordinator(
     string,
     (decision: "approve" | "reject" | "takeover") => void
   >();
+  const remoteRuntimeApprovals = new Map<
+    string,
+    {
+      readonly peerDeviceId: string;
+      readonly roomId?: string;
+      readonly taskId?: string;
+    }
+  >();
+  const activeTaskApprovals = new Map<string, number>();
+
+  const taskApprovalKey = (roomId: string, taskId: string): string =>
+    `${roomId}:${taskId}`;
+
+  const markTaskWaitingApproval = (roomId?: string, taskId?: string): void => {
+    if (!roomId || !taskId) return;
+    const key = taskApprovalKey(roomId, taskId);
+    activeTaskApprovals.set(key, (activeTaskApprovals.get(key) ?? 0) + 1);
+    const room = store.get(roomId);
+    const task = room?.tasks.find((t) => t.taskId === taskId);
+    if (room && task && task.status === "running") {
+      store.updateTasks(roomId, (tasks) =>
+        patchHiveTask(tasks, taskId, { status: "waiting_approval" }),
+      );
+      notify();
+    }
+  };
+
+  const unmarkTaskWaitingApproval = (roomId?: string, taskId?: string): void => {
+    if (!roomId || !taskId) return;
+    const key = taskApprovalKey(roomId, taskId);
+    const next = (activeTaskApprovals.get(key) ?? 0) - 1;
+    if (next > 0) {
+      activeTaskApprovals.set(key, next);
+      return;
+    }
+    activeTaskApprovals.delete(key);
+    const room = store.get(roomId);
+    const task = room?.tasks.find((t) => t.taskId === taskId);
+    if (room && task && task.status === "waiting_approval") {
+      store.updateTasks(roomId, (tasks) =>
+        patchHiveTask(tasks, taskId, { status: "running" }),
+      );
+      notify();
+    }
+  };
 
   const notify = (): void => {
     for (const listener of stateListeners) listener();
@@ -150,33 +196,105 @@ export function createLanHiveCoordinator(
     readonly taskId?: string;
     readonly deviceId: string;
     readonly deviceName: string;
+    readonly coordinatorDeviceId?: string;
   }): LanHiveRuntimeApprovalRequester => {
-    return ({ title, detail, reason, signal }) => {
+    const local = mesh.getLocalIdentity();
+    const isRemoteCoordinator =
+      meta.coordinatorDeviceId !== undefined &&
+      meta.coordinatorDeviceId !== local.deviceId;
+
+    if (!isRemoteCoordinator) {
+      return ({ kind, title, detail, reason, signal }) => {
+        if (signal.aborted) {
+          return Promise.resolve("reject");
+        }
+        const item = approvalQueue.submit({
+          ...(meta.roomId ? { roomId: meta.roomId } : {}),
+          ...(meta.taskId ? { taskId: meta.taskId } : {}),
+          deviceId: meta.deviceId,
+          deviceName: meta.deviceName,
+          kind: kind ?? "shell",
+          title,
+          detail,
+          reason,
+          desktopTakeoverRecommended: false,
+        });
+        markTaskWaitingApproval(meta.roomId, meta.taskId);
+        return new Promise<"approve" | "reject" | "takeover">((resolve) => {
+          let settled = false;
+          const settle = (decision: "approve" | "reject" | "takeover"): void => {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener("abort", onAbort);
+            pendingRuntimeApprovals.delete(item.approvalId);
+            unmarkTaskWaitingApproval(meta.roomId, meta.taskId);
+            resolve(decision);
+          };
+          const onAbort = (): void => {
+            if (approvalQueue.get(item.approvalId)?.status === "pending") {
+              approvalQueue.resolve(item.approvalId, "reject");
+            }
+            settle("reject");
+          };
+          pendingRuntimeApprovals.set(item.approvalId, settle);
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+      };
+    }
+
+    const coordinatorDeviceId = meta.coordinatorDeviceId!;
+    return async ({ kind, title, detail, reason, signal }) => {
       if (signal.aborted) {
-        return Promise.resolve("reject");
+        return "reject";
       }
-      const item = approvalQueue.submit({
-        ...(meta.roomId ? { roomId: meta.roomId } : {}),
-        ...(meta.taskId ? { taskId: meta.taskId } : {}),
-        deviceId: meta.deviceId,
-        deviceName: meta.deviceName,
-        kind: "shell",
-        title,
-        detail,
-        reason,
-        desktopTakeoverRecommended: false,
-      });
+      let remoteItem: LanHiveApprovalItem;
+      try {
+        remoteItem = await mesh.callPeerRpc<LanHiveApprovalItem>(
+          coordinatorDeviceId,
+          "hive.submitApproval",
+          {
+            ...(meta.roomId ? { roomId: meta.roomId } : {}),
+            ...(meta.taskId ? { taskId: meta.taskId } : {}),
+            deviceId: meta.deviceId,
+            deviceName: meta.deviceName,
+            kind: kind ?? "shell",
+            title,
+            detail,
+            reason,
+            desktopTakeoverRecommended: false,
+          },
+        );
+      } catch {
+        return "reject";
+      }
+      if (signal.aborted) {
+        void mesh
+          .callPeerRpc(coordinatorDeviceId, "hive.resolveApproval", {
+            approvalId: remoteItem.approvalId,
+            decision: "reject",
+          })
+          .catch(() => undefined);
+        return "reject";
+      }
       return new Promise<"approve" | "reject" | "takeover">((resolve) => {
+        let settled = false;
         const settle = (decision: "approve" | "reject" | "takeover"): void => {
+          if (settled) return;
+          settled = true;
           signal.removeEventListener("abort", onAbort);
-          pendingRuntimeApprovals.delete(item.approvalId);
+          pendingRuntimeApprovals.delete(remoteItem.approvalId);
           resolve(decision);
         };
         const onAbort = (): void => {
-          approvalQueue.resolve(item.approvalId, "reject");
           settle("reject");
+          void mesh
+            .callPeerRpc(coordinatorDeviceId, "hive.resolveApproval", {
+              approvalId: remoteItem.approvalId,
+              decision: "reject",
+            })
+            .catch(() => undefined);
         };
-        pendingRuntimeApprovals.set(item.approvalId, settle);
+        pendingRuntimeApprovals.set(remoteItem.approvalId, settle);
         signal.addEventListener("abort", onAbort, { once: true });
       });
     };
@@ -197,7 +315,7 @@ export function createLanHiveCoordinator(
   });
 
   // Register encrypted peer RPC handlers so remote peers can run tasks and sync approvals.
-  mesh.registerRpcHandler("hive.executeTask", async (params) => {
+  mesh.registerRpcHandler("hive.executeTask", async (params, rpcCtx) => {
     const rec = params as {
       readonly task: LanHiveTask;
       readonly roomId?: string;
@@ -216,18 +334,28 @@ export function createLanHiveCoordinator(
         taskId: rec.task.taskId,
         deviceId: local.deviceId,
         deviceName: local.deviceName,
+        coordinatorDeviceId: rpcCtx.fromDeviceId,
       }),
     });
   });
 
-  mesh.registerRpcHandler("hive.submitApproval", async (params) => {
+  mesh.registerRpcHandler("hive.submitApproval", async (params, rpcCtx) => {
     const rec = params as WebuiLanHiveSubmitApprovalRequest;
     const local = mesh.getLocalIdentity();
-    return approvalQueue.submit({
+    const item = approvalQueue.submit({
       ...rec,
       deviceId: rec.deviceId ?? local.deviceId,
       deviceName: rec.deviceName ?? local.deviceName,
     });
+    if (rpcCtx.fromDeviceId && rpcCtx.fromDeviceId !== local.deviceId) {
+      remoteRuntimeApprovals.set(item.approvalId, {
+        peerDeviceId: rpcCtx.fromDeviceId,
+        ...(item.roomId ? { roomId: item.roomId } : {}),
+        ...(item.taskId ? { taskId: item.taskId } : {}),
+      });
+      markTaskWaitingApproval(item.roomId, item.taskId);
+    }
+    return item;
   });
 
   mesh.registerRpcHandler("hive.resolveApproval", async (params) => {
@@ -237,7 +365,12 @@ export function createLanHiveCoordinator(
     if (runtimeWaiter) {
       runtimeWaiter(rec.decision);
     }
-    return { ok: item !== undefined, item };
+    const remoteMeta = remoteRuntimeApprovals.get(rec.approvalId);
+    if (remoteMeta) {
+      remoteRuntimeApprovals.delete(rec.approvalId);
+      unmarkTaskWaitingApproval(remoteMeta.roomId, remoteMeta.taskId);
+    }
+    return { ok: item !== undefined || runtimeWaiter !== undefined, item };
   });
 
   const getSnapshot = async (): Promise<WebuiLanHiveSnapshot> => {
@@ -503,6 +636,17 @@ export function createLanHiveCoordinator(
       if (runtimeWaiter) {
         runtimeWaiter(request.decision);
       }
+      const remoteMeta = remoteRuntimeApprovals.get(request.approvalId);
+      if (remoteMeta) {
+        remoteRuntimeApprovals.delete(request.approvalId);
+        unmarkTaskWaitingApproval(remoteMeta.roomId, remoteMeta.taskId);
+        await mesh
+          .callPeerRpc(remoteMeta.peerDeviceId, "hive.resolveApproval", {
+            approvalId: request.approvalId,
+            decision: request.decision,
+          })
+          .catch(() => undefined);
+      }
       const linked = pendingApprovalTasks.get(request.approvalId);
       pendingApprovalTasks.delete(request.approvalId);
       if (linked) {
@@ -581,6 +725,8 @@ export function createLanHiveCoordinator(
         settle("reject");
       }
       pendingRuntimeApprovals.clear();
+      remoteRuntimeApprovals.clear();
+      activeTaskApprovals.clear();
       stateListeners.clear();
       pendingApprovalTasks.clear();
     },

@@ -25,7 +25,7 @@ import {
 
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
 const RPC_TIMEOUT_MS = 20_000;
-const DEFAULT_STREAM_MAX_QUEUE_SIZE = 4;
+const DEFAULT_STREAM_MAX_QUEUE_SIZE = 64;
 
 export type LanPeerRpcHandler = (
   params: unknown,
@@ -525,14 +525,20 @@ export async function pollPairStatusFromPeer(input: {
     "/lan/pair/poll",
     { requestId: input.requestId },
     undefined,
-    8_000,
+    2_500,
   );
   const rec = (json && typeof json === "object" ? json : {}) as Record<string, unknown>;
   if (status === 200 && rec.status === "paired" && typeof rec.serverPublicKeyPem === "string") {
     return {
       status: "paired",
-      remoteDeviceId: String(rec.deviceId ?? ""),
-      remoteDeviceName: String(rec.deviceName ?? ""),
+      remoteDeviceId:
+        typeof rec.deviceId === "string" && rec.deviceId.trim()
+          ? rec.deviceId.trim()
+          : undefined,
+      remoteDeviceName:
+        typeof rec.deviceName === "string" && rec.deviceName.trim()
+          ? rec.deviceName.trim()
+          : undefined,
       remotePlatform: (rec.platform as LanMeshDevicePlatform) ?? "unknown",
       serverPublicKeyPem: rec.serverPublicKeyPem,
     };

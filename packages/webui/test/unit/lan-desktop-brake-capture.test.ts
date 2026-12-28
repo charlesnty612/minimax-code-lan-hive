@@ -9,6 +9,8 @@ import {
 import { LanDesktopCaptureBroadcaster } from "../../src/runtime/lan-desktop/capture.js";
 import { executeDesktopInput } from "../../src/runtime/lan-desktop/input.js";
 import type { LanDesktopNativeBackend } from "../../src/runtime/lan-desktop/win32-bridge.js";
+import { createSerializedDesktopInputQueue } from "../../src/client/features/lan-desktop/application/lan-desktop-owner.js";
+import type { LanDesktopInputEvent } from "../../src/shared/contracts/lan-desktop.js";
 import {
   WEBUI_WORKSPACE_LAUNCHER_TILE_ORDER,
   initialWorkspacePanelState,
@@ -143,6 +145,79 @@ describe("M2 LAN desktop brake guard & input", () => {
     }
   });
 
+  it("does not overwrite expectedCursor or self-trip when AI pointer action rejects", async () => {
+    const fake = createFakeBackend();
+    const guard = new LanDesktopBrakeGuard({
+      getCursorPos: () => fake.backend.getCursorPos(),
+      displacementThresholdPx: 35,
+      pollIntervalMs: 5_000,
+    });
+    const failingBackend: LanDesktopNativeBackend = {
+      ...fake.backend,
+      sendPointer: async () => {
+        throw new Error("SendInput failed");
+      },
+    };
+    try {
+      await guard.beginAiSession();
+      await expect(
+        executeDesktopInput(
+          failingBackend,
+          guard,
+          { kind: "click", x: 900, y: 900 },
+          "ai",
+        ),
+      ).rejects.toThrow("SendInput failed");
+      // Cursor never moved from (100,100), so expectedCursor must remain there.
+      expect(await guard.checkCursorDisplacement()).toBe(false);
+      expect(guard.getSnapshot().state).toBe("AI_ACTIVE");
+    } finally {
+      guard.dispose();
+    }
+  });
+
+  it("ignores stale cursor poll that began before an AI cursor action completed", async () => {
+    let cursor = { x: 100, y: 100 };
+    let resolveStalePoll: ((pos: { x: number; y: number }) => void) | undefined;
+    let pollCalls = 0;
+    const guard = new LanDesktopBrakeGuard({
+      getCursorPos: () => {
+        pollCalls += 1;
+        if (pollCalls === 2) {
+          return new Promise<{ x: number; y: number }>((resolve) => {
+            resolveStalePoll = resolve;
+          });
+        }
+        return Promise.resolve({ ...cursor });
+      },
+      displacementThresholdPx: 35,
+      pollIntervalMs: 5_000,
+    });
+    const backend: LanDesktopNativeBackend = {
+      ...createFakeBackend().backend,
+      getCursorPos: async () => ({ ...cursor }),
+      sendPointer: async (input) => {
+        cursor = { x: input.x, y: input.y };
+      },
+    };
+    try {
+      await guard.beginAiSession();
+      const staleCheck = guard.checkCursorDisplacement();
+      expect(resolveStalePoll).toBeDefined();
+
+      // AI moves cursor while the earlier poll IPC is still suspended.
+      await executeDesktopInput(backend, guard, { kind: "move", x: 900, y: 900 }, "ai");
+
+      // Earlier poll resolves with the old pre-move coordinates.
+      resolveStalePoll!({ x: 100, y: 100 });
+      expect(await staleCheck).toBe(false);
+      expect(guard.getSnapshot().state).toBe("AI_ACTIVE");
+      expect(await guard.checkCursorDisplacement()).toBe(false);
+    } finally {
+      guard.dispose();
+    }
+  });
+
   it("trips brake immediately on human web click", async () => {
     const fake = createFakeBackend();
     const guard = new LanDesktopBrakeGuard({
@@ -220,5 +295,46 @@ describe("M2 workspace desktop tab reducer", () => {
       deviceName: "办公机-B",
     });
     expect(state.tabs).toHaveLength(1);
+  });
+});
+
+describe("SerializedDesktopInputQueue", () => {
+  it("preserves FIFO ordering, coalesces consecutive moves, and survives errors", async () => {
+    const started: string[] = [];
+    const completed: string[] = [];
+    let releaseMouseDown!: () => void;
+
+    const queue = createSerializedDesktopInputQueue(async (event: LanDesktopInputEvent) => {
+      const tag =
+        event.kind === "move"
+          ? `move:${event.x},${event.y}`
+          : event.kind === "mouse_down" || event.kind === "mouse_up"
+            ? `${event.kind}:${event.button}`
+            : event.kind;
+      started.push(tag);
+      if (event.kind === "mouse_down") {
+        await new Promise<void>((resolve) => {
+          releaseMouseDown = resolve;
+        });
+      }
+      if (event.kind === "move" && event.x === 20) {
+        completed.push(`${tag}:err`);
+        throw new Error("transient drop");
+      }
+      completed.push(tag);
+    });
+
+    queue.enqueue({ kind: "mouse_down", x: 1, y: 1, button: "left" });
+    queue.enqueue({ kind: "move", x: 10, y: 10 });
+    queue.enqueue({ kind: "move", x: 20, y: 20 });
+    queue.enqueue({ kind: "mouse_up", x: 20, y: 20, button: "left" });
+
+    // Only mouse_down may be in flight until it completes.
+    expect(started).toEqual(["mouse_down:left"]);
+    releaseMouseDown();
+    await queue.flush();
+
+    expect(started).toEqual(["mouse_down:left", "move:20,20", "mouse_up:left"]);
+    expect(completed).toEqual(["mouse_down:left", "move:20,20:err", "mouse_up:left"]);
   });
 });

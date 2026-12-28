@@ -245,10 +245,12 @@ describe("LAN Hive Agent desktop tools and real Runtime taskExecutor", () => {
   it(
     "gates desktop_* tools behind LAN Hive switch, invokes them from real LLM turns, and intercepts sensitive redlines",
     async () => {
-      let step = 0;
       const plan: StubTurnPlan = {
         requests: [],
-        nextReply: ({ messages }) => {
+        nextReply: ({ tools, messages }) => {
+          if (tools.length === 0) {
+            return { content: "title" };
+          }
           let lastUserIdx = -1;
           for (let i = messages.length - 1; i >= 0; i--) {
             if (messages[i]?.role === "user") {
@@ -269,20 +271,17 @@ describe("LAN Hive Agent desktop tools and real Runtime taskExecutor", () => {
             return { content: "no-desktop-tools" };
           }
           if (userText.includes("ENABLED_FLOW")) {
-            if (!lastToolMsg) {
-              step = 1;
+            if (turnToolMsgs.length === 0) {
               return {
                 toolCalls: [{ id: "tc-list", name: "desktop_list_devices", arguments: {} }],
               };
             }
-            if (step === 1) {
-              step = 2;
+            if (turnToolMsgs.length === 1) {
               return {
                 toolCalls: [{ id: "tc-shot", name: "desktop_screenshot", arguments: { quality: 60 } }],
               };
             }
-            if (step === 2) {
-              step = 3;
+            if (turnToolMsgs.length === 2) {
               return {
                 toolCalls: [{ id: "tc-type", name: "desktop_type", arguments: { text: "LLM直接操控成功" } }],
               };

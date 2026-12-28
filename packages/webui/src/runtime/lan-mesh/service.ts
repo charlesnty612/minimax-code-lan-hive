@@ -170,7 +170,7 @@ export function createLanMeshService(
               );
               store.upsert({
                 deviceId: res.remoteDeviceId,
-                deviceName: res.remoteDeviceName ?? entry.fallbackName,
+                deviceName: res.remoteDeviceName || entry.fallbackName,
                 platform: res.remotePlatform ?? "unknown",
                 host: entry.host,
                 port: entry.port,
@@ -653,9 +653,14 @@ export function createLanMeshService(
       if (!peer) {
         throw new Error(`Peer ${targetDeviceId} is not paired`);
       }
-      return openLanPeerStream<T>(peer, deviceId, method, params, signal, {
-        maxQueueSize: method === "desktop.watchFrames" ? 2 : 4,
-      });
+      return openLanPeerStream<T>(
+        peer,
+        deviceId,
+        method,
+        params,
+        signal,
+        method === "desktop.watchFrames" ? { maxQueueSize: 2 } : undefined,
+      );
     },
     triggerDiscoveryBeacon: () => {
       discovery?.sendBeaconNow();

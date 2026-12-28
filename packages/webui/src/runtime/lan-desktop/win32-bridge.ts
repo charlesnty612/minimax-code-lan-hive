@@ -425,6 +425,7 @@ public static class LanDesktopNative {
         } finally {
             try {
                 if (hadText && prev != null) Clipboard.SetText(prev, TextDataFormat.UnicodeText);
+                else Clipboard.Clear();
             } catch {}
         }
     }
