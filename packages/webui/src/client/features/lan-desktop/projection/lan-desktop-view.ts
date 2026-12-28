@@ -3,6 +3,7 @@
 import type {
   LanMeshDevicePlatform,
   LanMeshPairStatus,
+  LanMeshTailscaleBackendState,
   WebuiLanMeshDevice,
   WebuiLanMeshPairingQr,
   WebuiLanMeshPendingPairRequest,
@@ -24,6 +25,7 @@ export interface WebuiLanDesktopSnapshot {
   readonly pendingRequests: readonly WebuiLanMeshPendingPairRequest[];
   readonly pairingQr?: WebuiLanMeshPairingQr;
   readonly busy?: boolean;
+  readonly tailscaleBusy?: boolean;
   readonly error?: string;
 }
 
@@ -51,5 +53,21 @@ export function lanPairStatusLabel(status: LanMeshPairStatus): string {
     case "discovered":
     default:
       return "同账号发现";
+  }
+}
+
+export function lanTailscaleStateLabel(state: LanMeshTailscaleBackendState): string {
+  switch (state) {
+    case "running":
+      return "已连接";
+    case "needs_login":
+      return "待登录";
+    case "stopped":
+      return "已停止";
+    case "not_installed":
+      return "未安装";
+    case "unknown":
+    default:
+      return "状态未知";
   }
 }

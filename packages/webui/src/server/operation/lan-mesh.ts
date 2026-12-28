@@ -18,6 +18,7 @@ import type {
   WebuiLanMeshRespondPairInput,
   WebuiLanMeshSetSettingsRequest,
   WebuiLanMeshSettings,
+  WebuiLanMeshTailscaleActionRequest,
   WebuiLanMeshUnpairInput,
 } from "../../shared/contracts/lan-mesh.js";
 import type { WebuiOperation, WebuiOperationValidation } from "./operation-contract.js";
@@ -65,7 +66,46 @@ export const lanMeshSetSettingsOperation: WebuiOperation<
     if (!rec || typeof rec.enabled !== "boolean") {
       return invalid(`${LAN_MESH_SET_SETTINGS_OPERATION_NAME} requires boolean enabled`);
     }
-    return { ok: true, body: { enabled: rec.enabled } };
+    if (rec.tailscaleAction === undefined) {
+      return { ok: true, body: { enabled: rec.enabled } };
+    }
+    const actionRec = asRecord(rec.tailscaleAction);
+    if (!actionRec || (actionRec.kind !== "install" && actionRec.kind !== "login")) {
+      return invalid("tailscaleAction.kind must be 'install' or 'login'");
+    }
+    let authKey: string | undefined;
+    if (actionRec.authKey !== undefined) {
+      if (typeof actionRec.authKey !== "string") {
+        return invalid("tailscaleAction.authKey must be a string");
+      }
+      const trimmed = actionRec.authKey.trim();
+      if (trimmed.length > 0) {
+        if (
+          trimmed.length > 256 ||
+          trimmed.startsWith("-") ||
+          !/^[A-Za-z0-9._-]+$/u.test(trimmed)
+        ) {
+          return invalid("tailscaleAction.authKey contains invalid characters");
+        }
+        authKey = trimmed;
+      }
+    }
+    let hostname: string | undefined;
+    if (actionRec.hostname !== undefined) {
+      if (typeof actionRec.hostname !== "string" || actionRec.hostname.trim().length > 63) {
+        return invalid("tailscaleAction.hostname must be a string <= 63 chars");
+      }
+      const trimmedHost = actionRec.hostname.trim();
+      if (trimmedHost.length > 0) {
+        hostname = trimmedHost;
+      }
+    }
+    const tailscaleAction: WebuiLanMeshTailscaleActionRequest = {
+      kind: actionRec.kind,
+      ...(authKey ? { authKey } : {}),
+      ...(hostname ? { hostname } : {}),
+    };
+    return { ok: true, body: { enabled: rec.enabled, tailscaleAction } };
   },
 };
 

@@ -1,6 +1,6 @@
 // High-level LAN Mesh service: combines default-off gating, zero-config UDP
-// discovery, Tailscale status peer discovery, encrypted X25519/AES-256-GCM
-// pairing, and peer RPC/stream routing.
+// discovery, Tailscale status peer discovery & 1-click setup, encrypted
+// X25519/AES-256-GCM pairing, and peer RPC/stream routing.
 
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,11 @@ import type {
   WebuiLanMeshPairingQr,
   WebuiLanMeshRequestPairInput,
   WebuiLanMeshRespondPairInput,
+  WebuiLanMeshSetSettingsRequest,
   WebuiLanMeshSettings,
+  WebuiLanMeshTailscaleActionRequest,
+  WebuiLanMeshTailscaleSetupResult,
+  WebuiLanMeshTailscaleStatus,
   WebuiLanMeshUnpairInput,
 } from "../../shared/contracts/lan-mesh.js";
 import { remoteControlDeviceName } from "../remote-control/device-name.js";
@@ -50,7 +54,9 @@ import {
   type LanStoredPairedDevice,
 } from "./pairing.js";
 import {
+  getTailscaleStatus,
   listTailscaleOnlinePeers,
+  runTailscaleSetup,
   type TailscalePeerCandidate,
 } from "./tailscale.js";
 
@@ -80,6 +86,16 @@ export interface LanMeshServiceOptions {
   readonly ignoreEnvFlag?: boolean;
   /** Optional Tailscale peer lister override (defaults to `tailscale status --json`). */
   readonly listTailscalePeers?: () => Promise<readonly TailscalePeerCandidate[]>;
+  /** Optional Tailscale status reader override for tests. */
+  readonly getTailscaleStatus?: () => Promise<WebuiLanMeshTailscaleStatus>;
+  /** Optional Tailscale install/login runner override for tests. */
+  readonly setupTailscale?: (
+    action: WebuiLanMeshTailscaleActionRequest,
+    options?: { readonly defaultHostname?: string },
+  ) => Promise<{
+    readonly result: WebuiLanMeshTailscaleSetupResult;
+    readonly status: WebuiLanMeshTailscaleStatus;
+  }>;
 }
 
 export interface LanMeshLocalIdentity {
@@ -94,7 +110,9 @@ export interface LanMeshService {
   readonly isEnabled: () => boolean;
   readonly getLocalIdentity: () => LanMeshLocalIdentity;
   readonly getSettings: () => Promise<WebuiLanMeshSettings>;
-  readonly setSettings: (enabled: boolean) => Promise<WebuiLanMeshSettings>;
+  readonly setSettings: (
+    input: boolean | WebuiLanMeshSetSettingsRequest,
+  ) => Promise<WebuiLanMeshSettings>;
   readonly listDevices: () => Promise<WebuiLanMeshDeviceList>;
   readonly getPairingQr: () => Promise<WebuiLanMeshPairingQr>;
   readonly requestPair: (
@@ -184,7 +202,7 @@ export function createLanMeshService(
               );
               store.upsert({
                 deviceId: res.remoteDeviceId,
-                deviceName: res.remoteDeviceName ?? entry.fallbackName,
+                deviceName: res.remoteDeviceName || entry.fallbackName,
                 platform: res.remotePlatform ?? "unknown",
                 host: entry.host,
                 port: entry.port,
@@ -341,11 +359,30 @@ export function createLanMeshService(
     isLocal: true,
   });
 
-  const getSettings = async (): Promise<WebuiLanMeshSettings> => {
+  const readTailscaleStatus = async (): Promise<WebuiLanMeshTailscaleStatus | undefined> => {
+    if (options.gatewayHost === "127.0.0.1" && !options.getTailscaleStatus) {
+      return undefined;
+    }
+    const reader = options.getTailscaleStatus ?? getTailscaleStatus;
+    try {
+      return await reader();
+    } catch {
+      return undefined;
+    }
+  };
+
+  const getSettingsInternal = async (
+    tailscaleOverride?: WebuiLanMeshTailscaleStatus,
+  ): Promise<WebuiLanMeshSettings> => {
     if (enabled) {
       await ensureStarted().catch(() => undefined);
     }
-    const accountHash = await refreshAccountHash();
+    const [accountHash, tailscale] = await Promise.all([
+      refreshAccountHash(),
+      tailscaleOverride !== undefined
+        ? Promise.resolve(tailscaleOverride)
+        : readTailscaleStatus(),
+    ]);
     return {
       enabled,
       envForced,
@@ -356,20 +393,39 @@ export function createLanMeshService(
       ...(accountHash ? { accountHashPrefix: accountHash.slice(0, 12) } : {}),
       ...(gateway ? { gatewayPort: gateway.port } : {}),
       discoveryPort: discovery?.port ?? options.discoveryPort ?? DEFAULT_LAN_DISCOVERY_PORT,
+      ...(tailscale ? { tailscale } : {}),
     };
   };
 
-  const setSettings = async (nextEnabled: boolean): Promise<WebuiLanMeshSettings> => {
+  const setSettings = async (
+    input: boolean | WebuiLanMeshSetSettingsRequest,
+  ): Promise<WebuiLanMeshSettings> => {
+    const req: WebuiLanMeshSetSettingsRequest =
+      typeof input === "boolean" ? { enabled: input } : input;
     if (!envForced) {
-      enabled = nextEnabled;
-      saveLanSettings(dataDir, { enabled: nextEnabled, deviceId });
+      enabled = req.enabled;
+      saveLanSettings(dataDir, { enabled: req.enabled, deviceId });
     }
     if (enabled) {
       await ensureStarted();
     } else {
       await stopRuntime();
     }
-    return getSettings();
+    let tailscaleOverride: WebuiLanMeshTailscaleStatus | undefined;
+    let tailscaleSetup: WebuiLanMeshTailscaleSetupResult | undefined;
+    if (req.tailscaleAction) {
+      const runner = options.setupTailscale ?? runTailscaleSetup;
+      const outcome = await runner(req.tailscaleAction, {
+        defaultHostname: deviceName,
+      });
+      tailscaleOverride = outcome.status;
+      tailscaleSetup = outcome.result;
+    }
+    const base = await getSettingsInternal(tailscaleOverride);
+    return {
+      ...base,
+      ...(tailscaleSetup ? { tailscaleSetup } : {}),
+    };
   };
 
   const probePairedPeerLiveness = async (
@@ -739,7 +795,7 @@ export function createLanMeshService(
       host: getLocalHost(),
       port: gateway?.port ?? 0,
     }),
-    getSettings,
+    getSettings: () => getSettingsInternal(),
     setSettings,
     listDevices,
     getPairingQr,

@@ -19,7 +19,14 @@ import {
   pruneSeenNonces,
 } from "../../src/runtime/lan-mesh/pairing.js";
 import { createLanMeshService } from "../../src/runtime/lan-mesh/service.js";
-import { parseTailscaleStatusJson } from "../../src/runtime/lan-mesh/tailscale.js";
+import {
+  extractTailscaleAuthUrl,
+  isValidTailscaleAuthKey,
+  parseTailscaleStatusJson,
+  parseTailscaleStatusOverview,
+  sanitizeTailscaleHostname,
+} from "../../src/runtime/lan-mesh/tailscale.js";
+import { lanMeshSetSettingsOperation } from "../../src/server/operation/lan-mesh.js";
 
 const tempDirs: string[] = [];
 
@@ -101,6 +108,73 @@ describe("LAN Mesh RFC1918 & Tailscale private network guard", () => {
       { hostName: "office-win", ip: "100.88.12.34", os: "windows" },
     ]);
   });
+
+  it("parses tailscale status overview, auth URLs, and validates auth keys/hostnames", () => {
+    const runningOverview = parseTailscaleStatusOverview(
+      JSON.stringify({
+        BackendState: "Running",
+        CurrentTailnet: { Name: "user@example.com" },
+        Self: {
+          ID: "self-id",
+          HostName: "home-desktop",
+          TailscaleIPs: ["fd7a:115c:a1e0::1", "100.77.88.99"],
+        },
+        Peer: {
+          "peer-1": {
+            HostName: "office-mac",
+            Online: true,
+            TailscaleIPs: ["100.77.88.100"],
+          },
+        },
+      }),
+      "win32",
+    );
+    expect(runningOverview.installed).toBe(true);
+    expect(runningOverview.running).toBe(true);
+    expect(runningOverview.state).toBe("running");
+    expect(runningOverview.selfIp).toBe("100.77.88.99");
+    expect(runningOverview.tailnetName).toBe("user@example.com");
+    expect(runningOverview.onlinePeerCount).toBe(1);
+    expect(runningOverview.installSupported).toBe(true);
+
+    const loginOverview = parseTailscaleStatusOverview(
+      JSON.stringify({
+        BackendState: "NeedsLogin",
+        AuthURL: "https://login.tailscale.com/a/abc123",
+      }),
+      "darwin",
+    );
+    expect(loginOverview.running).toBe(false);
+    expect(loginOverview.state).toBe("needs_login");
+    expect(loginOverview.authUrl).toBe("https://login.tailscale.com/a/abc123");
+
+    expect(
+      extractTailscaleAuthUrl("To authenticate, visit:\n\thttps://login.tailscale.com/a/xyz789\n"),
+    ).toBe("https://login.tailscale.com/a/xyz789");
+    expect(isValidTailscaleAuthKey("tskey-auth-k12345CNTRL-abcdef")).toBe(true);
+    expect(isValidTailscaleAuthKey("--evil-flag")).toBe(false);
+    expect(isValidTailscaleAuthKey("tskey; rm -rf /")).toBe(false);
+    expect(sanitizeTailscaleHostname("My Office PC #1!")).toBe("my-office-pc-1");
+
+    expect(
+      lanMeshSetSettingsOperation.validate({
+        enabled: true,
+        tailscaleAction: { kind: "login", authKey: "tskey-auth-abc123" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      lanMeshSetSettingsOperation.validate({
+        enabled: true,
+        tailscaleAction: { kind: "login", authKey: "--bad" },
+      }).ok,
+    ).toBe(false);
+    expect(
+      lanMeshSetSettingsOperation.validate({
+        enabled: true,
+        tailscaleAction: { kind: "uninstall" },
+      }).ok,
+    ).toBe(false);
+  });
 });
 
 describe("LAN Mesh accountHash and AES-256-GCM crypto", () => {
@@ -178,6 +252,7 @@ describe("LAN Mesh service default-off, discovery, and encrypted pairing", () =>
     const svc = createLanMeshService({
       dataDir: dir,
       getAccountId: () => "acct-1",
+      gatewayHost: "127.0.0.1",
       ignoreEnvFlag: true,
     });
     try {
@@ -433,6 +508,65 @@ describe("LAN Mesh service default-off, discovery, and encrypted pairing", () =>
       expect(pairedB?.online).toBe(true);
     } finally {
       await Promise.all([nodeA.dispose(), nodeB.dispose(), nodeC.dispose()]);
+    }
+  });
+
+  it("exposes Tailscale status and delegates install/login actions via setSettings", async () => {
+    const dir = makeTempDir();
+    let seenAction: string | undefined;
+    const svc = createLanMeshService({
+      dataDir: dir,
+      deviceName: "Node-Setup",
+      getAccountId: () => "acct-ts-setup",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: 44841,
+      broadcastIntervalMs: 60_000,
+      ignoreEnvFlag: true,
+      getTailscaleStatus: async () => ({
+        installed: true,
+        running: false,
+        state: "needs_login",
+        onlinePeerCount: 0,
+        installSupported: true,
+        installCommandHint: "winget install --id Tailscale.Tailscale --exact",
+        downloadUrl: "https://tailscale.com/download/windows",
+      }),
+      setupTailscale: async (action) => {
+        seenAction = `${action.kind}:${action.authKey ?? ""}`;
+        return {
+          result: {
+            ok: true,
+            kind: action.kind,
+            message: "已接入 Tailscale 跨网组网 (100.88.1.2)",
+          },
+          status: {
+            installed: true,
+            running: true,
+            state: "running",
+            selfIp: "100.88.1.2",
+            onlinePeerCount: 2,
+            installSupported: true,
+            installCommandHint: "winget install --id Tailscale.Tailscale --exact",
+            downloadUrl: "https://tailscale.com/download/windows",
+          },
+        };
+      },
+    });
+    try {
+      const initial = await svc.getSettings();
+      expect(initial.tailscale?.state).toBe("needs_login");
+
+      const updated = await svc.setSettings({
+        enabled: true,
+        tailscaleAction: { kind: "login", authKey: "tskey-auth-demo123" },
+      });
+      expect(seenAction).toBe("login:tskey-auth-demo123");
+      expect(updated.tailscale?.running).toBe(true);
+      expect(updated.tailscale?.selfIp).toBe("100.88.1.2");
+      expect(updated.tailscaleSetup?.ok).toBe(true);
+    } finally {
+      await svc.dispose();
     }
   });
 });

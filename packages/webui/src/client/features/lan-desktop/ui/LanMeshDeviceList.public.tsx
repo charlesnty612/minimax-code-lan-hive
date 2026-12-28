@@ -15,6 +15,7 @@ import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
 import {
   lanPairStatusLabel,
   lanPlatformLabel,
+  lanTailscaleStateLabel,
 } from "../projection/lan-desktop-view.js";
 
 export interface LanMeshDeviceListProps {
@@ -29,6 +30,8 @@ export function LanMeshDeviceList({
   const owner = useWebuiLanDesktopOwner();
   const [qrOpen, setQrOpen] = useState(false);
   const [qrPayloadInput, setQrPayloadInput] = useState("");
+  const [authKeyOpen, setAuthKeyOpen] = useState(false);
+  const [authKeyInput, setAuthKeyInput] = useState("");
   const [lastSuccess, setLastSuccess] = useState<string | undefined>();
   const [lastError, setLastError] = useState<string | undefined>();
 
@@ -113,13 +116,17 @@ export function LanMeshDeviceList({
     }
   };
 
+  const tailscale = snapshot.settings?.tailscale;
+  const tailscaleAuthUrl =
+    snapshot.settings?.tailscaleSetup?.authUrl ?? tailscale?.authUrl;
+
   return (
     <div className="webui-lan-mesh-panel" data-testid="lan-mesh-panel">
       <div className="webui-lan-mesh-header">
         <div>
-          <h3 className="webui-lan-mesh-title">同账号局域网虚拟桌面与蜂巢协同</h3>
+          <h3 className="webui-lan-mesh-title">同账号局域网与跨网虚拟桌面 · 蜂巢协同</h3>
           <p className="webui-lan-mesh-desc">
-            仅在 RFC1918 私网内广播账号哈希指纹（绝不发送明文账号或 Token），支持一键/扫码 X25519 + AES-256-GCM 加密配对。
+            局域网零配置广播发现，跨外网接入 Tailscale (100.64.0.0/10) 自动发现同账号设备，全程 X25519 + AES-256-GCM 端到端加密。
           </p>
         </div>
         <WebuiInline gap="small" align="center">
@@ -137,7 +144,7 @@ export function LanMeshDeviceList({
       {!enabled ? (
         <FeedbackEmpty
           title="默认关闭（零端口、零后台开销）"
-          description="开启后将自动发现同一 MiniMax 账号下的局域网设备。"
+          description="开启后将自动发现同一 MiniMax 账号下的局域网及 Tailscale 跨网设备。"
         />
       ) : (
         <WebuiStack gap="medium">
@@ -154,7 +161,7 @@ export function LanMeshDeviceList({
                 variant="surface-quiet"
                 size="compact"
                 data-testid="lan-mesh-refresh"
-                onClick={() => void owner.refreshDevices()}
+                onClick={() => void owner.load()}
               >
                 <IconRefresh aria-hidden="true" size={14} stroke={1.7} />
                 刷新
@@ -190,6 +197,125 @@ export function LanMeshDeviceList({
               ) : null}
             </WebuiInline>
           </WebuiInline>
+
+          {tailscale ? (
+            <div className="webui-lan-mesh-row" data-testid="lan-mesh-tailscale-card">
+              <div className="webui-lan-mesh-row-meta" style={{ flex: 1 }}>
+                <div className="webui-lan-mesh-row-name">
+                  <span>跨网组网 (Tailscale)</span>
+                  <span
+                    className={`webui-lan-mesh-badge${tailscale.running ? " is-online" : ""}`}
+                  >
+                    {lanTailscaleStateLabel(tailscale.state)}
+                  </span>
+                  {tailscale.selfIp ? (
+                    <span className="webui-lan-mesh-badge">{tailscale.selfIp}</span>
+                  ) : null}
+                </div>
+                <span className="webui-lan-mesh-row-sub">
+                  {tailscale.running
+                    ? `已接入跨网隧道${tailscale.tailnetName ? ` · ${tailscale.tailnetName}` : ""} · 在线节点 ${tailscale.onlinePeerCount} 台（同账号设备将自动出现）`
+                    : !tailscale.installed
+                      ? `未安装 Tailscale（仅同局域网可用；跨网使用可一键安装或访问官网）`
+                      : "已安装 Tailscale，登录后即可自动发现异地同账号设备。"}
+                </span>
+                {tailscaleAuthUrl ? (
+                  <span className="webui-lan-mesh-row-sub">
+                    登录链接：{" "}
+                    <a
+                      href={tailscaleAuthUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      打开 Tailscale 授权页面
+                    </a>
+                  </span>
+                ) : null}
+                {tailscale.installed && !tailscale.running ? (
+                  <WebuiDisclosure open={authKeyOpen} axis="vertical">
+                    <WebuiInline gap="small" className="pt-2">
+                      <WebuiTextInput
+                        className="min-w-0 flex-1"
+                        type="password"
+                        autoComplete="off"
+                        value={authKeyInput}
+                        aria-label="Tailscale Auth Key（可选，免验证码）"
+                        placeholder="粘贴 Tailscale Pre-Auth Key (tskey-auth-...)"
+                        data-testid="lan-mesh-tailscale-authkey-input"
+                        onChange={(event) => setAuthKeyInput(event.currentTarget.value)}
+                      />
+                      <WebuiButton
+                        variant="surface-quiet"
+                        size="compact"
+                        disabled={snapshot.tailscaleBusy || !authKeyInput.trim()}
+                        data-testid="lan-mesh-tailscale-authkey-submit"
+                        onClick={() => {
+                          const key = authKeyInput.trim();
+                          setAuthKeyInput("");
+                          void runAction(() =>
+                            owner.setupTailscale({ kind: "login", authKey: key }),
+                          );
+                        }}
+                      >
+                        用 Key 入网
+                      </WebuiButton>
+                    </WebuiInline>
+                  </WebuiDisclosure>
+                ) : null}
+              </div>
+              <WebuiInline gap="small">
+                {!tailscale.installed ? (
+                  <>
+                    {tailscale.installSupported ? (
+                      <WebuiButton
+                        variant="surface-quiet"
+                        size="compact"
+                        disabled={snapshot.tailscaleBusy}
+                        data-testid="lan-mesh-tailscale-install"
+                        onClick={() =>
+                          void runAction(() => owner.setupTailscale({ kind: "install" }))
+                        }
+                      >
+                        {snapshot.tailscaleBusy ? "安装中..." : "一键安装"}
+                      </WebuiButton>
+                    ) : null}
+                    <a
+                      href={tailscale.downloadUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="webui-lan-mesh-row-sub underline"
+                    >
+                      官网下载
+                    </a>
+                  </>
+                ) : !tailscale.running ? (
+                  <>
+                    <WebuiButton
+                      variant="surface-quiet"
+                      size="compact"
+                      disabled={snapshot.tailscaleBusy}
+                      data-testid="lan-mesh-tailscale-login"
+                      onClick={() =>
+                        void runAction(() => owner.setupTailscale({ kind: "login" }))
+                      }
+                    >
+                      {snapshot.tailscaleBusy ? "连接中..." : "一键登录"}
+                    </WebuiButton>
+                    <WebuiButton
+                      variant="quiet-action"
+                      size="compact"
+                      disabled={snapshot.tailscaleBusy}
+                      data-testid="lan-mesh-tailscale-toggle-key"
+                      onClick={() => setAuthKeyOpen((prev) => !prev)}
+                    >
+                      Auth Key
+                    </WebuiButton>
+                  </>
+                ) : null}
+              </WebuiInline>
+            </div>
+          ) : null}
 
           <WebuiDisclosure open={qrOpen} axis="vertical">
             <div className="webui-lan-mesh-qr-box" data-testid="lan-mesh-qr-box">
@@ -275,8 +401,8 @@ export function LanMeshDeviceList({
 
           {snapshot.devices.length === 0 ? (
             <FeedbackEmpty
-              title="暂未发现其他同账号局域网设备"
-              description="请确保局域网内另一台电脑开启了「远程与蜂巢」开关并登录了同一个 MiniMax 账号。"
+              title="暂未发现其他同账号设备"
+              description="请确保局域网或 Tailscale 内的另一台电脑开启了「远程与蜂巢」开关并登录了同一个 MiniMax 账号。"
             />
           ) : (
             <div className="webui-lan-mesh-list" data-testid="lan-mesh-device-list">
