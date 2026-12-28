@@ -11,6 +11,7 @@ import {
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import type { LanMeshDevicePlatform } from "../../shared/contracts/lan-mesh.js";
+import type { LanDiscoveredPeer } from "./discovery.js";
 import {
   decryptLanEnvelope,
   deriveLanSharedKey,
@@ -72,7 +73,7 @@ export interface LanPeerGatewayHandle {
   readonly close: () => Promise<void>;
 }
 
-function resolveDefaultGatewayPort(): number {
+export function resolveDefaultGatewayPort(): number {
   const raw = process.env.WEBUI_LAN_HIVE_GATEWAY_PORT?.trim();
   if (raw) {
     const parsed = Number(raw);
@@ -189,6 +190,7 @@ export async function startLanPeerGateway(
   const noncePruneTimer = setInterval(() => pruneSeenNonces(seenNonces), 60_000);
   noncePruneTimer.unref?.();
   const wss = new WebSocketServer({ noServer: true });
+  let boundPort = options.port ?? 0;
 
   const server: Server = createServer((req, res) => {
     void handleHttp(req, res);
@@ -219,6 +221,27 @@ export async function startLanPeerGateway(
       return;
     }
     const rec = body as Record<string, unknown>;
+
+    if (urlPath === "/lan/discover/probe") {
+      const localHash = options.getAccountHash();
+      if (!localHash) {
+        sendJson(res, 403, { error: "Target device is not signed in" });
+        return;
+      }
+      if (rec.accountHash !== localHash) {
+        sendJson(res, 403, { error: "Account mismatch" });
+        return;
+      }
+      sendJson(res, 200, {
+        v: 1,
+        deviceId: options.deviceId,
+        deviceName: options.deviceName,
+        platform: options.platform,
+        gatewayPort: boundPort,
+        accountHash: localHash,
+      });
+      return;
+    }
 
     if (urlPath === "/lan/pair/request") {
       const localHash = options.getAccountHash();
@@ -454,7 +477,7 @@ export async function startLanPeerGateway(
     }
   }
   const addr = server.address();
-  const boundPort = typeof addr === "object" && addr ? addr.port : listenPort;
+  boundPort = typeof addr === "object" && addr ? addr.port : listenPort;
 
   return {
     port: boundPort,
@@ -472,6 +495,63 @@ export async function startLanPeerGateway(
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+export async function probeLanPeerDiscovery(input: {
+  readonly host: string;
+  readonly port: number;
+  readonly accountHash: string;
+  readonly timeoutMs?: number;
+}): Promise<LanDiscoveredPeer | undefined> {
+  if (!isPrivateLanAddress(input.host) || input.port <= 0 || input.port > 65535) {
+    return undefined;
+  }
+  try {
+    const { status, json } = await httpPostJson(
+      input.host,
+      input.port,
+      "/lan/discover/probe",
+      { accountHash: input.accountHash },
+      undefined,
+      input.timeoutMs ?? 1_200,
+    );
+    if (status !== 200 || !json || typeof json !== "object") return undefined;
+    const rec = json as Record<string, unknown>;
+    if (
+      rec.v !== 1 ||
+      typeof rec.deviceId !== "string" ||
+      typeof rec.deviceName !== "string" ||
+      typeof rec.accountHash !== "string" ||
+      rec.accountHash !== input.accountHash
+    ) {
+      return undefined;
+    }
+    const platform = (
+      rec.platform === "windows" ||
+      rec.platform === "macos" ||
+      rec.platform === "linux"
+        ? rec.platform
+        : "unknown"
+    ) as LanMeshDevicePlatform;
+    const port =
+      typeof rec.gatewayPort === "number" &&
+      Number.isInteger(rec.gatewayPort) &&
+      rec.gatewayPort > 0 &&
+      rec.gatewayPort <= 65535
+        ? rec.gatewayPort
+        : input.port;
+    return {
+      deviceId: rec.deviceId,
+      deviceName: rec.deviceName,
+      platform,
+      host: input.host,
+      port,
+      accountHash: rec.accountHash,
+      lastSeenAt: Date.now(),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function sendPairRequestToPeer(input: {

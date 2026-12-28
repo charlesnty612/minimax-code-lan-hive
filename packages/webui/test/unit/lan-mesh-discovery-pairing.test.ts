@@ -19,6 +19,7 @@ import {
   pruneSeenNonces,
 } from "../../src/runtime/lan-mesh/pairing.js";
 import { createLanMeshService } from "../../src/runtime/lan-mesh/service.js";
+import { parseTailscaleStatusJson } from "../../src/runtime/lan-mesh/tailscale.js";
 
 const tempDirs: string[] = [];
 
@@ -66,6 +67,39 @@ describe("LAN Mesh RFC1918 & Tailscale private network guard", () => {
     expect(isPrivateLanAddress("0.0.0.0")).toBe(false);
     expect(isPrivateLanAddress("not-an-ip")).toBe(false);
     expect(isPrivateLanAddress("")).toBe(false);
+  });
+
+  it("parses tailscale status --json into online IPv4-preferred peer candidates", () => {
+    const raw = JSON.stringify({
+      BackendState: "Running",
+      Self: { ID: "self-id" },
+      Peer: {
+        "self-id": {
+          HostName: "my-pc",
+          Online: true,
+          TailscaleIPs: ["100.64.0.1"],
+        },
+        "peer-online": {
+          HostName: "office-win",
+          Online: true,
+          TailscaleIPs: ["fd7a:115c:a1e0::2", "100.88.12.34"],
+          OS: "windows",
+        },
+        "peer-offline": {
+          HostName: "sleep-laptop",
+          Online: false,
+          TailscaleIPs: ["100.88.12.99"],
+        },
+        "peer-invalid": {
+          HostName: "bad-peer",
+          Online: true,
+          TailscaleIPs: ["8.8.8.8"],
+        },
+      },
+    });
+    expect(parseTailscaleStatusJson(raw)).toEqual([
+      { hostName: "office-win", ip: "100.88.12.34", os: "windows" },
+    ]);
   });
 });
 
@@ -315,20 +349,11 @@ describe("LAN Mesh service default-off, discovery, and encrypted pairing", () =>
     }
   });
 
-  it("detects cross-subnet / Tailscale paired peer online via mesh.ping without UDP beacons and uses stable default gateway port", async () => {
+  it("auto-discovers same-account Tailscale peers via /lan/discover/probe without UDP beacons and supports 1-click pairing", async () => {
     const dirA = makeTempDir();
     const dirB = makeTempDir();
-    // Isolated discovery ports with no loopbackTargets simulate Tailscale L3 where UDP broadcast does not traverse.
-    const nodeA = createLanMeshService({
-      dataDir: dirA,
-      deviceName: "NodeA-Tailscale",
-      getAccountId: () => "acct-tailscale",
-      gatewayHost: "127.0.0.1",
-      discoveryPort: 44831,
-      loopbackTargets: [{ host: "127.0.0.1", port: 44839 }],
-      broadcastIntervalMs: 60_000,
-      ignoreEnvFlag: true,
-    });
+    const dirC = makeTempDir();
+
     const nodeB = createLanMeshService({
       dataDir: dirB,
       deviceName: "NodeB-Tailscale",
@@ -339,28 +364,75 @@ describe("LAN Mesh service default-off, discovery, and encrypted pairing", () =>
       broadcastIntervalMs: 60_000,
       ignoreEnvFlag: true,
     });
+    const nodeC = createLanMeshService({
+      dataDir: dirC,
+      deviceName: "NodeC-OtherAccount",
+      getAccountId: () => "acct-stranger",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: 44833,
+      loopbackTargets: [{ host: "127.0.0.1", port: 44839 }],
+      broadcastIntervalMs: 60_000,
+      ignoreEnvFlag: true,
+    });
+
+    let portB = 0;
+    let portC = 0;
+    const nodeA = createLanMeshService({
+      dataDir: dirA,
+      deviceName: "NodeA-Tailscale",
+      getAccountId: () => "acct-tailscale",
+      gatewayHost: "127.0.0.1",
+      discoveryPort: 44831,
+      loopbackTargets: [{ host: "127.0.0.1", port: 44839 }],
+      broadcastIntervalMs: 60_000,
+      ignoreEnvFlag: true,
+      listTailscalePeers: async () => [
+        { hostName: "node-b", ip: "127.0.0.1", port: portB },
+        { hostName: "node-c", ip: "127.0.0.1", port: portC },
+      ],
+    });
 
     try {
-      const settingsA = await nodeA.setSettings(true);
-      const settingsB = await nodeB.setSettings(true);
-      // First node binds DEFAULT_LAN_GATEWAY_PORT (or falls back if busy), second falls back cleanly without crashing.
+      const [settingsA, settingsB, settingsC] = await Promise.all([
+        nodeA.setSettings(true),
+        nodeB.setSettings(true),
+        nodeC.setSettings(true),
+      ]);
+      portB = settingsB.gatewayPort!;
+      portC = settingsC.gatewayPort!;
       expect(settingsA.gatewayPort).toBeGreaterThan(0);
-      expect(settingsB.gatewayPort).toBeGreaterThan(0);
-      expect(settingsA.gatewayPort).not.toBe(settingsB.gatewayPort);
+      expect(portB).toBeGreaterThan(0);
+      expect(settingsA.gatewayPort).not.toBe(portB);
       expect(DEFAULT_LAN_GATEWAY_PORT).toBe(43820);
 
-      const qrB = await nodeB.getPairingQr();
-      const pairRes = await nodeA.requestPair({ qrPayload: qrB.payload });
-      expect(pairRes.ok).toBe(true);
-      expect(pairRes.status).toBe("paired");
+      // Zero UDP beacons exchanged; Tailscale probe discovers same-account NodeB and filters out NodeC.
+      const discoveredList = await nodeA.listDevices();
+      const foundB = discoveredList.devices.find((d) => d.deviceName === "NodeB-Tailscale");
+      expect(foundB).toBeDefined();
+      expect(foundB?.online).toBe(true);
+      expect(foundB?.paired).toBe(false);
+      expect(discoveredList.devices.some((d) => d.deviceName === "NodeC-OtherAccount")).toBe(
+        false,
+      );
 
-      // Zero UDP beacons were exchanged, yet listDevices probes mesh.ping and marks NodeB online.
-      const listA = await nodeA.listDevices();
-      const remoteB = listA.devices.find((d) => d.deviceId === pairRes.deviceId);
-      expect(remoteB?.paired).toBe(true);
-      expect(remoteB?.online).toBe(true);
+      // One-click pairing using only targetDeviceId (no QR, no manual IP).
+      const req = await nodeA.requestPair({ targetDeviceId: foundB!.deviceId });
+      expect(req.ok).toBe(true);
+      expect(req.status).toBe("pending_outgoing");
+
+      const approved = await nodeB.respondPair({
+        requestId: req.requestId!,
+        approve: true,
+      });
+      expect(approved.ok).toBe(true);
+
+      const finalList = await nodeA.listDevices();
+      const pairedB = finalList.devices.find((d) => d.deviceId === foundB!.deviceId);
+      expect(pairedB?.paired).toBe(true);
+      expect(pairedB?.online).toBe(true);
     } finally {
-      await Promise.all([nodeA.dispose(), nodeB.dispose()]);
+      await Promise.all([nodeA.dispose(), nodeB.dispose(), nodeC.dispose()]);
     }
   });
 });
