@@ -29,7 +29,10 @@ function createFakeBackend() {
       return { width: 1001, height: 501, dataBase64: Buffer.from(`frame-${captures}`).toString("base64") };
     },
     sendPointer: async (input) => {
-      cursor = { x: input.x, y: input.y };
+      cursor = {
+        x: input.action === "drag" && input.toX !== undefined ? input.toX : input.x,
+        y: input.action === "drag" && input.toY !== undefined ? input.toY : input.y,
+      };
       actions.push(`pointer:${input.action}:${input.x},${input.y}`);
     },
     sendWheel: async (input) => {
@@ -104,6 +107,37 @@ describe("M2 LAN desktop brake guard & input", () => {
       expect(guard.getSnapshot().state).toBe("IDLE");
       await executeDesktopInput(fake.backend, guard, { kind: "text", text: "你好" }, "ai");
       expect(fake.actions).toContain("text:你好");
+    } finally {
+      guard.dispose();
+    }
+  });
+
+  it("does not self-trip brake when displacement poll runs mid-flight during AI drag", async () => {
+    const fake = createFakeBackend();
+    let midFlightTripped: boolean | undefined;
+    const guard = new LanDesktopBrakeGuard({
+      getCursorPos: () => fake.backend.getCursorPos(),
+      displacementThresholdPx: 35,
+      pollIntervalMs: 5_000,
+    });
+    const slowBackend: LanDesktopNativeBackend = {
+      ...fake.backend,
+      sendPointer: async (input) => {
+        // Cursor is still at the old position while IPC is in flight.
+        midFlightTripped = await guard.checkCursorDisplacement();
+        await fake.backend.sendPointer(input);
+      },
+    };
+    try {
+      await executeDesktopInput(
+        slowBackend,
+        guard,
+        { kind: "drag", fromX: 100, fromY: 100, toX: 900, toY: 800 },
+        "ai",
+      );
+      expect(midFlightTripped).toBe(false);
+      expect(guard.getSnapshot().state).toBe("AI_ACTIVE");
+      expect(await guard.checkCursorDisplacement()).toBe(false);
     } finally {
       guard.dispose();
     }

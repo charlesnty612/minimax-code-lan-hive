@@ -20,6 +20,7 @@ import {
   type LanDesktopFrame,
   type LanDesktopInputEvent,
   type LanDesktopModifier,
+  type LanDesktopMouseButton,
 } from "../../../../shared/contracts/lan-desktop.js";
 import { useWebuiPortSlice } from "../../../bindings/port-slices-context.js";
 import { WebuiButton } from "../../../ui/button.js";
@@ -27,6 +28,8 @@ import { WebuiTextInput } from "../../../ui/field.js";
 import { FeedbackEmpty } from "../../../ui/feedback.js";
 import { WebuiInline } from "../../../ui/layout-primitives.js";
 import { useWebuiToastError, useWebuiToastSuccess } from "../../../ui/toast.js";
+
+const DRAG_MOVE_THROTTLE_MS = 50;
 
 export interface LanDesktopPanelHostProps {
   readonly deviceId: string;
@@ -45,6 +48,12 @@ function brakeLabel(state: LanDesktopBrakeState): string {
   }
 }
 
+function resolveMouseButton(button: number): LanDesktopMouseButton {
+  if (button === 2) return "right";
+  if (button === 1) return "middle";
+  return "left";
+}
+
 export function LanDesktopPanelHost({
   deviceId,
   deviceName,
@@ -58,6 +67,9 @@ export function LanDesktopPanelHost({
   const [toastSuccess, setToastSuccess] = useState<string>();
   const [toastError, setToastError] = useState<string>();
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const activeButtonRef = useRef<LanDesktopMouseButton | null>(null);
+  const lastMoveSentAtRef = useRef<number>(0);
 
   useWebuiToastSuccess(toastSuccess, { testId: "lan-desktop-toast-success" });
   useWebuiToastError(toastError, { testId: "lan-desktop-toast-error" });
@@ -141,16 +153,48 @@ export function LanDesktopPanelHost({
     return { x, y };
   };
 
-  const handleClick = (event: ReactMouseEvent<HTMLImageElement>): void => {
+  const handleMouseDown = (event: ReactMouseEvent<HTMLImageElement>): void => {
     event.preventDefault();
+    viewportRef.current?.focus();
+    const pt = toNormalized(event.clientX, event.clientY);
+    if (!pt) return;
+    const button = resolveMouseButton(event.button);
+    activeButtonRef.current = button;
+    lastMoveSentAtRef.current = Date.now();
+    sendHumanEvent({
+      kind: "mouse_down",
+      x: pt.x,
+      y: pt.y,
+      button,
+    });
+  };
+
+  const handleMouseMove = (event: ReactMouseEvent<HTMLImageElement>): void => {
+    if (!activeButtonRef.current) return;
+    const now = Date.now();
+    if (now - lastMoveSentAtRef.current < DRAG_MOVE_THROTTLE_MS) return;
+    const pt = toNormalized(event.clientX, event.clientY);
+    if (!pt) return;
+    lastMoveSentAtRef.current = now;
+    sendHumanEvent({
+      kind: "move",
+      x: pt.x,
+      y: pt.y,
+    });
+  };
+
+  const handleMouseUp = (event: ReactMouseEvent<HTMLImageElement>): void => {
+    const button = activeButtonRef.current;
+    if (!button) return;
+    event.preventDefault();
+    activeButtonRef.current = null;
     const pt = toNormalized(event.clientX, event.clientY);
     if (!pt) return;
     sendHumanEvent({
-      kind: "click",
+      kind: "mouse_up",
       x: pt.x,
       y: pt.y,
-      button: event.button === 2 ? "right" : event.button === 1 ? "middle" : "left",
-      clicks: event.detail >= 2 ? 2 : 1,
+      button,
     });
   };
 
@@ -280,6 +324,7 @@ export function LanDesktopPanelHost({
       </div>
 
       <div
+        ref={viewportRef}
         className="webui-lan-desktop-viewport"
         tabIndex={0}
         onKeyDown={handleKeyDown}
@@ -293,10 +338,12 @@ export function LanDesktopPanelHost({
             alt={`${deviceName || deviceId} 远程桌面画面`}
             draggable={false}
             data-testid="lan-desktop-frame"
-            onClick={handleClick}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
             onContextMenu={(e) => {
               e.preventDefault();
-              handleClick(e);
             }}
             onWheel={handleWheel}
           />

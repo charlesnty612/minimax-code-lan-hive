@@ -224,7 +224,8 @@ export function createRuntimeHiveTaskExecutor(
     const allowPermissions =
       ctx.seatPermission === "full-access" || ctx.approvedOverride === true;
 
-    // Watch session-scoped permission requests so unattended Hive worker turns never hang.
+    // Watch session-scoped permission requests and route ask/smart seats to the
+    // Unified Approval Queue instead of silently auto-denying them.
     let permTask: Promise<void> | undefined;
     if (
       typeof cliService.watchEvents === "function" &&
@@ -240,13 +241,48 @@ export function createRuntimeHiveTaskExecutor(
             const requestId =
               typeof payload.requestId === "string" ? payload.requestId : "";
             if (!requestId) continue;
+
+            let reply: PermissionReply;
+            if (allowPermissions) {
+              reply = PermissionReply.AllowOnce;
+            } else if (
+              ctx.seatPermission === "read-only" ||
+              !ctx.requestRuntimeApproval
+            ) {
+              reply = PermissionReply.Deny;
+            } else {
+              const toolLabel =
+                typeof payload.toolName === "string"
+                  ? payload.toolName
+                  : typeof payload.permission === "string"
+                    ? payload.permission
+                    : typeof payload.title === "string"
+                      ? payload.title
+                      : "Runtime 工具权限";
+              const detailText =
+                typeof payload.description === "string" && payload.description.trim()
+                  ? payload.description
+                  : typeof payload.command === "string" && payload.command.trim()
+                    ? payload.command
+                    : task.prompt;
+              const decision = await ctx.requestRuntimeApproval({
+                title: `${task.title} · 请求权限 (${toolLabel})`,
+                detail: detailText,
+                reason: `席位策略 (${ctx.seatPermission ?? "ask"}) 要求人工确认后再在「${ctx.deviceName}」执行该工具。`,
+                signal: permAbort.signal,
+              });
+              if (permAbort.signal.aborted) break;
+              reply =
+                decision === "approve"
+                  ? PermissionReply.AllowOnce
+                  : PermissionReply.Deny;
+            }
+
             await cliService
               .replyPermission({
                 name: agentName,
                 requestId,
-                reply: allowPermissions
-                  ? PermissionReply.AllowOnce
-                  : PermissionReply.Deny,
+                reply,
               })
               .catch(() => undefined);
           }

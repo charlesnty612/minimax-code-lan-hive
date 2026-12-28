@@ -236,4 +236,69 @@ describe("LAN Mesh service default-off, discovery, and encrypted pairing", () =>
       await Promise.all([nodeA.dispose(), nodeB.dispose(), nodeC.dispose()]);
     }
   });
+
+  it("completes non-QR pairing via /lan/pair/poll once remote peer approves", async () => {
+    const dirA = makeTempDir();
+    const dirB = makeTempDir();
+    const discPortA = 44821;
+    const discPortB = 44822;
+
+    const nodeA = createLanMeshService({
+      dataDir: dirA,
+      deviceName: "NodeA-Initiator",
+      getAccountId: () => "acct-poll",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: discPortA,
+      loopbackTargets: [{ host: "127.0.0.1", port: discPortB }],
+      broadcastIntervalMs: 100,
+      ignoreEnvFlag: true,
+    });
+    const nodeB = createLanMeshService({
+      dataDir: dirB,
+      deviceName: "NodeB-Responder",
+      getAccountId: () => "acct-poll",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: discPortB,
+      loopbackTargets: [{ host: "127.0.0.1", port: discPortA }],
+      broadcastIntervalMs: 100,
+      ignoreEnvFlag: true,
+    });
+
+    try {
+      await Promise.all([nodeA.setSettings(true), nodeB.setSettings(true)]);
+      const settingsB = await nodeB.getSettings();
+
+      const req = await nodeA.requestPair({
+        host: "127.0.0.1",
+        port: settingsB.gatewayPort!,
+      });
+      expect(req.ok).toBe(true);
+      expect(req.status).toBe("pending_outgoing");
+      expect(req.requestId).toBeTruthy();
+
+      const approve = await nodeB.respondPair({
+        requestId: req.requestId!,
+        approve: true,
+      });
+      expect(approve.ok).toBe(true);
+      expect(approve.status).toBe("paired");
+
+      // Listing devices polls /lan/pair/poll and completes initiator-side key derivation.
+      const listA = await nodeA.listDevices();
+      const pairedB = listA.devices.find((d) => d.deviceName === "NodeB-Responder");
+      expect(pairedB?.paired).toBe(true);
+      expect(pairedB?.pairStatus).toBe("paired");
+
+      const ping = await nodeA.callPeerRpc<{ deviceName: string }>(
+        pairedB!.deviceId,
+        "mesh.ping",
+        {},
+      );
+      expect(ping.deviceName).toBe("NodeB-Responder");
+    } finally {
+      await Promise.all([nodeA.dispose(), nodeB.dispose()]);
+    }
+  });
 });
