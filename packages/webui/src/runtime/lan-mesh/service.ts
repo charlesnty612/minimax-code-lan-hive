@@ -1,0 +1,565 @@
+// High-level LAN Mesh service: combines default-off gating, zero-config UDP
+// discovery, encrypted X25519/AES-256-GCM pairing, and peer RPC/stream routing.
+
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type {
+  LanMeshPairStatus,
+  WebuiLanMeshDevice,
+  WebuiLanMeshDeviceList,
+  WebuiLanMeshOperationResult,
+  WebuiLanMeshPairingQr,
+  WebuiLanMeshRequestPairInput,
+  WebuiLanMeshRespondPairInput,
+  WebuiLanMeshSettings,
+  WebuiLanMeshUnpairInput,
+} from "../../shared/contracts/lan-mesh.js";
+import { remoteControlDeviceName } from "../remote-control/device-name.js";
+import {
+  DEFAULT_LAN_DISCOVERY_PORT,
+  LanMeshDiscovery,
+  selectLocalLanAddress,
+} from "./discovery.js";
+import {
+  callLanPeerRpc,
+  openLanPeerStream,
+  sendPairRequestToPeer,
+  startLanPeerGateway,
+  type LanPeerGatewayHandle,
+  type LanPeerRpcHandler,
+  type LanPeerStreamHandler,
+} from "./gateway-client.js";
+import {
+  buildPairQrPayload,
+  computeLanAccountHash,
+  deriveLanSharedKey,
+  detectLanPlatform,
+  generateLanKeyPair,
+  isPrivateLanAddress,
+  LanPairedDeviceStore,
+  loadLanSettings,
+  parsePairQrPayload,
+  saveLanSettings,
+  type LanStoredPairedDevice,
+} from "./pairing.js";
+
+export interface LanMeshServiceOptions {
+  readonly dataDir?: string;
+  readonly getAccountId?: () => Promise<string | undefined> | string | undefined;
+  readonly deviceName?: string;
+  readonly discoveryPort?: number;
+  readonly gatewayPort?: number;
+  readonly gatewayHost?: string;
+  readonly broadcastIntervalMs?: number;
+  readonly peerTtlMs?: number;
+  readonly loopbackTargets?: readonly { readonly host: string; readonly port: number }[];
+  readonly ignoreEnvFlag?: boolean;
+}
+
+export interface LanMeshLocalIdentity {
+  readonly deviceId: string;
+  readonly deviceName: string;
+  readonly platform: ReturnType<typeof detectLanPlatform>;
+  readonly host: string;
+  readonly port: number;
+}
+
+export interface LanMeshService {
+  readonly isEnabled: () => boolean;
+  readonly getLocalIdentity: () => LanMeshLocalIdentity;
+  readonly getSettings: () => Promise<WebuiLanMeshSettings>;
+  readonly setSettings: (enabled: boolean) => Promise<WebuiLanMeshSettings>;
+  readonly listDevices: () => Promise<WebuiLanMeshDeviceList>;
+  readonly getPairingQr: () => Promise<WebuiLanMeshPairingQr>;
+  readonly requestPair: (
+    input: WebuiLanMeshRequestPairInput,
+  ) => Promise<WebuiLanMeshOperationResult>;
+  readonly respondPair: (
+    input: WebuiLanMeshRespondPairInput,
+  ) => Promise<WebuiLanMeshOperationResult>;
+  readonly unpair: (
+    input: WebuiLanMeshUnpairInput,
+  ) => Promise<WebuiLanMeshOperationResult>;
+  readonly registerRpcHandler: (method: string, handler: LanPeerRpcHandler) => void;
+  readonly registerStreamHandler: (method: string, handler: LanPeerStreamHandler) => void;
+  readonly getPairedPeer: (deviceId: string) => LanStoredPairedDevice | undefined;
+  readonly callPeerRpc: <T = unknown>(
+    deviceId: string,
+    method: string,
+    params: unknown,
+    options?: { readonly timeoutMs?: number },
+  ) => Promise<T>;
+  readonly openPeerStream: <T = unknown>(
+    deviceId: string,
+    method: string,
+    params: unknown,
+    signal?: AbortSignal,
+  ) => AsyncIterable<T>;
+  readonly triggerDiscoveryBeacon: () => void;
+  readonly dispose: () => Promise<void>;
+}
+
+export function createLanMeshService(
+  options: LanMeshServiceOptions = {},
+): LanMeshService {
+  const dataDir = options.dataDir ?? join(homedir(), ".minimax");
+  const platform = detectLanPlatform();
+  const deviceName = options.deviceName ?? remoteControlDeviceName();
+  const persisted = loadLanSettings(dataDir);
+  const envForced = !options.ignoreEnvFlag && process.env.WEBUI_ENABLE_LAN_HIVE === "1";
+  let enabled = envForced || persisted.enabled;
+  const deviceId = persisted.deviceId;
+  const keyPair = generateLanKeyPair();
+  const store = new LanPairedDeviceStore(dataDir);
+  const rpcHandlers = new Map<string, LanPeerRpcHandler>();
+  const streamHandlers = new Map<string, LanPeerStreamHandler>();
+  const pendingOutgoing = new Map<string, string>();
+
+  let cachedAccountHash: string | undefined;
+  let gateway: LanPeerGatewayHandle | undefined;
+  let discovery: LanMeshDiscovery | undefined;
+  let startPromise: Promise<void> | undefined;
+
+  const refreshAccountHash = async (): Promise<string | undefined> => {
+    const raw =
+      (await options.getAccountId?.()) ??
+      process.env.WEBUI_LAN_HIVE_ACCOUNT_ID?.trim();
+    if (!raw || !raw.trim()) {
+      cachedAccountHash = undefined;
+      return undefined;
+    }
+    cachedAccountHash = computeLanAccountHash(raw);
+    return cachedAccountHash;
+  };
+
+  // Built-in health ping handler
+  rpcHandlers.set("mesh.ping", async () => ({
+    deviceId,
+    deviceName,
+    platform,
+    ts: Date.now(),
+  }));
+
+  const ensureStarted = async (): Promise<void> => {
+    if (!enabled) return;
+    if (gateway && discovery?.isRunning) return;
+    if (startPromise) return startPromise;
+    startPromise = (async () => {
+      await refreshAccountHash();
+      if (!gateway) {
+        gateway = await startLanPeerGateway({
+          host: options.gatewayHost,
+          port: options.gatewayPort,
+          deviceId,
+          deviceName,
+          platform,
+          keyPair,
+          store,
+          getAccountHash: () => cachedAccountHash,
+          dispatchRpc: async (method, params, fromDeviceId) => {
+            const handler = rpcHandlers.get(method);
+            if (!handler) {
+              throw Object.assign(new Error(`Unknown LAN RPC method: ${method}`), {
+                status: 404,
+                code: "UNKNOWN_RPC_METHOD",
+              });
+            }
+            return handler(params, { fromDeviceId });
+          },
+          openStream: (method, params, signal, fromDeviceId) => {
+            const handler = streamHandlers.get(method);
+            if (!handler) {
+              throw new Error(`Unknown LAN stream method: ${method}`);
+            }
+            return handler(params, signal, { fromDeviceId });
+          },
+        });
+      }
+      if (!discovery) {
+        discovery = new LanMeshDiscovery({
+          deviceId,
+          deviceName,
+          platform,
+          getAccountHash: () => cachedAccountHash,
+          getGatewayPort: () => gateway?.port,
+          discoveryPort: options.discoveryPort ?? DEFAULT_LAN_DISCOVERY_PORT,
+          broadcastIntervalMs: options.broadcastIntervalMs,
+          peerTtlMs: options.peerTtlMs,
+          loopbackTargets: options.loopbackTargets,
+          onPeerSeen: (peer) => {
+            store.updateEndpoint(peer.deviceId, peer.host, peer.port, peer.deviceName);
+          },
+        });
+      }
+      await discovery.start();
+    })().finally(() => {
+      startPromise = undefined;
+    });
+    return startPromise;
+  };
+
+  const stopRuntime = async (): Promise<void> => {
+    const d = discovery;
+    discovery = undefined;
+    const g = gateway;
+    gateway = undefined;
+    await d?.stop();
+    await g?.close();
+    pendingOutgoing.clear();
+  };
+
+  // Start immediately if env flag or persisted setting enabled it.
+  if (enabled) {
+    void ensureStarted();
+  }
+
+  const getLocalHost = (): string =>
+    options.gatewayHost === "127.0.0.1" ? "127.0.0.1" : selectLocalLanAddress();
+
+  const buildLocalDevice = (): WebuiLanMeshDevice => ({
+    deviceId,
+    deviceName,
+    platform,
+    host: getLocalHost(),
+    port: gateway?.port ?? 0,
+    accountHashPrefix: cachedAccountHash ? cachedAccountHash.slice(0, 12) : "",
+    online: true,
+    paired: true,
+    pairStatus: "paired",
+    lastSeenAt: Date.now(),
+    isLocal: true,
+  });
+
+  const getSettings = async (): Promise<WebuiLanMeshSettings> => {
+    if (enabled) {
+      await ensureStarted().catch(() => undefined);
+    }
+    const accountHash = await refreshAccountHash();
+    return {
+      enabled,
+      envForced,
+      deviceId,
+      deviceName,
+      platform,
+      accountSignedIn: accountHash !== undefined,
+      ...(accountHash ? { accountHashPrefix: accountHash.slice(0, 12) } : {}),
+      ...(gateway ? { gatewayPort: gateway.port } : {}),
+      discoveryPort: discovery?.port ?? options.discoveryPort ?? DEFAULT_LAN_DISCOVERY_PORT,
+    };
+  };
+
+  const setSettings = async (nextEnabled: boolean): Promise<WebuiLanMeshSettings> => {
+    if (!envForced) {
+      enabled = nextEnabled;
+      saveLanSettings(dataDir, { enabled: nextEnabled, deviceId });
+    }
+    if (enabled) {
+      await ensureStarted();
+    } else {
+      await stopRuntime();
+    }
+    return getSettings();
+  };
+
+  const listDevices = async (): Promise<WebuiLanMeshDeviceList> => {
+    if (!enabled) {
+      return {
+        enabled: false,
+        localDevice: buildLocalDevice(),
+        devices: [],
+        pendingRequests: [],
+      };
+    }
+    await ensureStarted();
+    await refreshAccountHash();
+    const discovered = discovery?.listPeers() ?? [];
+    const discoveredMap = new Map(discovered.map((p) => [p.deviceId, p]));
+    const pairedList = store.list();
+    const pendingRequests = store.listPendingRequests();
+    const pendingIncomingByDevice = new Map(
+      pendingRequests.map((req) => [req.fromDeviceId, req.requestId]),
+    );
+    const merged = new Map<string, WebuiLanMeshDevice>();
+
+    for (const peer of pairedList) {
+      const live = discoveredMap.get(peer.deviceId);
+      merged.set(peer.deviceId, {
+        deviceId: peer.deviceId,
+        deviceName: live?.deviceName ?? peer.deviceName,
+        platform: live?.platform ?? peer.platform,
+        host: live?.host ?? peer.host,
+        port: live?.port ?? peer.port,
+        accountHashPrefix: peer.accountHash.slice(0, 12),
+        online: live !== undefined,
+        paired: true,
+        pairStatus: "paired",
+        lastSeenAt: live?.lastSeenAt ?? peer.pairedAt,
+        pairedAt: peer.pairedAt,
+      });
+    }
+
+    for (const live of discovered) {
+      if (merged.has(live.deviceId)) continue;
+      const incomingId = pendingIncomingByDevice.get(live.deviceId);
+      let pairStatus: LanMeshPairStatus = "discovered";
+      if (incomingId) pairStatus = "pending_incoming";
+      else if (pendingOutgoing.has(live.deviceId)) pairStatus = "pending_outgoing";
+      merged.set(live.deviceId, {
+        deviceId: live.deviceId,
+        deviceName: live.deviceName,
+        platform: live.platform,
+        host: live.host,
+        port: live.port,
+        accountHashPrefix: live.accountHash.slice(0, 12),
+        online: true,
+        paired: false,
+        pairStatus,
+        lastSeenAt: live.lastSeenAt,
+        ...(incomingId ? { pendingRequestId: incomingId } : {}),
+      });
+    }
+
+    return {
+      enabled: true,
+      localDevice: buildLocalDevice(),
+      devices: [...merged.values()],
+      pendingRequests,
+    };
+  };
+
+  const getPairingQr = async (): Promise<WebuiLanMeshPairingQr> => {
+    if (!enabled) {
+      throw new Error("局域网蜂巢功能未开启");
+    }
+    await ensureStarted();
+    await refreshAccountHash();
+    const code = store.issuePairingCode();
+    const host = getLocalHost();
+    const port = gateway?.port ?? 0;
+    const payload = buildPairQrPayload({
+      deviceId,
+      deviceName,
+      host,
+      port,
+      pairingCode: code.code,
+      expiresAt: code.expiresAt,
+    });
+    return {
+      deviceId,
+      deviceName,
+      host,
+      port,
+      pairingCode: code.code,
+      expiresAt: code.expiresAt,
+      payload,
+    };
+  };
+
+  const requestPair = async (
+    input: WebuiLanMeshRequestPairInput,
+  ): Promise<WebuiLanMeshOperationResult> => {
+    if (!enabled) {
+      return { ok: false, message: "局域网蜂巢功能未开启" };
+    }
+    await ensureStarted();
+    const accountHash = await refreshAccountHash();
+    if (!accountHash) {
+      return { ok: false, message: "请先登录 MiniMax 账号后再配对局域网设备" };
+    }
+    let host = input.host;
+    let port = input.port;
+    let pairingCode = input.pairingCode;
+    let targetDeviceId = input.targetDeviceId;
+
+    if (input.qrPayload) {
+      const parsed = parsePairQrPayload(input.qrPayload);
+      if (!parsed) {
+        return { ok: false, message: "无效或非私网的配对二维码内容" };
+      }
+      host = parsed.host;
+      port = parsed.port;
+      pairingCode = parsed.pairingCode;
+      targetDeviceId = targetDeviceId ?? parsed.deviceId;
+    }
+
+    if ((!host || !port) && targetDeviceId) {
+      const live = discovery?.listPeers().find((p) => p.deviceId === targetDeviceId);
+      if (live) {
+        host = live.host;
+        port = live.port;
+      }
+    }
+
+    if (!host || !port) {
+      return { ok: false, message: "未找到目标局域网设备地址" };
+    }
+    if (!isPrivateLanAddress(host)) {
+      return { ok: false, message: "仅允许连接 RFC1918/Loopback 私网地址" };
+    }
+
+    const res = await sendPairRequestToPeer({
+      host,
+      port,
+      deviceId,
+      deviceName,
+      platform,
+      localPort: gateway?.port ?? 0,
+      accountHash,
+      publicKeyPem: keyPair.publicKeyPem,
+      pairingCode,
+    });
+
+    if (res.ok && res.status === "paired" && res.serverPublicKeyPem && res.remoteDeviceId) {
+      const sharedKey = deriveLanSharedKey(
+        keyPair.privateKeyPem,
+        res.serverPublicKeyPem,
+        accountHash,
+      );
+      store.upsert({
+        deviceId: res.remoteDeviceId,
+        deviceName: res.remoteDeviceName ?? host,
+        platform: res.remotePlatform ?? "unknown",
+        host,
+        port,
+        sharedKeyBase64: sharedKey.toString("base64"),
+        accountHash,
+        pairedAt: Date.now(),
+      });
+      pendingOutgoing.delete(res.remoteDeviceId);
+      return {
+        ok: true,
+        deviceId: res.remoteDeviceId,
+        status: "paired",
+        message: "配对成功",
+      };
+    }
+
+    if (res.ok && res.status === "pending" && res.requestId) {
+      const peerId = res.remoteDeviceId ?? targetDeviceId ?? `${host}:${port}`;
+      pendingOutgoing.set(peerId, res.requestId);
+      return {
+        ok: true,
+        deviceId: peerId,
+        requestId: res.requestId,
+        status: "pending_outgoing",
+        message: "已发送配对请求，等待对方确认",
+      };
+    }
+
+    return {
+      ok: false,
+      message: res.message ?? "配对失败",
+    };
+  };
+
+  const respondPair = async (
+    input: WebuiLanMeshRespondPairInput,
+  ): Promise<WebuiLanMeshOperationResult> => {
+    const entry = store.getIncomingRequest(input.requestId);
+    if (!entry) {
+      return { ok: false, message: "配对请求不存在或已过期" };
+    }
+    if (!input.approve) {
+      store.updateIncomingRequestStatus(input.requestId, "rejected");
+      return { ok: true, deviceId: entry.fromDeviceId, message: "已拒绝配对请求" };
+    }
+    const accountHash = await refreshAccountHash();
+    if (!accountHash || accountHash !== entry.accountHash) {
+      store.updateIncomingRequestStatus(input.requestId, "rejected");
+      return { ok: false, message: "账号不一致，已拒绝配对" };
+    }
+    const sharedKey = deriveLanSharedKey(
+      keyPair.privateKeyPem,
+      entry.remotePublicKeyPem,
+      accountHash,
+    );
+    store.upsert({
+      deviceId: entry.fromDeviceId,
+      deviceName: entry.fromDeviceName,
+      platform: entry.fromPlatform,
+      host: entry.fromHost,
+      port: entry.fromPort,
+      sharedKeyBase64: sharedKey.toString("base64"),
+      accountHash,
+      pairedAt: Date.now(),
+    });
+    store.updateIncomingRequestStatus(input.requestId, "paired", keyPair.publicKeyPem);
+    return {
+      ok: true,
+      deviceId: entry.fromDeviceId,
+      status: "paired",
+      message: "已同意配对",
+    };
+  };
+
+  const unpair = async (
+    input: WebuiLanMeshUnpairInput,
+  ): Promise<WebuiLanMeshOperationResult> => {
+    const removed = store.remove(input.deviceId);
+    pendingOutgoing.delete(input.deviceId);
+    return {
+      ok: removed,
+      deviceId: input.deviceId,
+      message: removed ? "已取消配对" : "未找到该配对设备",
+    };
+  };
+
+  return {
+    isEnabled: () => enabled,
+    getLocalIdentity: () => ({
+      deviceId,
+      deviceName,
+      platform,
+      host: getLocalHost(),
+      port: gateway?.port ?? 0,
+    }),
+    getSettings,
+    setSettings,
+    listDevices,
+    getPairingQr,
+    requestPair,
+    respondPair,
+    unpair,
+    registerRpcHandler: (method, handler) => {
+      rpcHandlers.set(method, handler);
+    },
+    registerStreamHandler: (method, handler) => {
+      streamHandlers.set(method, handler);
+    },
+    getPairedPeer: (id) => store.get(id),
+    callPeerRpc: async <T = unknown>(
+      targetDeviceId: string,
+      method: string,
+      params: unknown,
+      rpcOptions?: { readonly timeoutMs?: number },
+    ) => {
+      await ensureStarted();
+      const peer = store.get(targetDeviceId);
+      if (!peer) {
+        throw Object.assign(new Error(`Peer ${targetDeviceId} is not paired`), {
+          status: 404,
+          code: "PEER_NOT_PAIRED",
+        });
+      }
+      return callLanPeerRpc<T>(peer, deviceId, method, params, rpcOptions?.timeoutMs);
+    },
+    openPeerStream: <T = unknown>(
+      targetDeviceId: string,
+      method: string,
+      params: unknown,
+      signal?: AbortSignal,
+    ) => {
+      const peer = store.get(targetDeviceId);
+      if (!peer) {
+        throw new Error(`Peer ${targetDeviceId} is not paired`);
+      }
+      return openLanPeerStream<T>(peer, deviceId, method, params, signal);
+    },
+    triggerDiscoveryBeacon: () => {
+      discovery?.sendBeaconNow();
+    },
+    dispose: async () => {
+      await stopRuntime();
+    },
+  };
+}

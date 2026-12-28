@@ -183,6 +183,7 @@ export interface WebuiWire {
     operation: string,
     requestBody: unknown,
     onFrame: (frame: T) => void,
+    onFailure?: (error: Error) => void,
   ): () => void;
   /**
    * The browser image stream.
@@ -604,6 +605,7 @@ export function createWebuiWire({
     operation: string,
     requestBody: unknown,
     onFrame: (frame: T) => void,
+    onFailure?: (error: Error) => void,
   ): () => void {
     let stopped = false;
     const session = openWireSession(operation, requestBody, {
@@ -611,8 +613,24 @@ export function createWebuiWire({
         // A stopped watch must not deliver, and `close()` is not a promise that
         // the socket stops emitting: the caller's flag is what guarantees it.
         if (stopped) return;
+        if (frame.kind === "error") {
+          onFailure?.(new WebuiWireError(frame.code, frame.message, frame.requestId));
+          return;
+        }
         if (frame.kind !== "event" || !frame.body || typeof frame.body !== "object") return;
         onFrame(frame.body as T);
+      },
+      invalidFrame: (_session, reason) => {
+        if (stopped) return;
+        onFailure?.(rejectionError(reason, operation));
+      },
+      closed: () => {
+        if (stopped) return;
+        onFailure?.(new WebuiWireError("runtime_unavailable", `${operation} connection closed`));
+      },
+      failed: () => {
+        if (stopped) return;
+        onFailure?.(new WebuiWireError("runtime_unavailable", `${operation} connection failed`));
       },
     });
     return () => {

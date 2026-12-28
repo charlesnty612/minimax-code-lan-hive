@@ -1,0 +1,239 @@
+// Unit tests for M1 LAN mesh discovery, RFC1918 guard, accountHash privacy,
+// X25519 + AES-256-GCM encrypted pairing, persistence, and default-off guarantee.
+
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  computeLanAccountHash,
+  decryptLanEnvelope,
+  deriveLanSharedKey,
+  encryptLanEnvelope,
+  generateLanKeyPair,
+  isPrivateLanAddress,
+  LAN_NONCE_TTL_MS,
+  LAN_PAIRED_DEVICES_FILE,
+  pruneSeenNonces,
+} from "../../src/runtime/lan-mesh/pairing.js";
+import { createLanMeshService } from "../../src/runtime/lan-mesh/service.js";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "mcode-lan-mesh-test-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("LAN Mesh RFC1918 private network guard", () => {
+  it("accepts loopback and RFC1918 IPv4/IPv4-mapped addresses", () => {
+    expect(isPrivateLanAddress("127.0.0.1")).toBe(true);
+    expect(isPrivateLanAddress("::1")).toBe(true);
+    expect(isPrivateLanAddress("::ffff:192.168.1.42")).toBe(true);
+    expect(isPrivateLanAddress("10.0.0.5")).toBe(true);
+    expect(isPrivateLanAddress("172.16.0.1")).toBe(true);
+    expect(isPrivateLanAddress("172.31.255.254")).toBe(true);
+    expect(isPrivateLanAddress("192.168.255.1")).toBe(true);
+  });
+
+  it("rejects public, link-local, wildcard, and malformed addresses", () => {
+    expect(isPrivateLanAddress("8.8.8.8")).toBe(false);
+    expect(isPrivateLanAddress("1.1.1.1")).toBe(false);
+    expect(isPrivateLanAddress("172.15.255.255")).toBe(false);
+    expect(isPrivateLanAddress("172.32.0.1")).toBe(false);
+    expect(isPrivateLanAddress("169.254.1.10")).toBe(false);
+    expect(isPrivateLanAddress("0.0.0.0")).toBe(false);
+    expect(isPrivateLanAddress("not-an-ip")).toBe(false);
+    expect(isPrivateLanAddress("")).toBe(false);
+  });
+});
+
+describe("LAN Mesh accountHash and AES-256-GCM crypto", () => {
+  it("hashes account ID without leaking plaintext", () => {
+    const rawId = "user-secret-123456";
+    const hash = computeLanAccountHash(rawId);
+    expect(hash).toMatch(/^[a-f0-9]{64}$/u);
+    expect(hash).not.toContain(rawId);
+    expect(computeLanAccountHash(rawId)).toBe(hash);
+    expect(computeLanAccountHash("other-user")).not.toBe(hash);
+  });
+
+  it("derives identical X25519 keys and detects tampered/replayed envelopes", () => {
+    const alice = generateLanKeyPair();
+    const bob = generateLanKeyPair();
+    const salt = computeLanAccountHash("same-account");
+    const k1 = deriveLanSharedKey(alice.privateKeyPem, bob.publicKeyPem, salt);
+    const k2 = deriveLanSharedKey(bob.privateKeyPem, alice.publicKeyPem, salt);
+    expect(k1.equals(k2)).toBe(true);
+
+    const seen = new Map<string, number>();
+    const env = encryptLanEnvelope(k1, "rpc:alice", { hello: "蜂巢" });
+    expect(decryptLanEnvelope(k2, "rpc:alice", env, { seenNonces: seen })).toEqual({
+      hello: "蜂巢",
+    });
+    // Replay rejected within 5-minute TTL
+    expect(() =>
+      decryptLanEnvelope(k2, "rpc:alice", env, { seenNonces: seen }),
+    ).toThrow(/replay/i);
+    // Wrong AAD rejected
+    expect(() =>
+      decryptLanEnvelope(k2, "rpc:mallory", env, { skipReplayCheck: true }),
+    ).toThrow();
+  });
+
+  it("prunes seenNonces after 5-minute TTL and evicts oldest FIFO entries at capacity", () => {
+    const alice = generateLanKeyPair();
+    const bob = generateLanKeyPair();
+    const salt = computeLanAccountHash("same-account");
+    const k1 = deriveLanSharedKey(alice.privateKeyPem, bob.publicKeyPem, salt);
+    const k2 = deriveLanSharedKey(bob.privateKeyPem, alice.publicKeyPem, salt);
+
+    const t0 = 1_700_000_000_000;
+    const seen = new Map<string, number>();
+    const env = encryptLanEnvelope(k1, "rpc:alice", { step: 1 }, t0);
+    expect(
+      decryptLanEnvelope(k2, "rpc:alice", env, { nowMs: t0, seenNonces: seen }),
+    ).toEqual({ step: 1 });
+    expect(seen.size).toBe(1);
+
+    // Still retained just before 5-minute TTL expiry.
+    pruneSeenNonces(seen, t0 + LAN_NONCE_TTL_MS - 1);
+    expect(seen.size).toBe(1);
+
+    // Purged once 5-minute TTL has elapsed.
+    pruneSeenNonces(seen, t0 + LAN_NONCE_TTL_MS);
+    expect(seen.size).toBe(0);
+
+    // Capacity eviction removes oldest entries without wiping fresh nonces.
+    for (let i = 0; i < 4096; i++) {
+      seen.set(`old:${i}`, t0 + LAN_NONCE_TTL_MS);
+    }
+    const fresh = encryptLanEnvelope(k1, "rpc:alice", { step: 2 }, t0);
+    decryptLanEnvelope(k2, "rpc:alice", fresh, { nowMs: t0, seenNonces: seen });
+    expect(seen.size).toBe(4096);
+    expect(seen.has("old:0")).toBe(false);
+    expect(seen.has("old:4095")).toBe(true);
+    expect(seen.has(`rpc:alice:${fresh.nonce}`)).toBe(true);
+  });
+});
+
+describe("LAN Mesh service default-off, discovery, and encrypted pairing", () => {
+  it("opens zero sockets and returns empty list when disabled by default", async () => {
+    const dir = makeTempDir();
+    const svc = createLanMeshService({
+      dataDir: dir,
+      getAccountId: () => "acct-1",
+      ignoreEnvFlag: true,
+    });
+    try {
+      const settings = await svc.getSettings();
+      expect(settings.enabled).toBe(false);
+      expect(settings.gatewayPort).toBeUndefined();
+      const list = await svc.listDevices();
+      expect(list.enabled).toBe(false);
+      expect(list.devices).toEqual([]);
+    } finally {
+      await svc.dispose();
+    }
+  });
+
+  it("discovers same-account peer, rejects different-account peer, pairs via QR, and persists", async () => {
+    const dirA = makeTempDir();
+    const dirB = makeTempDir();
+    const dirC = makeTempDir();
+    const discPortA = 44811;
+    const discPortB = 44812;
+    const discPortC = 44813;
+
+    const nodeA = createLanMeshService({
+      dataDir: dirA,
+      deviceName: "NodeA-Windows",
+      getAccountId: () => "acct-same",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: discPortA,
+      loopbackTargets: [
+        { host: "127.0.0.1", port: discPortB },
+        { host: "127.0.0.1", port: discPortC },
+      ],
+      broadcastIntervalMs: 100,
+      ignoreEnvFlag: true,
+    });
+    const nodeB = createLanMeshService({
+      dataDir: dirB,
+      deviceName: "NodeB-Windows",
+      getAccountId: () => "acct-same",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: discPortB,
+      loopbackTargets: [{ host: "127.0.0.1", port: discPortA }],
+      broadcastIntervalMs: 100,
+      ignoreEnvFlag: true,
+    });
+    const nodeC = createLanMeshService({
+      dataDir: dirC,
+      deviceName: "NodeC-Stranger",
+      getAccountId: () => "acct-other",
+      gatewayHost: "127.0.0.1",
+      gatewayPort: 0,
+      discoveryPort: discPortC,
+      loopbackTargets: [{ host: "127.0.0.1", port: discPortA }],
+      broadcastIntervalMs: 100,
+      ignoreEnvFlag: true,
+    });
+
+    try {
+      await Promise.all([
+        nodeA.setSettings(true),
+        nodeB.setSettings(true),
+        nodeC.setSettings(true),
+      ]);
+      nodeA.triggerDiscoveryBeacon();
+      nodeB.triggerDiscoveryBeacon();
+      nodeC.triggerDiscoveryBeacon();
+
+      await new Promise((r) => setTimeout(r, 200));
+
+      const listA = await nodeA.listDevices();
+      expect(listA.devices.map((d) => d.deviceName)).toContain("NodeB-Windows");
+      expect(listA.devices.map((d) => d.deviceName)).not.toContain("NodeC-Stranger");
+
+      // Different-account pair attempt must be rejected
+      const settingsC = await nodeC.getSettings();
+      const rejectRes = await nodeA.requestPair({
+        host: "127.0.0.1",
+        port: settingsC.gatewayPort!,
+      });
+      expect(rejectRes.ok).toBe(false);
+
+      // QR pairing between A and B succeeds and persists to lan-paired-devices.json
+      const qrB = await nodeB.getPairingQr();
+      const pairRes = await nodeA.requestPair({ qrPayload: qrB.payload });
+      expect(pairRes.ok).toBe(true);
+      expect(pairRes.status).toBe("paired");
+
+      const persistedA = JSON.parse(
+        readFileSync(join(dirA, LAN_PAIRED_DEVICES_FILE), "utf8"),
+      ) as { devices: Array<{ deviceName: string }> };
+      expect(persistedA.devices.some((d) => d.deviceName === "NodeB-Windows")).toBe(true);
+
+      // Encrypted RPC works after pairing
+      const ping = await nodeA.callPeerRpc<{ deviceName: string }>(
+        pairRes.deviceId!,
+        "mesh.ping",
+        {},
+      );
+      expect(ping.deviceName).toBe("NodeB-Windows");
+    } finally {
+      await Promise.all([nodeA.dispose(), nodeB.dispose(), nodeC.dispose()]);
+    }
+  });
+});
