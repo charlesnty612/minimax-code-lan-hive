@@ -1,10 +1,11 @@
-// Unit tests for M1 LAN mesh discovery, RFC1918 guard, accountHash privacy,
+// Unit tests for M1 LAN mesh discovery, RFC1918/Tailscale guard, accountHash privacy,
 // X25519 + AES-256-GCM encrypted pairing, persistence, and default-off guarantee.
 
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_LAN_GATEWAY_PORT } from "../../src/runtime/lan-mesh/gateway-client.js";
 import {
   computeLanAccountHash,
   decryptLanEnvelope,
@@ -12,6 +13,7 @@ import {
   encryptLanEnvelope,
   generateLanKeyPair,
   isPrivateLanAddress,
+  isTailscaleOverlayAddress,
   LAN_NONCE_TTL_MS,
   LAN_PAIRED_DEVICES_FILE,
   pruneSeenNonces,
@@ -33,8 +35,8 @@ afterEach(() => {
   }
 });
 
-describe("LAN Mesh RFC1918 private network guard", () => {
-  it("accepts loopback and RFC1918 IPv4/IPv4-mapped addresses", () => {
+describe("LAN Mesh RFC1918 & Tailscale private network guard", () => {
+  it("accepts loopback, RFC1918, and Tailscale overlay addresses", () => {
     expect(isPrivateLanAddress("127.0.0.1")).toBe(true);
     expect(isPrivateLanAddress("::1")).toBe(true);
     expect(isPrivateLanAddress("::ffff:192.168.1.42")).toBe(true);
@@ -42,11 +44,22 @@ describe("LAN Mesh RFC1918 private network guard", () => {
     expect(isPrivateLanAddress("172.16.0.1")).toBe(true);
     expect(isPrivateLanAddress("172.31.255.254")).toBe(true);
     expect(isPrivateLanAddress("192.168.255.1")).toBe(true);
+    // Tailscale / RFC 6598 CGNAT 100.64.0.0/10 & Tailscale IPv6 ULA
+    expect(isPrivateLanAddress("100.64.0.1")).toBe(true);
+    expect(isPrivateLanAddress("100.100.100.100")).toBe(true);
+    expect(isPrivateLanAddress("100.127.255.254")).toBe(true);
+    expect(isPrivateLanAddress("::ffff:100.64.12.34")).toBe(true);
+    expect(isPrivateLanAddress("fd7a:115c:a1e0::1")).toBe(true);
+    expect(isTailscaleOverlayAddress("100.64.0.1")).toBe(true);
+    expect(isTailscaleOverlayAddress("fd7a:115c:a1e0::ab12")).toBe(true);
+    expect(isTailscaleOverlayAddress("192.168.1.10")).toBe(false);
   });
 
-  it("rejects public, link-local, wildcard, and malformed addresses", () => {
+  it("rejects public, out-of-range CGNAT, link-local, wildcard, and malformed addresses", () => {
     expect(isPrivateLanAddress("8.8.8.8")).toBe(false);
     expect(isPrivateLanAddress("1.1.1.1")).toBe(false);
+    expect(isPrivateLanAddress("100.63.255.255")).toBe(false);
+    expect(isPrivateLanAddress("100.128.0.0")).toBe(false);
     expect(isPrivateLanAddress("172.15.255.255")).toBe(false);
     expect(isPrivateLanAddress("172.32.0.1")).toBe(false);
     expect(isPrivateLanAddress("169.254.1.10")).toBe(false);
@@ -297,6 +310,55 @@ describe("LAN Mesh service default-off, discovery, and encrypted pairing", () =>
         {},
       );
       expect(ping.deviceName).toBe("NodeB-Responder");
+    } finally {
+      await Promise.all([nodeA.dispose(), nodeB.dispose()]);
+    }
+  });
+
+  it("detects cross-subnet / Tailscale paired peer online via mesh.ping without UDP beacons and uses stable default gateway port", async () => {
+    const dirA = makeTempDir();
+    const dirB = makeTempDir();
+    // Isolated discovery ports with no loopbackTargets simulate Tailscale L3 where UDP broadcast does not traverse.
+    const nodeA = createLanMeshService({
+      dataDir: dirA,
+      deviceName: "NodeA-Tailscale",
+      getAccountId: () => "acct-tailscale",
+      gatewayHost: "127.0.0.1",
+      discoveryPort: 44831,
+      loopbackTargets: [{ host: "127.0.0.1", port: 44839 }],
+      broadcastIntervalMs: 60_000,
+      ignoreEnvFlag: true,
+    });
+    const nodeB = createLanMeshService({
+      dataDir: dirB,
+      deviceName: "NodeB-Tailscale",
+      getAccountId: () => "acct-tailscale",
+      gatewayHost: "127.0.0.1",
+      discoveryPort: 44832,
+      loopbackTargets: [{ host: "127.0.0.1", port: 44839 }],
+      broadcastIntervalMs: 60_000,
+      ignoreEnvFlag: true,
+    });
+
+    try {
+      const settingsA = await nodeA.setSettings(true);
+      const settingsB = await nodeB.setSettings(true);
+      // First node binds DEFAULT_LAN_GATEWAY_PORT (or falls back if busy), second falls back cleanly without crashing.
+      expect(settingsA.gatewayPort).toBeGreaterThan(0);
+      expect(settingsB.gatewayPort).toBeGreaterThan(0);
+      expect(settingsA.gatewayPort).not.toBe(settingsB.gatewayPort);
+      expect(DEFAULT_LAN_GATEWAY_PORT).toBe(43820);
+
+      const qrB = await nodeB.getPairingQr();
+      const pairRes = await nodeA.requestPair({ qrPayload: qrB.payload });
+      expect(pairRes.ok).toBe(true);
+      expect(pairRes.status).toBe("paired");
+
+      // Zero UDP beacons were exchanged, yet listDevices probes mesh.ping and marks NodeB online.
+      const listA = await nodeA.listDevices();
+      const remoteB = listA.devices.find((d) => d.deviceId === pairRes.deviceId);
+      expect(remoteB?.paired).toBe(true);
+      expect(remoteB?.online).toBe(true);
     } finally {
       await Promise.all([nodeA.dispose(), nodeB.dispose()]);
     }

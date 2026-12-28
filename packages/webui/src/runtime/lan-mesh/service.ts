@@ -1,9 +1,11 @@
 // High-level LAN Mesh service: combines default-off gating, zero-config UDP
-// discovery, encrypted X25519/AES-256-GCM pairing, and peer RPC/stream routing.
+// discovery, encrypted X25519/AES-256-GCM pairing, Tailscale/overlay support,
+// and peer RPC/stream routing.
 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type {
+  LanMeshDevicePlatform,
   LanMeshPairStatus,
   WebuiLanMeshDevice,
   WebuiLanMeshDeviceList,
@@ -19,6 +21,7 @@ import {
   DEFAULT_LAN_DISCOVERY_PORT,
   LanMeshDiscovery,
   selectLocalLanAddress,
+  selectLocalTailscaleAddress,
 } from "./discovery.js";
 import {
   callLanPeerRpc,
@@ -46,6 +49,7 @@ import {
 
 const PENDING_PAIR_POLL_INTERVAL_MS = 1_500;
 const PENDING_PAIR_TTL_MS = 5 * 60_000;
+const PEER_PING_TIMEOUT_MS = 1_500;
 
 interface PendingOutgoingPair {
   readonly requestId: string;
@@ -299,8 +303,18 @@ export function createLanMeshService(
     void ensureStarted();
   }
 
-  const getLocalHost = (): string =>
-    options.gatewayHost === "127.0.0.1" ? "127.0.0.1" : selectLocalLanAddress();
+  const getLocalHost = (): string => {
+    if (options.gatewayHost === "127.0.0.1") return "127.0.0.1";
+    const advertised = process.env.WEBUI_LAN_HIVE_ADVERTISE_HOST?.trim();
+    if (advertised && isPrivateLanAddress(advertised)) {
+      return advertised;
+    }
+    if (process.env.WEBUI_LAN_HIVE_PREFER_TAILSCALE === "1") {
+      const ts = selectLocalTailscaleAddress();
+      if (ts) return ts;
+    }
+    return selectLocalLanAddress();
+  };
 
   const buildLocalDevice = (): WebuiLanMeshDevice => ({
     deviceId,
@@ -347,6 +361,34 @@ export function createLanMeshService(
     return getSettings();
   };
 
+  const probePairedPeerLiveness = async (
+    peer: LanStoredPairedDevice,
+  ): Promise<
+    | {
+        readonly deviceName?: string;
+        readonly platform?: LanMeshDevicePlatform;
+        readonly lastSeenAt: number;
+      }
+    | undefined
+  > => {
+    if (!peer.host || peer.port <= 0 || !isPrivateLanAddress(peer.host)) {
+      return undefined;
+    }
+    try {
+      const pong = await callLanPeerRpc<{
+        readonly deviceName?: string;
+        readonly platform?: LanMeshDevicePlatform;
+      }>(peer, deviceId, "mesh.ping", {}, PEER_PING_TIMEOUT_MS);
+      return {
+        ...(typeof pong?.deviceName === "string" ? { deviceName: pong.deviceName } : {}),
+        ...(pong?.platform ? { platform: pong.platform } : {}),
+        lastSeenAt: Date.now(),
+      };
+    } catch {
+      return undefined;
+    }
+  };
+
   const listDevices = async (): Promise<WebuiLanMeshDeviceList> => {
     if (!enabled) {
       return {
@@ -368,21 +410,41 @@ export function createLanMeshService(
     const pendingIncomingByDevice = new Map(
       pendingRequests.map((req) => [req.fromDeviceId, req.requestId]),
     );
+
+    // Probe paired peers not seen via UDP broadcast (e.g. Tailscale / cross-subnet peers)
+    // so they accurately report online status without requiring L2 broadcast forwarding.
+    const pingResults = new Map<
+      string,
+      Awaited<ReturnType<typeof probePairedPeerLiveness>>
+    >();
+    const unbroadcastPeers = pairedList.filter((peer) => !discoveredMap.has(peer.deviceId));
+    if (unbroadcastPeers.length > 0) {
+      await Promise.all(
+        unbroadcastPeers.map(async (peer) => {
+          const pong = await probePairedPeerLiveness(peer);
+          if (pong) {
+            pingResults.set(peer.deviceId, pong);
+          }
+        }),
+      );
+    }
+
     const merged = new Map<string, WebuiLanMeshDevice>();
 
     for (const peer of pairedList) {
       const live = discoveredMap.get(peer.deviceId);
+      const ping = pingResults.get(peer.deviceId);
       merged.set(peer.deviceId, {
         deviceId: peer.deviceId,
-        deviceName: live?.deviceName ?? peer.deviceName,
-        platform: live?.platform ?? peer.platform,
+        deviceName: live?.deviceName ?? ping?.deviceName ?? peer.deviceName,
+        platform: live?.platform ?? ping?.platform ?? peer.platform,
         host: live?.host ?? peer.host,
         port: live?.port ?? peer.port,
         accountHashPrefix: peer.accountHash.slice(0, 12),
-        online: live !== undefined,
+        online: live !== undefined || ping !== undefined,
         paired: true,
         pairStatus: "paired",
-        lastSeenAt: live?.lastSeenAt ?? peer.pairedAt,
+        lastSeenAt: live?.lastSeenAt ?? ping?.lastSeenAt ?? peer.pairedAt,
         pairedAt: peer.pairedAt,
       });
     }
@@ -463,7 +525,7 @@ export function createLanMeshService(
     if (input.qrPayload) {
       const parsed = parsePairQrPayload(input.qrPayload);
       if (!parsed) {
-        return { ok: false, message: "无效或非私网的配对二维码内容" };
+        return { ok: false, message: "无效或非私网/Tailscale 的配对二维码内容" };
       }
       host = parsed.host;
       port = parsed.port;
@@ -483,7 +545,10 @@ export function createLanMeshService(
       return { ok: false, message: "未找到目标局域网设备地址" };
     }
     if (!isPrivateLanAddress(host)) {
-      return { ok: false, message: "仅允许连接 RFC1918/Loopback 私网地址" };
+      return {
+        ok: false,
+        message: "仅允许连接 RFC1918/Tailscale(100.64.0.0/10)/Loopback 私网地址",
+      };
     }
 
     const res = await sendPairRequestToPeer({

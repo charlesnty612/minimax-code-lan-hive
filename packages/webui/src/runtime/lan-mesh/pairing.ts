@@ -1,4 +1,4 @@
-// LAN mesh cryptographic pairing, RFC1918 private network guard, and atomic persistence.
+// LAN mesh cryptographic pairing, RFC1918/Tailscale private network guard, and atomic persistence.
 // Clean-room MIT implementation using only Node built-in crypto/fs/path modules.
 
 import {
@@ -111,15 +111,10 @@ export function computeLanAccountHash(accountId: string): string {
     .digest("hex");
 }
 
-/**
- * Strict RFC1918 + loopback private address guard.
- * Accepts: 127.0.0.1/32, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16.
- * Rejects: 0.0.0.0, 169.254.x.x, public IPs, and malformed strings.
- */
-export function isPrivateLanAddress(rawIp: string | undefined): boolean {
-  if (!rawIp) return false;
+function normalizeIpLiteral(rawIp: string | undefined): string {
+  if (!rawIp) return "";
   let ip = rawIp.trim();
-  if (!ip) return false;
+  if (!ip) return "";
   // Strip IPv6 zone suffix (e.g. %eth0)
   const zoneIndex = ip.indexOf("%");
   if (zoneIndex !== -1) ip = ip.slice(0, zoneIndex);
@@ -127,19 +122,57 @@ export function isPrivateLanAddress(rawIp: string | undefined): boolean {
   if (ip.toLowerCase().startsWith("::ffff:")) {
     ip = ip.slice(7);
   }
-  if (ip === "::1") return true;
-  if (ip === "127.0.0.1") return true;
+  return ip;
+}
 
+function parseIpv4Octets(ip: string): [number, number, number, number] | undefined {
   const parts = ip.split(".");
-  if (parts.length !== 4) return false;
+  if (parts.length !== 4) return undefined;
   const octets: number[] = [];
   for (const part of parts) {
-    if (!/^\d{1,3}$/u.test(part)) return false;
+    if (!/^\d{1,3}$/u.test(part)) return undefined;
     const value = Number(part);
-    if (!Number.isInteger(value) || value < 0 || value > 255) return false;
+    if (!Number.isInteger(value) || value < 0 || value > 255) return undefined;
     octets.push(value);
   }
-  const [a, b] = octets as [number, number, number, number];
+  return octets as [number, number, number, number];
+}
+
+/**
+ * Recognizes Tailscale / RFC 6598 CGNAT overlay addresses:
+ * - IPv4 100.64.0.0/10 (100.64.0.0 – 100.127.255.255)
+ * - Tailscale IPv6 ULA fd7a:115c:a1e0::/48
+ */
+export function isTailscaleOverlayAddress(rawIp: string | undefined): boolean {
+  const ip = normalizeIpLiteral(rawIp);
+  if (!ip) return false;
+  if (ip.toLowerCase().startsWith("fd7a:115c:a1e0:")) {
+    return /^[0-9a-f:]+$/iu.test(ip);
+  }
+  const octets = parseIpv4Octets(ip);
+  if (!octets) return false;
+  const [a, b] = octets;
+  return a === 100 && b >= 64 && b <= 127;
+}
+
+/**
+ * Private LAN + overlay network address guard.
+ * Accepts:
+ * - Loopback: 127.0.0.1/32, ::1
+ * - RFC1918: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16
+ * - Tailscale / RFC 6598 CGNAT overlay: 100.64.0.0/10, fd7a:115c:a1e0::/48
+ * Rejects: 0.0.0.0, 169.254.x.x, public IPs, and malformed strings.
+ */
+export function isPrivateLanAddress(rawIp: string | undefined): boolean {
+  const ip = normalizeIpLiteral(rawIp);
+  if (!ip) return false;
+  if (ip === "::1") return true;
+  if (ip === "127.0.0.1") return true;
+  if (isTailscaleOverlayAddress(ip)) return true;
+
+  const octets = parseIpv4Octets(ip);
+  if (!octets) return false;
+  const [a, b] = octets;
   if (a === 10) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;

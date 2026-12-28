@@ -1,4 +1,4 @@
-// RFC1918-guarded encrypted peer gateway (HTTP + WebSocket) and client.
+// RFC1918/Tailscale-guarded encrypted peer gateway (HTTP + WebSocket) and client.
 // Uses X25519 key agreement and AES-256-GCM envelopes with replay protection.
 
 import {
@@ -26,6 +26,7 @@ import {
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
 const RPC_TIMEOUT_MS = 20_000;
 const DEFAULT_STREAM_MAX_QUEUE_SIZE = 4;
+export const DEFAULT_LAN_GATEWAY_PORT = 43820;
 
 export type LanPeerRpcHandler = (
   params: unknown,
@@ -69,6 +70,33 @@ export interface LanPeerGatewayOptions {
 export interface LanPeerGatewayHandle {
   readonly port: number;
   readonly close: () => Promise<void>;
+}
+
+function resolveDefaultGatewayPort(): number {
+  const raw = process.env.WEBUI_LAN_HIVE_GATEWAY_PORT?.trim();
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) {
+      return parsed;
+    }
+  }
+  return DEFAULT_LAN_GATEWAY_PORT;
+}
+
+function listenServer(server: Server, host: string, port: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onError = (err: Error): void => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = (): void => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, host);
+  });
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -412,14 +440,19 @@ export async function startLanPeerGateway(
   };
 
   const listenHost = options.host ?? "0.0.0.0";
-  const listenPort = options.port ?? 0;
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(listenPort, listenHost, () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
+  const hasExplicitPort = options.port !== undefined;
+  const listenPort = hasExplicitPort ? options.port! : resolveDefaultGatewayPort();
+  try {
+    await listenServer(server, listenHost, listenPort);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    if (!hasExplicitPort && code === "EADDRINUSE") {
+      await listenServer(server, listenHost, 0);
+    } else {
+      clearInterval(noncePruneTimer);
+      throw error;
+    }
+  }
   const addr = server.address();
   const boundPort = typeof addr === "object" && addr ? addr.port : listenPort;
 
@@ -465,7 +498,7 @@ export async function sendPairRequestToPeer(input: {
     return {
       ok: false,
       status: "rejected",
-      message: "仅允许连接局域网私网地址 (RFC1918/Loopback)",
+      message: "仅允许连接局域网私网或 Tailscale 地址 (RFC1918/100.64.0.0/10/Loopback)",
     };
   }
   const { status, json } = await httpPostJson(input.host, input.port, "/lan/pair/request", {
@@ -614,7 +647,8 @@ export async function* openLanPeerStream<T = unknown>(
   }
   const maxQueueSize = Math.max(1, options?.maxQueueSize ?? DEFAULT_STREAM_MAX_QUEUE_SIZE);
   const key = Buffer.from(peer.sharedKeyBase64, "base64");
-  const ws = new WebSocket(`ws://${peer.host}:${peer.port}/lan/stream`);
+  const wsHost = peer.host.includes(":") ? `[${peer.host}]` : peer.host;
+  const ws = new WebSocket(`ws://${wsHost}:${peer.port}/lan/stream`);
   const queue: T[] = [];
   let done = false;
   let failure: Error | undefined;
