@@ -1,6 +1,7 @@
-// RFC1918-guarded encrypted peer gateway (HTTP + WebSocket) and client.
+// RFC1918/Tailscale-guarded encrypted peer gateway (HTTP + WebSocket) and client.
 // Uses X25519 key agreement and AES-256-GCM envelopes with replay protection.
 
+import { timingSafeEqual } from "node:crypto";
 import {
   createServer,
   request as httpRequest,
@@ -11,6 +12,7 @@ import {
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import type { LanMeshDevicePlatform } from "../../shared/contracts/lan-mesh.js";
+import type { LanDiscoveredPeer } from "./discovery.js";
 import {
   decryptLanEnvelope,
   deriveLanSharedKey,
@@ -26,6 +28,22 @@ import {
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
 const RPC_TIMEOUT_MS = 20_000;
 const DEFAULT_STREAM_MAX_QUEUE_SIZE = 64;
+export const DEFAULT_LAN_GATEWAY_PORT = 43820;
+
+function equalAccountHash(a: unknown, b: string): boolean {
+  if (typeof a !== "string") return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function stripBrackets(host: string): string {
+  const trimmed = host.trim();
+  return trimmed.startsWith("[") && trimmed.endsWith("]")
+    ? trimmed.slice(1, -1)
+    : trimmed;
+}
 
 export type LanPeerRpcHandler = (
   params: unknown,
@@ -69,6 +87,33 @@ export interface LanPeerGatewayOptions {
 export interface LanPeerGatewayHandle {
   readonly port: number;
   readonly close: () => Promise<void>;
+}
+
+export function resolveDefaultGatewayPort(): number {
+  const raw = process.env.WEBUI_LAN_HIVE_GATEWAY_PORT?.trim();
+  if (raw) {
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) {
+      return parsed;
+    }
+  }
+  return DEFAULT_LAN_GATEWAY_PORT;
+}
+
+function listenServer(server: Server, host: string, port: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onError = (err: Error): void => {
+      server.off("listening", onListening);
+      reject(err);
+    };
+    const onListening = (): void => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, host);
+  });
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -121,7 +166,7 @@ function httpPostJson(
     const payload = JSON.stringify(body);
     const req = httpRequest(
       {
-        hostname: host,
+        hostname: stripBrackets(host),
         port,
         path,
         method: "POST",
@@ -161,6 +206,7 @@ export async function startLanPeerGateway(
   const noncePruneTimer = setInterval(() => pruneSeenNonces(seenNonces), 60_000);
   noncePruneTimer.unref?.();
   const wss = new WebSocketServer({ noServer: true });
+  let boundPort = options.port ?? 0;
 
   const server: Server = createServer((req, res) => {
     void handleHttp(req, res);
@@ -192,13 +238,34 @@ export async function startLanPeerGateway(
     }
     const rec = body as Record<string, unknown>;
 
+    if (urlPath === "/lan/discover/probe") {
+      const localHash = options.getAccountHash();
+      if (!localHash) {
+        sendJson(res, 403, { error: "Target device is not signed in" });
+        return;
+      }
+      if (!equalAccountHash(rec.accountHash, localHash)) {
+        sendJson(res, 403, { error: "Account mismatch" });
+        return;
+      }
+      sendJson(res, 200, {
+        v: 1,
+        deviceId: options.deviceId,
+        deviceName: options.deviceName,
+        platform: options.platform,
+        gatewayPort: boundPort,
+        accountHash: localHash,
+      });
+      return;
+    }
+
     if (urlPath === "/lan/pair/request") {
       const localHash = options.getAccountHash();
       if (!localHash) {
         sendJson(res, 403, { error: "Target device is not signed in" });
         return;
       }
-      if (rec.accountHash !== localHash) {
+      if (!equalAccountHash(rec.accountHash, localHash)) {
         sendJson(res, 403, { error: "Account mismatch" });
         return;
       }
@@ -412,16 +479,25 @@ export async function startLanPeerGateway(
   };
 
   const listenHost = options.host ?? "0.0.0.0";
-  const listenPort = options.port ?? 0;
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(listenPort, listenHost, () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
+  const hasExplicitPort = options.port !== undefined;
+  const listenPort = hasExplicitPort ? options.port! : resolveDefaultGatewayPort();
+  try {
+    try {
+      await listenServer(server, listenHost, listenPort);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (!hasExplicitPort && code === "EADDRINUSE") {
+        await listenServer(server, listenHost, 0);
+      } else {
+        throw error;
+      }
+    }
+  } catch (error) {
+    clearInterval(noncePruneTimer);
+    throw error;
+  }
   const addr = server.address();
-  const boundPort = typeof addr === "object" && addr ? addr.port : listenPort;
+  boundPort = typeof addr === "object" && addr ? addr.port : listenPort;
 
   return {
     port: boundPort,
@@ -439,6 +515,68 @@ export async function startLanPeerGateway(
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+export async function probeLanPeerDiscovery(input: {
+  readonly host: string;
+  readonly port: number;
+  readonly accountHash: string;
+  readonly timeoutMs?: number;
+}): Promise<LanDiscoveredPeer | undefined> {
+  if (!isPrivateLanAddress(input.host) || input.port <= 0 || input.port > 65535) {
+    return undefined;
+  }
+  try {
+    const { status, json } = await httpPostJson(
+      input.host,
+      input.port,
+      "/lan/discover/probe",
+      { accountHash: input.accountHash },
+      undefined,
+      input.timeoutMs ?? 1_200,
+    );
+    if (status !== 200 || !json || typeof json !== "object") return undefined;
+    const rec = json as Record<string, unknown>;
+    const trimmedDeviceId =
+      typeof rec.deviceId === "string" ? rec.deviceId.trim() : "";
+    const trimmedDeviceName =
+      typeof rec.deviceName === "string" ? rec.deviceName.trim() : "";
+    if (
+      rec.v !== 1 ||
+      !trimmedDeviceId ||
+      trimmedDeviceId.length > 256 ||
+      !trimmedDeviceName ||
+      trimmedDeviceName.length > 256 ||
+      !equalAccountHash(rec.accountHash, input.accountHash)
+    ) {
+      return undefined;
+    }
+    const platform = (
+      rec.platform === "windows" ||
+      rec.platform === "macos" ||
+      rec.platform === "linux"
+        ? rec.platform
+        : "unknown"
+    ) as LanMeshDevicePlatform;
+    const port =
+      typeof rec.gatewayPort === "number" &&
+      Number.isInteger(rec.gatewayPort) &&
+      rec.gatewayPort > 0 &&
+      rec.gatewayPort <= 65535
+        ? rec.gatewayPort
+        : input.port;
+    return {
+      deviceId: trimmedDeviceId,
+      deviceName: trimmedDeviceName,
+      platform,
+      host: stripBrackets(input.host),
+      port,
+      accountHash: input.accountHash,
+      lastSeenAt: Date.now(),
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function sendPairRequestToPeer(input: {
@@ -465,7 +603,7 @@ export async function sendPairRequestToPeer(input: {
     return {
       ok: false,
       status: "rejected",
-      message: "仅允许连接局域网私网地址 (RFC1918/Loopback)",
+      message: "仅允许连接局域网私网或 Tailscale 地址 (RFC1918/100.64.0.0/10/Loopback)",
     };
   }
   const { status, json } = await httpPostJson(input.host, input.port, "/lan/pair/request", {
@@ -620,7 +758,9 @@ export async function* openLanPeerStream<T = unknown>(
   }
   const maxQueueSize = Math.max(1, options?.maxQueueSize ?? DEFAULT_STREAM_MAX_QUEUE_SIZE);
   const key = Buffer.from(peer.sharedKeyBase64, "base64");
-  const ws = new WebSocket(`ws://${peer.host}:${peer.port}/lan/stream`);
+  const bareHost = stripBrackets(peer.host);
+  const wsHost = bareHost.includes(":") ? `[${bareHost}]` : bareHost;
+  const ws = new WebSocket(`ws://${wsHost}:${peer.port}/lan/stream`);
   const queue: T[] = [];
   let done = false;
   let failure: Error | undefined;

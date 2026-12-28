@@ -9,6 +9,41 @@ export type LanMeshPairStatus =
   | "pending_incoming"
   | "paired";
 
+export type LanMeshTailscaleBackendState =
+  | "not_installed"
+  | "stopped"
+  | "needs_login"
+  | "running"
+  | "unknown";
+
+export interface WebuiLanMeshTailscaleStatus {
+  readonly installed: boolean;
+  readonly running: boolean;
+  readonly state: LanMeshTailscaleBackendState;
+  readonly selfIp?: string;
+  readonly hostName?: string;
+  readonly tailnetName?: string;
+  readonly onlinePeerCount: number;
+  readonly authUrl?: string;
+  readonly installSupported: boolean;
+  readonly installCommandHint: string;
+  readonly downloadUrl: string;
+  readonly detail?: string;
+}
+
+export interface WebuiLanMeshTailscaleActionRequest {
+  readonly kind: "install" | "login";
+  readonly authKey?: string;
+  readonly hostname?: string;
+}
+
+export interface WebuiLanMeshTailscaleSetupResult {
+  readonly ok: boolean;
+  readonly kind: "install" | "login";
+  readonly authUrl?: string;
+  readonly message: string;
+}
+
 export interface WebuiLanMeshSettings {
   readonly enabled: boolean;
   readonly envForced: boolean;
@@ -19,10 +54,13 @@ export interface WebuiLanMeshSettings {
   readonly accountHashPrefix?: string;
   readonly gatewayPort?: number;
   readonly discoveryPort: number;
+  readonly tailscale?: WebuiLanMeshTailscaleStatus;
+  readonly tailscaleSetup?: WebuiLanMeshTailscaleSetupResult;
 }
 
 export interface WebuiLanMeshSetSettingsRequest {
   readonly enabled: boolean;
+  readonly tailscaleAction?: WebuiLanMeshTailscaleActionRequest;
 }
 
 export interface WebuiLanMeshDevice {

@@ -4,7 +4,7 @@
 import { createSocket, type Socket } from "node:dgram";
 import { networkInterfaces } from "node:os";
 import type { LanMeshDevicePlatform } from "../../shared/contracts/lan-mesh.js";
-import { isPrivateLanAddress } from "./pairing.js";
+import { isPrivateLanAddress, isTailscaleOverlayAddress } from "./pairing.js";
 
 export const DEFAULT_LAN_DISCOVERY_PORT = 43819;
 const DEFAULT_BROADCAST_INTERVAL_MS = 3_000;
@@ -52,6 +52,7 @@ function privateBroadcastAddresses(): string[] {
     for (const entry of entries) {
       if (entry.family !== "IPv4" || entry.internal) continue;
       if (!isPrivateLanAddress(entry.address)) continue;
+      if (isTailscaleOverlayAddress(entry.address)) continue;
       const ipParts = entry.address.split(".").map(Number);
       const maskParts = entry.netmask.split(".").map(Number);
       if (ipParts.length === 4 && maskParts.length === 4) {
@@ -63,16 +64,39 @@ function privateBroadcastAddresses(): string[] {
   return [...targets];
 }
 
+export function selectLocalTailscaleAddress(): string | undefined {
+  const interfaces = networkInterfaces();
+  let ipv6Fallback: string | undefined;
+  for (const entries of Object.values(interfaces)) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      if (entry.internal) continue;
+      if (!isTailscaleOverlayAddress(entry.address)) continue;
+      if (entry.family === "IPv4") return entry.address;
+      if (entry.family === "IPv6" && !ipv6Fallback) {
+        ipv6Fallback = entry.address;
+      }
+    }
+  }
+  return ipv6Fallback;
+}
+
 export function selectLocalLanAddress(): string {
   const interfaces = networkInterfaces();
+  let tailscaleFallback: string | undefined;
   for (const entries of Object.values(interfaces)) {
     if (!entries) continue;
     for (const entry of entries) {
       if (entry.family !== "IPv4" || entry.internal) continue;
-      if (isPrivateLanAddress(entry.address)) return entry.address;
+      if (!isPrivateLanAddress(entry.address)) continue;
+      if (isTailscaleOverlayAddress(entry.address)) {
+        tailscaleFallback ??= entry.address;
+        continue;
+      }
+      return entry.address;
     }
   }
-  return "127.0.0.1";
+  return tailscaleFallback ?? "127.0.0.1";
 }
 
 function isValidPlatform(value: unknown): value is LanMeshDevicePlatform {

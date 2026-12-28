@@ -4,6 +4,7 @@ import type { LanDesktopInputEvent } from "../../../../shared/contracts/lan-desk
 import type {
   WebuiLanMeshRequestPairInput,
   WebuiLanMeshRespondPairInput,
+  WebuiLanMeshTailscaleActionRequest,
 } from "../../../../shared/contracts/lan-mesh.js";
 import type { LanDesktopPort } from "../contracts/lan-desktop-port.js";
 import type { WebuiLanDesktopSnapshot } from "../projection/lan-desktop-view.js";
@@ -90,6 +91,9 @@ export interface WebuiLanDesktopOwner {
   readonly load: () => Promise<void>;
   readonly refreshDevices: () => Promise<void>;
   readonly setEnabled: (enabled: boolean) => Promise<WebuiLanDesktopMutation>;
+  readonly setupTailscale: (
+    action: WebuiLanMeshTailscaleActionRequest,
+  ) => Promise<WebuiLanDesktopMutation>;
   readonly generatePairingQr: () => Promise<WebuiLanDesktopMutation>;
   readonly requestPair: (
     input: WebuiLanMeshRequestPairInput,
@@ -225,6 +229,46 @@ export function createWebuiLanDesktopOwner(
     }
   };
 
+  const setupTailscale = async (
+    action: WebuiLanMeshTailscaleActionRequest,
+  ): Promise<WebuiLanDesktopMutation> => {
+    if (!port.lanMeshSetSettings) {
+      return { ok: false, message: "当前宿主未启用跨网组网能力。" };
+    }
+    if (snapshot.tailscaleBusy) {
+      return { ok: false, message: "Tailscale 操作正在进行中，请稍候。" };
+    }
+    publish({ ...snapshot, tailscaleBusy: true });
+    try {
+      const enabled = snapshot.settings?.enabled ?? true;
+      const settings = await port.lanMeshSetSettings({
+        enabled,
+        tailscaleAction: action,
+      });
+      publish({
+        ...snapshot,
+        status: "ready",
+        settings,
+        tailscaleBusy: false,
+        error: undefined,
+      });
+      if (settings.enabled && settings.tailscale?.running) {
+        await refreshDevices();
+      }
+      const setup = settings.tailscaleSetup;
+      if (setup) {
+        return setup.ok
+          ? { ok: true, message: setup.message }
+          : { ok: false, message: setup.message };
+      }
+      return { ok: true, message: "已更新 Tailscale 状态" };
+    } catch (error) {
+      const message = errorMessage(error, "执行 Tailscale 操作失败。");
+      publish({ ...snapshot, tailscaleBusy: false });
+      return { ok: false, message };
+    }
+  };
+
   const generatePairingQr = async (): Promise<WebuiLanDesktopMutation> => {
     if (!port.lanMeshGetPairingQr) {
       return { ok: false, message: "当前宿主不支持生成配对二维码。" };
@@ -298,6 +342,7 @@ export function createWebuiLanDesktopOwner(
     load,
     refreshDevices,
     setEnabled,
+    setupTailscale,
     generatePairingQr,
     requestPair,
     respondPair,

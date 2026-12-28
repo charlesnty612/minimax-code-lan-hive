@@ -158,7 +158,7 @@ export interface WebuiWire {
   request<K extends WebuiUnaryOperationName>(
     operation: K,
     body: OperationSpec[K]["request"],
-    options?: { readonly reuseConnection?: boolean },
+    options?: { readonly reuseConnection?: boolean; readonly timeoutMs?: number },
   ): Promise<OperationSpec[K]["response"]>;
   stream(
     operation: string,
@@ -457,8 +457,9 @@ export function createWebuiWire({
   function request<K extends WebuiUnaryOperationName>(
     operation: K,
     body: OperationSpec[K]["request"],
-    options?: { readonly reuseConnection?: boolean },
+    options?: { readonly reuseConnection?: boolean; readonly timeoutMs?: number },
   ): Promise<OperationSpec[K]["response"]> {
+    const effectiveTimeoutMs = options?.timeoutMs ?? requestTimeoutMs;
     return new Promise((resolve, reject) => {
       let settled = false;
       let timeout: ReturnType<typeof setTimeout>;
@@ -511,10 +512,10 @@ export function createWebuiWire({
           fail(
             session,
             new WebuiRequestTimeoutError(
-              `WebUI request timed out after ${requestTimeoutMs}ms (${operation})`,
+              `WebUI request timed out after ${effectiveTimeoutMs}ms (${operation})`,
             ),
           ),
-        requestTimeoutMs,
+        effectiveTimeoutMs,
       );
     });
   }

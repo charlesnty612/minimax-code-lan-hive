@@ -1,9 +1,11 @@
 // High-level LAN Mesh service: combines default-off gating, zero-config UDP
-// discovery, encrypted X25519/AES-256-GCM pairing, and peer RPC/stream routing.
+// discovery, Tailscale status peer discovery & 1-click setup, encrypted
+// X25519/AES-256-GCM pairing, and peer RPC/stream routing.
 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type {
+  LanMeshDevicePlatform,
   LanMeshPairStatus,
   WebuiLanMeshDevice,
   WebuiLanMeshDeviceList,
@@ -11,7 +13,11 @@ import type {
   WebuiLanMeshPairingQr,
   WebuiLanMeshRequestPairInput,
   WebuiLanMeshRespondPairInput,
+  WebuiLanMeshSetSettingsRequest,
   WebuiLanMeshSettings,
+  WebuiLanMeshTailscaleActionRequest,
+  WebuiLanMeshTailscaleSetupResult,
+  WebuiLanMeshTailscaleStatus,
   WebuiLanMeshUnpairInput,
 } from "../../shared/contracts/lan-mesh.js";
 import { remoteControlDeviceName } from "../remote-control/device-name.js";
@@ -19,11 +25,15 @@ import {
   DEFAULT_LAN_DISCOVERY_PORT,
   LanMeshDiscovery,
   selectLocalLanAddress,
+  selectLocalTailscaleAddress,
+  type LanDiscoveredPeer,
 } from "./discovery.js";
 import {
   callLanPeerRpc,
   openLanPeerStream,
   pollPairStatusFromPeer,
+  probeLanPeerDiscovery,
+  resolveDefaultGatewayPort,
   sendPairRequestToPeer,
   startLanPeerGateway,
   type LanPeerGatewayHandle,
@@ -43,9 +53,16 @@ import {
   saveLanSettings,
   type LanStoredPairedDevice,
 } from "./pairing.js";
+import {
+  getTailscaleStatus,
+  listTailscaleOnlinePeers,
+  runTailscaleSetup,
+  type TailscalePeerCandidate,
+} from "./tailscale.js";
 
 const PENDING_PAIR_POLL_INTERVAL_MS = 1_500;
 const PENDING_PAIR_TTL_MS = 5 * 60_000;
+const PEER_PING_TIMEOUT_MS = 1_500;
 
 interface PendingOutgoingPair {
   readonly requestId: string;
@@ -67,6 +84,18 @@ export interface LanMeshServiceOptions {
   readonly peerTtlMs?: number;
   readonly loopbackTargets?: readonly { readonly host: string; readonly port: number }[];
   readonly ignoreEnvFlag?: boolean;
+  /** Optional Tailscale peer lister override (defaults to `tailscale status --json`). */
+  readonly listTailscalePeers?: () => Promise<readonly TailscalePeerCandidate[]>;
+  /** Optional Tailscale status reader override for tests. */
+  readonly getTailscaleStatus?: () => Promise<WebuiLanMeshTailscaleStatus>;
+  /** Optional Tailscale install/login runner override for tests. */
+  readonly setupTailscale?: (
+    action: WebuiLanMeshTailscaleActionRequest,
+    options?: { readonly defaultHostname?: string },
+  ) => Promise<{
+    readonly result: WebuiLanMeshTailscaleSetupResult;
+    readonly status: WebuiLanMeshTailscaleStatus;
+  }>;
 }
 
 export interface LanMeshLocalIdentity {
@@ -81,7 +110,9 @@ export interface LanMeshService {
   readonly isEnabled: () => boolean;
   readonly getLocalIdentity: () => LanMeshLocalIdentity;
   readonly getSettings: () => Promise<WebuiLanMeshSettings>;
-  readonly setSettings: (enabled: boolean) => Promise<WebuiLanMeshSettings>;
+  readonly setSettings: (
+    input: boolean | WebuiLanMeshSetSettingsRequest,
+  ) => Promise<WebuiLanMeshSettings>;
   readonly listDevices: () => Promise<WebuiLanMeshDeviceList>;
   readonly getPairingQr: () => Promise<WebuiLanMeshPairingQr>;
   readonly requestPair: (
@@ -127,6 +158,7 @@ export function createLanMeshService(
   const rpcHandlers = new Map<string, LanPeerRpcHandler>();
   const streamHandlers = new Map<string, LanPeerStreamHandler>();
   const pendingOutgoing = new Map<string, PendingOutgoingPair>();
+  const tailscaleDiscovered = new Map<string, LanDiscoveredPeer>();
 
   let cachedAccountHash: string | undefined;
   let gateway: LanPeerGatewayHandle | undefined;
@@ -134,6 +166,13 @@ export function createLanMeshService(
   let startPromise: Promise<void> | undefined;
   let pairPollTimer: ReturnType<typeof setInterval> | undefined;
   let pairPollInFlight: Promise<void> | undefined;
+  let tailscaleActionInFlight:
+    | Promise<{
+        readonly result: WebuiLanMeshTailscaleSetupResult;
+        readonly status: WebuiLanMeshTailscaleStatus;
+      }>
+    | undefined;
+  let tailscaleProbeInFlight: Promise<readonly LanDiscoveredPeer[]> | undefined;
 
   const stopPairPolling = (): void => {
     if (pairPollTimer !== undefined) {
@@ -292,6 +331,7 @@ export function createLanMeshService(
     await d?.stop();
     await g?.close();
     pendingOutgoing.clear();
+    tailscaleDiscovered.clear();
   };
 
   // Start immediately if env flag or persisted setting enabled it.
@@ -299,8 +339,18 @@ export function createLanMeshService(
     void ensureStarted();
   }
 
-  const getLocalHost = (): string =>
-    options.gatewayHost === "127.0.0.1" ? "127.0.0.1" : selectLocalLanAddress();
+  const getLocalHost = (): string => {
+    if (options.gatewayHost === "127.0.0.1") return "127.0.0.1";
+    const advertised = process.env.WEBUI_LAN_HIVE_ADVERTISE_HOST?.trim();
+    if (advertised && isPrivateLanAddress(advertised)) {
+      return advertised;
+    }
+    if (process.env.WEBUI_LAN_HIVE_PREFER_TAILSCALE === "1") {
+      const ts = selectLocalTailscaleAddress();
+      if (ts) return ts;
+    }
+    return selectLocalLanAddress();
+  };
 
   const buildLocalDevice = (): WebuiLanMeshDevice => ({
     deviceId,
@@ -316,11 +366,33 @@ export function createLanMeshService(
     isLocal: true,
   });
 
-  const getSettings = async (): Promise<WebuiLanMeshSettings> => {
+  const readTailscaleStatus = async (): Promise<WebuiLanMeshTailscaleStatus | undefined> => {
+    if (!enabled && !options.getTailscaleStatus) {
+      return undefined;
+    }
+    if (options.gatewayHost === "127.0.0.1" && !options.getTailscaleStatus) {
+      return undefined;
+    }
+    const reader = options.getTailscaleStatus ?? getTailscaleStatus;
+    try {
+      return await reader();
+    } catch {
+      return undefined;
+    }
+  };
+
+  const getSettingsInternal = async (
+    tailscaleOverride?: WebuiLanMeshTailscaleStatus,
+  ): Promise<WebuiLanMeshSettings> => {
     if (enabled) {
       await ensureStarted().catch(() => undefined);
     }
-    const accountHash = await refreshAccountHash();
+    const [accountHash, tailscale] = await Promise.all([
+      refreshAccountHash(),
+      tailscaleOverride !== undefined
+        ? Promise.resolve(tailscaleOverride)
+        : readTailscaleStatus(),
+    ]);
     return {
       enabled,
       envForced,
@@ -331,20 +403,138 @@ export function createLanMeshService(
       ...(accountHash ? { accountHashPrefix: accountHash.slice(0, 12) } : {}),
       ...(gateway ? { gatewayPort: gateway.port } : {}),
       discoveryPort: discovery?.port ?? options.discoveryPort ?? DEFAULT_LAN_DISCOVERY_PORT,
+      ...(tailscale ? { tailscale } : {}),
     };
   };
 
-  const setSettings = async (nextEnabled: boolean): Promise<WebuiLanMeshSettings> => {
+  const setSettings = async (
+    input: boolean | WebuiLanMeshSetSettingsRequest,
+  ): Promise<WebuiLanMeshSettings> => {
+    const req: WebuiLanMeshSetSettingsRequest =
+      typeof input === "boolean" ? { enabled: input } : input;
     if (!envForced) {
-      enabled = nextEnabled;
-      saveLanSettings(dataDir, { enabled: nextEnabled, deviceId });
+      enabled = req.enabled;
+      saveLanSettings(dataDir, { enabled: req.enabled, deviceId });
     }
     if (enabled) {
       await ensureStarted();
     } else {
       await stopRuntime();
     }
-    return getSettings();
+    let tailscaleOverride: WebuiLanMeshTailscaleStatus | undefined;
+    let tailscaleSetup: WebuiLanMeshTailscaleSetupResult | undefined;
+    if (req.tailscaleAction) {
+      if (!tailscaleActionInFlight) {
+        const runner = options.setupTailscale ?? runTailscaleSetup;
+        tailscaleActionInFlight = runner(req.tailscaleAction, {
+          defaultHostname: deviceName,
+        }).finally(() => {
+          tailscaleActionInFlight = undefined;
+        });
+      }
+      const outcome = await tailscaleActionInFlight;
+      tailscaleOverride = outcome.status;
+      tailscaleSetup = outcome.result;
+    }
+    const base = await getSettingsInternal(tailscaleOverride);
+    return {
+      ...base,
+      ...(tailscaleSetup ? { tailscaleSetup } : {}),
+    };
+  };
+
+  const probePairedPeerLiveness = async (
+    peer: LanStoredPairedDevice,
+  ): Promise<
+    | {
+        readonly deviceName?: string;
+        readonly platform?: LanMeshDevicePlatform;
+        readonly lastSeenAt: number;
+      }
+    | undefined
+  > => {
+    if (!peer.host || peer.port <= 0 || !isPrivateLanAddress(peer.host)) {
+      return undefined;
+    }
+    try {
+      const pong = await callLanPeerRpc<{
+        readonly deviceName?: string;
+        readonly platform?: LanMeshDevicePlatform;
+      }>(peer, deviceId, "mesh.ping", {}, PEER_PING_TIMEOUT_MS);
+      return {
+        ...(typeof pong?.deviceName === "string" ? { deviceName: pong.deviceName } : {}),
+        ...(pong?.platform ? { platform: pong.platform } : {}),
+        lastSeenAt: Date.now(),
+      };
+    } catch {
+      return undefined;
+    }
+  };
+
+  const discoverTailscalePeers = async (
+    accountHash: string | undefined,
+    udpDiscoveredIds: ReadonlySet<string>,
+  ): Promise<readonly LanDiscoveredPeer[]> => {
+    if (!accountHash) {
+      tailscaleDiscovered.clear();
+      return [];
+    }
+    // Skip shelling out to `tailscale` in loopback-only tests unless explicitly injected.
+    if (options.gatewayHost === "127.0.0.1" && !options.listTailscalePeers) {
+      tailscaleDiscovered.clear();
+      return [];
+    }
+    if (tailscaleProbeInFlight) return tailscaleProbeInFlight;
+
+    tailscaleProbeInFlight = (async (): Promise<readonly LanDiscoveredPeer[]> => {
+      const lister = options.listTailscalePeers ?? listTailscaleOnlinePeers;
+      let candidates: readonly TailscalePeerCandidate[];
+      try {
+        candidates = await lister();
+      } catch {
+        tailscaleDiscovered.clear();
+        return [];
+      }
+      if (candidates.length === 0) {
+        tailscaleDiscovered.clear();
+        return [];
+      }
+
+      const defaultPort = resolveDefaultGatewayPort();
+      const probed: Array<LanDiscoveredPeer | undefined> = new Array(candidates.length);
+      const maxConcurrency = Math.min(8, candidates.length);
+      let nextIndex = 0;
+      const workers = Array.from({ length: maxConcurrency }, async () => {
+        while (nextIndex < candidates.length) {
+          const idx = nextIndex++;
+          const candidate = candidates[idx]!;
+          probed[idx] = await probeLanPeerDiscovery({
+            host: candidate.ip,
+            port: candidate.port ?? defaultPort,
+            accountHash,
+            timeoutMs: 1_200,
+          });
+        }
+      });
+      await Promise.all(workers);
+
+      const preferTailscale = process.env.WEBUI_LAN_HIVE_PREFER_TAILSCALE === "1";
+      const found: LanDiscoveredPeer[] = [];
+      tailscaleDiscovered.clear();
+      for (const peer of probed) {
+        if (!peer || peer.deviceId === deviceId) continue;
+        tailscaleDiscovered.set(peer.deviceId, peer);
+        if (preferTailscale || !udpDiscoveredIds.has(peer.deviceId)) {
+          store.updateEndpoint(peer.deviceId, peer.host, peer.port, peer.deviceName);
+        }
+        found.push(peer);
+      }
+      return found;
+    })().finally(() => {
+      tailscaleProbeInFlight = undefined;
+    });
+
+    return tailscaleProbeInFlight;
   };
 
   const listDevices = async (): Promise<WebuiLanMeshDeviceList> => {
@@ -357,32 +547,72 @@ export function createLanMeshService(
       };
     }
     await ensureStarted();
-    await refreshAccountHash();
+    const accountHash = await refreshAccountHash();
     if (pendingOutgoing.size > 0) {
       await pollPendingOutgoingPairs();
     }
-    const discovered = discovery?.listPeers() ?? [];
-    const discoveredMap = new Map(discovered.map((p) => [p.deviceId, p]));
+    const udpDiscovered = discovery?.listPeers() ?? [];
+    const udpDiscoveredIds = new Set(udpDiscovered.map((p) => p.deviceId));
+    const tsDiscovered = await discoverTailscalePeers(accountHash, udpDiscoveredIds);
+    const preferTailscale = process.env.WEBUI_LAN_HIVE_PREFER_TAILSCALE === "1";
+    const discoveredMap = new Map<string, LanDiscoveredPeer>();
+    if (preferTailscale) {
+      for (const peer of udpDiscovered) {
+        discoveredMap.set(peer.deviceId, peer);
+      }
+      for (const peer of tsDiscovered) {
+        discoveredMap.set(peer.deviceId, peer);
+      }
+    } else {
+      for (const peer of tsDiscovered) {
+        discoveredMap.set(peer.deviceId, peer);
+      }
+      for (const peer of udpDiscovered) {
+        discoveredMap.set(peer.deviceId, peer);
+      }
+    }
+    const discovered = [...discoveredMap.values()];
+
     const pairedList = store.list();
     const pendingRequests = store.listPendingRequests();
     const pendingIncomingByDevice = new Map(
       pendingRequests.map((req) => [req.fromDeviceId, req.requestId]),
     );
+
+    // Probe paired peers not seen via UDP broadcast or Tailscale probe
+    // so cross-subnet peers accurately report online status.
+    const pingResults = new Map<
+      string,
+      Awaited<ReturnType<typeof probePairedPeerLiveness>>
+    >();
+    const unbroadcastPeers = pairedList.filter((peer) => !discoveredMap.has(peer.deviceId));
+    if (unbroadcastPeers.length > 0) {
+      await Promise.all(
+        unbroadcastPeers.map(async (peer) => {
+          const pong = await probePairedPeerLiveness(peer);
+          if (pong) {
+            pingResults.set(peer.deviceId, pong);
+          }
+        }),
+      );
+    }
+
     const merged = new Map<string, WebuiLanMeshDevice>();
 
     for (const peer of pairedList) {
       const live = discoveredMap.get(peer.deviceId);
+      const ping = pingResults.get(peer.deviceId);
       merged.set(peer.deviceId, {
         deviceId: peer.deviceId,
-        deviceName: live?.deviceName ?? peer.deviceName,
-        platform: live?.platform ?? peer.platform,
+        deviceName: live?.deviceName ?? ping?.deviceName ?? peer.deviceName,
+        platform: live?.platform ?? ping?.platform ?? peer.platform,
         host: live?.host ?? peer.host,
         port: live?.port ?? peer.port,
         accountHashPrefix: peer.accountHash.slice(0, 12),
-        online: live !== undefined,
+        online: live !== undefined || ping !== undefined,
         paired: true,
         pairStatus: "paired",
-        lastSeenAt: live?.lastSeenAt ?? peer.pairedAt,
+        lastSeenAt: live?.lastSeenAt ?? ping?.lastSeenAt ?? peer.pairedAt,
         pairedAt: peer.pairedAt,
       });
     }
@@ -463,7 +693,7 @@ export function createLanMeshService(
     if (input.qrPayload) {
       const parsed = parsePairQrPayload(input.qrPayload);
       if (!parsed) {
-        return { ok: false, message: "无效或非私网的配对二维码内容" };
+        return { ok: false, message: "无效或非私网/Tailscale 的配对二维码内容" };
       }
       host = parsed.host;
       port = parsed.port;
@@ -472,7 +702,9 @@ export function createLanMeshService(
     }
 
     if ((!host || !port) && targetDeviceId) {
-      const live = discovery?.listPeers().find((p) => p.deviceId === targetDeviceId);
+      const live =
+        discovery?.listPeers().find((p) => p.deviceId === targetDeviceId) ??
+        tailscaleDiscovered.get(targetDeviceId);
       if (live) {
         host = live.host;
         port = live.port;
@@ -483,7 +715,10 @@ export function createLanMeshService(
       return { ok: false, message: "未找到目标局域网设备地址" };
     }
     if (!isPrivateLanAddress(host)) {
-      return { ok: false, message: "仅允许连接 RFC1918/Loopback 私网地址" };
+      return {
+        ok: false,
+        message: "仅允许连接 RFC1918/Tailscale(100.64.0.0/10)/Loopback 私网地址",
+      };
     }
 
     const res = await sendPairRequestToPeer({
@@ -613,7 +848,7 @@ export function createLanMeshService(
       host: getLocalHost(),
       port: gateway?.port ?? 0,
     }),
-    getSettings,
+    getSettings: () => getSettingsInternal(),
     setSettings,
     listDevices,
     getPairingQr,

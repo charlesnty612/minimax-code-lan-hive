@@ -513,7 +513,7 @@ function bindLanHiveMembers(runtime: WebuiLanHiveRuntime): LanHiveHarnessMembers
   const { mesh, desktop, hive } = runtime;
   return {
     lanMeshGetSettings: () => mesh.getSettings(),
-    lanMeshSetSettings: (request) => mesh.setSettings(request.enabled),
+    lanMeshSetSettings: (request) => mesh.setSettings(request),
     lanMeshListDevices: () => mesh.listDevices(),
     lanMeshGetPairingQr: () => mesh.getPairingQr(),
     lanMeshRequestPair: (request) => mesh.requestPair(request),

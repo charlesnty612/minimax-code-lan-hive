@@ -244,7 +244,7 @@
     "features/interactions/ui/PlanModeCards.tsx": "6b13f5bd21a42923",
     "features/interactions/ui/PluginPreparationCard.tsx": "346bf32785933b4d",
     "features/lan-desktop/ui/LanDesktopPanelHost.public.tsx": "059a08127e943a0e",
-    "features/lan-desktop/ui/LanMeshDeviceList.public.tsx": "f0e2dd02ec559853",
+    "features/lan-desktop/ui/LanMeshDeviceList.public.tsx": "7d35c826fe05ab5c",
     "features/lan-hive/ui/LanHiveApprovalBar.public.tsx": "570f559ad386484f",
     "features/lan-hive/ui/LanHivePanel.public.tsx": "cac9fb0c33fd70f1",
     "features/markdown/ui/MarkdownBlockView.tsx": "0935174adebfe65d",

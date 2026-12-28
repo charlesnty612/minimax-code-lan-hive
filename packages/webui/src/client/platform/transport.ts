@@ -622,7 +622,16 @@ export function createWebuiTransport(options: WebuiTransportOptions): Required<W
     resizeSshTerminal: (body) => request(RESIZE_SSH_TERMINAL_OPERATION_NAME, body),
     closeSshTerminal: (body) => request(CLOSE_SSH_TERMINAL_OPERATION_NAME, body),
     lanMeshGetSettings: () => request(LAN_MESH_GET_SETTINGS_OPERATION_NAME, undefined),
-    lanMeshSetSettings: (body) => request(LAN_MESH_SET_SETTINGS_OPERATION_NAME, body),
+    lanMeshSetSettings: (body) =>
+      request(
+        LAN_MESH_SET_SETTINGS_OPERATION_NAME,
+        body,
+        body.tailscaleAction?.kind === "install"
+          ? { timeoutMs: 135_000 }
+          : body.tailscaleAction?.kind === "login"
+            ? { timeoutMs: 40_000 }
+            : undefined,
+      ),
     lanMeshListDevices: () => request(LAN_MESH_LIST_DEVICES_OPERATION_NAME, undefined),
     lanMeshGetPairingQr: () => request(LAN_MESH_GET_PAIRING_QR_OPERATION_NAME, undefined),
     lanMeshRequestPair: (body) => request(LAN_MESH_REQUEST_PAIR_OPERATION_NAME, body),

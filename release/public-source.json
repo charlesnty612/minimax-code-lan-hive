@@ -6194,6 +6194,7 @@
     "packages/webui/src/runtime/lan-mesh/gateway-client.ts",
     "packages/webui/src/runtime/lan-mesh/pairing.ts",
     "packages/webui/src/runtime/lan-mesh/service.ts",
+    "packages/webui/src/runtime/lan-mesh/tailscale.ts",
     "packages/webui/src/runtime/lifecycle.ts",
     "packages/webui/src/runtime/mcode-tools-entry.ts",
     "packages/webui/src/runtime/mcode-tools-environment.ts",
