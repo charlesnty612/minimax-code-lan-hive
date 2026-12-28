@@ -35,6 +35,7 @@ export class LanDesktopBrakeGuard {
   private expectedCursor: { x: number; y: number } | undefined;
   private pollTimer: ReturnType<typeof setInterval> | undefined;
   private polling = false;
+  private aiInputInFlight = 0;
   private readonly thresholdPx: number;
   private readonly pollIntervalMs: number;
   private readonly getCursorPos: () => Promise<{ readonly x: number; readonly y: number }>;
@@ -84,11 +85,13 @@ export class LanDesktopBrakeGuard {
   }
 
   async checkCursorDisplacement(): Promise<boolean> {
-    if (this.state !== "AI_ACTIVE" || this.polling) return false;
+    if (this.state !== "AI_ACTIVE" || this.polling || this.aiInputInFlight > 0) {
+      return false;
+    }
     this.polling = true;
     try {
       const pos = await this.getCursorPos();
-      if (this.state !== "AI_ACTIVE") return false;
+      if (this.state !== "AI_ACTIVE" || this.aiInputInFlight > 0) return false;
       if (!this.expectedCursor) {
         this.expectedCursor = { x: pos.x, y: pos.y };
         return false;
@@ -128,6 +131,22 @@ export class LanDesktopBrakeGuard {
 
   recordAiCursorTarget(x: number, y: number): void {
     this.expectedCursor = { x, y };
+  }
+
+  async runAiCursorAction<T>(
+    target: { readonly x: number; readonly y: number },
+    action: () => Promise<T>,
+  ): Promise<T> {
+    await this.assertAiAllowed();
+    this.aiInputInFlight += 1;
+    try {
+      return await action();
+    } finally {
+      this.aiInputInFlight = Math.max(0, this.aiInputInFlight - 1);
+      if (this.state === "AI_ACTIVE") {
+        this.expectedCursor = { x: target.x, y: target.y };
+      }
+    }
   }
 
   async assertAiAllowed(): Promise<void> {

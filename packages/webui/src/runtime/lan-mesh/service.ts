@@ -23,6 +23,7 @@ import {
 import {
   callLanPeerRpc,
   openLanPeerStream,
+  pollPairStatusFromPeer,
   sendPairRequestToPeer,
   startLanPeerGateway,
   type LanPeerGatewayHandle,
@@ -42,6 +43,18 @@ import {
   saveLanSettings,
   type LanStoredPairedDevice,
 } from "./pairing.js";
+
+const PENDING_PAIR_POLL_INTERVAL_MS = 1_500;
+const PENDING_PAIR_TTL_MS = 5 * 60_000;
+
+interface PendingOutgoingPair {
+  readonly requestId: string;
+  readonly host: string;
+  readonly port: number;
+  readonly accountHash: string;
+  readonly fallbackName: string;
+  readonly createdAt: number;
+}
 
 export interface LanMeshServiceOptions {
   readonly dataDir?: string;
@@ -113,12 +126,84 @@ export function createLanMeshService(
   const store = new LanPairedDeviceStore(dataDir);
   const rpcHandlers = new Map<string, LanPeerRpcHandler>();
   const streamHandlers = new Map<string, LanPeerStreamHandler>();
-  const pendingOutgoing = new Map<string, string>();
+  const pendingOutgoing = new Map<string, PendingOutgoingPair>();
 
   let cachedAccountHash: string | undefined;
   let gateway: LanPeerGatewayHandle | undefined;
   let discovery: LanMeshDiscovery | undefined;
   let startPromise: Promise<void> | undefined;
+  let pairPollTimer: ReturnType<typeof setInterval> | undefined;
+  let pairPollInFlight: Promise<void> | undefined;
+
+  const stopPairPolling = (): void => {
+    if (pairPollTimer !== undefined) {
+      clearInterval(pairPollTimer);
+      pairPollTimer = undefined;
+    }
+  };
+
+  const pollPendingOutgoingPairs = async (): Promise<void> => {
+    if (pendingOutgoing.size === 0) {
+      stopPairPolling();
+      return;
+    }
+    if (pairPollInFlight) return pairPollInFlight;
+    pairPollInFlight = (async () => {
+      const entries = [...pendingOutgoing.entries()];
+      await Promise.all(
+        entries.map(async ([peerKey, entry]) => {
+          if (Date.now() - entry.createdAt > PENDING_PAIR_TTL_MS) {
+            pendingOutgoing.delete(peerKey);
+            return;
+          }
+          try {
+            const res = await pollPairStatusFromPeer({
+              host: entry.host,
+              port: entry.port,
+              requestId: entry.requestId,
+            });
+            if (res.status === "paired" && res.serverPublicKeyPem && res.remoteDeviceId) {
+              const sharedKey = deriveLanSharedKey(
+                keyPair.privateKeyPem,
+                res.serverPublicKeyPem,
+                entry.accountHash,
+              );
+              store.upsert({
+                deviceId: res.remoteDeviceId,
+                deviceName: res.remoteDeviceName ?? entry.fallbackName,
+                platform: res.remotePlatform ?? "unknown",
+                host: entry.host,
+                port: entry.port,
+                sharedKeyBase64: sharedKey.toString("base64"),
+                accountHash: entry.accountHash,
+                pairedAt: Date.now(),
+              });
+              pendingOutgoing.delete(peerKey);
+              pendingOutgoing.delete(res.remoteDeviceId);
+            } else if (res.status === "rejected" || res.status === "expired") {
+              pendingOutgoing.delete(peerKey);
+            }
+          } catch {
+            // Keep pending until peer responds or request expires.
+          }
+        }),
+      );
+      if (pendingOutgoing.size === 0) {
+        stopPairPolling();
+      }
+    })().finally(() => {
+      pairPollInFlight = undefined;
+    });
+    return pairPollInFlight;
+  };
+
+  const ensurePairPolling = (): void => {
+    if (pairPollTimer !== undefined || pendingOutgoing.size === 0) return;
+    pairPollTimer = setInterval(() => {
+      void pollPendingOutgoingPairs();
+    }, PENDING_PAIR_POLL_INTERVAL_MS);
+    pairPollTimer.unref?.();
+  };
 
   const refreshAccountHash = async (): Promise<string | undefined> => {
     const raw =
@@ -199,6 +284,7 @@ export function createLanMeshService(
   };
 
   const stopRuntime = async (): Promise<void> => {
+    stopPairPolling();
     const d = discovery;
     discovery = undefined;
     const g = gateway;
@@ -272,6 +358,9 @@ export function createLanMeshService(
     }
     await ensureStarted();
     await refreshAccountHash();
+    if (pendingOutgoing.size > 0) {
+      await pollPendingOutgoingPairs();
+    }
     const discovered = discovery?.listPeers() ?? [];
     const discoveredMap = new Map(discovered.map((p) => [p.deviceId, p]));
     const pairedList = store.list();
@@ -436,7 +525,15 @@ export function createLanMeshService(
 
     if (res.ok && res.status === "pending" && res.requestId) {
       const peerId = res.remoteDeviceId ?? targetDeviceId ?? `${host}:${port}`;
-      pendingOutgoing.set(peerId, res.requestId);
+      pendingOutgoing.set(peerId, {
+        requestId: res.requestId,
+        host,
+        port,
+        accountHash,
+        fallbackName: res.remoteDeviceName ?? host,
+        createdAt: Date.now(),
+      });
+      ensurePairPolling();
       return {
         ok: true,
         deviceId: peerId,
@@ -497,6 +594,9 @@ export function createLanMeshService(
   ): Promise<WebuiLanMeshOperationResult> => {
     const removed = store.remove(input.deviceId);
     pendingOutgoing.delete(input.deviceId);
+    if (pendingOutgoing.size === 0) {
+      stopPairPolling();
+    }
     return {
       ok: removed,
       deviceId: input.deviceId,
@@ -553,7 +653,9 @@ export function createLanMeshService(
       if (!peer) {
         throw new Error(`Peer ${targetDeviceId} is not paired`);
       }
-      return openLanPeerStream<T>(peer, deviceId, method, params, signal);
+      return openLanPeerStream<T>(peer, deviceId, method, params, signal, {
+        maxQueueSize: method === "desktop.watchFrames" ? 2 : 4,
+      });
     },
     triggerDiscoveryBeacon: () => {
       discovery?.sendBeaconNow();

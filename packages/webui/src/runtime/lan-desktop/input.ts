@@ -67,16 +67,21 @@ export async function executeDesktopInput(
         sz.height,
         event.coordSpace,
       );
-      if (actor === "ai") brakeGuard.recordAiCursorTarget(pt.x, pt.y);
-      await backend.sendPointer({
-        action: event.kind,
-        x: pt.x,
-        y: pt.y,
-        ...(event.kind === "click" || event.kind === "mouse_down" || event.kind === "mouse_up"
-          ? { button: event.button ?? "left" }
-          : {}),
-        ...(event.kind === "click" ? { clicks: event.clicks ?? 1 } : {}),
-      });
+      const send = () =>
+        backend.sendPointer({
+          action: event.kind,
+          x: pt.x,
+          y: pt.y,
+          ...(event.kind === "click" || event.kind === "mouse_down" || event.kind === "mouse_up"
+            ? { button: event.button ?? "left" }
+            : {}),
+          ...(event.kind === "click" ? { clicks: event.clicks ?? 1 } : {}),
+        });
+      if (actor === "ai") {
+        await brakeGuard.runAiCursorAction(pt, send);
+      } else {
+        await send();
+      }
       return;
     }
     case "drag": {
@@ -95,15 +100,20 @@ export async function executeDesktopInput(
         sz.height,
         event.coordSpace,
       );
-      if (actor === "ai") brakeGuard.recordAiCursorTarget(to.x, to.y);
-      await backend.sendPointer({
-        action: "drag",
-        x: from.x,
-        y: from.y,
-        toX: to.x,
-        toY: to.y,
-        button: event.button ?? "left",
-      });
+      const send = () =>
+        backend.sendPointer({
+          action: "drag",
+          x: from.x,
+          y: from.y,
+          toX: to.x,
+          toY: to.y,
+          button: event.button ?? "left",
+        });
+      if (actor === "ai") {
+        await brakeGuard.runAiCursorAction(to, send);
+      } else {
+        await send();
+      }
       return;
     }
     case "wheel": {
@@ -115,13 +125,18 @@ export async function executeDesktopInput(
         sz.height,
         event.coordSpace,
       );
-      if (actor === "ai") brakeGuard.recordAiCursorTarget(pt.x, pt.y);
-      await backend.sendWheel({
-        x: pt.x,
-        y: pt.y,
-        deltaX: event.deltaX,
-        deltaY: event.deltaY,
-      });
+      const send = () =>
+        backend.sendWheel({
+          x: pt.x,
+          y: pt.y,
+          deltaX: event.deltaX,
+          deltaY: event.deltaY,
+        });
+      if (actor === "ai") {
+        await brakeGuard.runAiCursorAction(pt, send);
+      } else {
+        await send();
+      }
       return;
     }
     case "key": {

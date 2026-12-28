@@ -25,6 +25,7 @@ import {
 
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
 const RPC_TIMEOUT_MS = 20_000;
+const DEFAULT_STREAM_MAX_QUEUE_SIZE = 4;
 
 export type LanPeerRpcHandler = (
   params: unknown,
@@ -504,6 +505,47 @@ export async function sendPairRequestToPeer(input: {
   };
 }
 
+export async function pollPairStatusFromPeer(input: {
+  readonly host: string;
+  readonly port: number;
+  readonly requestId: string;
+}): Promise<{
+  readonly status: "pending" | "paired" | "rejected" | "expired";
+  readonly remoteDeviceId?: string;
+  readonly remoteDeviceName?: string;
+  readonly remotePlatform?: LanMeshDevicePlatform;
+  readonly serverPublicKeyPem?: string;
+}> {
+  if (!isPrivateLanAddress(input.host)) {
+    return { status: "rejected" };
+  }
+  const { status, json } = await httpPostJson(
+    input.host,
+    input.port,
+    "/lan/pair/poll",
+    { requestId: input.requestId },
+    undefined,
+    8_000,
+  );
+  const rec = (json && typeof json === "object" ? json : {}) as Record<string, unknown>;
+  if (status === 200 && rec.status === "paired" && typeof rec.serverPublicKeyPem === "string") {
+    return {
+      status: "paired",
+      remoteDeviceId: String(rec.deviceId ?? ""),
+      remoteDeviceName: String(rec.deviceName ?? ""),
+      remotePlatform: (rec.platform as LanMeshDevicePlatform) ?? "unknown",
+      serverPublicKeyPem: rec.serverPublicKeyPem,
+    };
+  }
+  if (status === 404 || rec.status === "expired") {
+    return { status: "expired" };
+  }
+  if (rec.status === "rejected") {
+    return { status: "rejected" };
+  }
+  return { status: "pending" };
+}
+
 export async function callLanPeerRpc<T = unknown>(
   peer: LanStoredPairedDevice,
   localDeviceId: string,
@@ -565,10 +607,12 @@ export async function* openLanPeerStream<T = unknown>(
   method: string,
   params: unknown,
   signal?: AbortSignal,
+  options?: { readonly maxQueueSize?: number },
 ): AsyncIterable<T> {
   if (!isPrivateLanAddress(peer.host)) {
     throw new Error("Refusing stream to non-private address");
   }
+  const maxQueueSize = Math.max(1, options?.maxQueueSize ?? DEFAULT_STREAM_MAX_QUEUE_SIZE);
   const key = Buffer.from(peer.sharedKeyBase64, "base64");
   const ws = new WebSocket(`ws://${peer.host}:${peer.port}/lan/stream`);
   const queue: T[] = [];
@@ -608,6 +652,9 @@ export async function* openLanPeerStream<T = unknown>(
         { skipReplayCheck: true },
       );
       if (decoded.ok && decoded.frame !== undefined) {
+        if (queue.length >= maxQueueSize) {
+          queue.splice(0, queue.length - maxQueueSize + 1);
+        }
         queue.push(decoded.frame);
         notify();
       }

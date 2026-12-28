@@ -404,6 +404,7 @@ public static class LanDesktopNative {
     }
 
     public static void TypeTextViaClipboard(string text) {
+        if (string.IsNullOrEmpty(text)) return;
         EnsureDpiAware();
         bool hadText = false;
         string prev = null;
@@ -414,17 +415,16 @@ public static class LanDesktopNative {
             }
         } catch {}
         try {
-            Clipboard.SetText(text ?? "", TextDataFormat.UnicodeText);
-            Thread.Sleep(20);
+            Clipboard.SetText(text, TextDataFormat.UnicodeText);
+            Thread.Sleep(25);
             KeyEvent(0x11, false);
             KeyEvent(0x56, false);
             KeyEvent(0x56, true);
             KeyEvent(0x11, true);
-            Thread.Sleep(60);
+            Thread.Sleep(180);
         } finally {
             try {
                 if (hadText && prev != null) Clipboard.SetText(prev, TextDataFormat.UnicodeText);
-                else Clipboard.Clear();
             } catch {}
         }
     }
