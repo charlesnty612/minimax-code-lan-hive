@@ -60,7 +60,8 @@ for (const theme of ["light", "dark"]) {
   test(`composer controls share hover feedback and keyboard access in ${theme}`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem("webui-theme", value), theme);
     await openApp(page, "#session=A");
-    const controls = [modelTrigger(page), effortTrigger(page), page.getByTestId("composer-permission-mode")];
+    const permission = page.getByTestId("composer-permission-mode");
+    const controls = [modelTrigger(page), effortTrigger(page), permission];
     const styles = [];
     for (const control of controls) {
       await expect(control).toBeEnabled();
@@ -79,6 +80,15 @@ for (const theme of ["light", "dark"]) {
       await expect(control).toBeFocused();
       await control.press("Enter");
       await expect(control).toHaveAttribute("aria-expanded", "true");
+      if (control !== permission) {
+        // The model entries answer the pointer only: an open menu or a
+        // selected value leaves neither an accent ring nor a focus outline.
+        const state = await control.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return { background: style.backgroundColor, boxShadow: style.boxShadow, outline: style.outlineStyle };
+        });
+        expect(state).toEqual({ background: "rgba(0, 0, 0, 0)", boxShadow: "none", outline: "none" });
+      }
       await page.keyboard.press("Escape");
     }
   });

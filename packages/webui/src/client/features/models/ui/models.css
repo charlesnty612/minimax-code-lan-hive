@@ -91,15 +91,14 @@
     line-height: var(--line_height_20);
     text-align: left;
   }
+  /* Hover is the only affordance: like the permission pill, the trigger rests
+   * transparent, takes the grouped grey only under the pointer, and keeps no
+   * fill or ring after the menu opens or a choice is made. */
   .webui-model-trigger:hover:not(:disabled) {
     background: var(--bg_grouped_tertiary);
   }
-  .webui-model-model-select .webui-model-trigger[aria-expanded="true"] {
-    background: var(--bg_interaction_tertiary_hover);
-  }
-  .webui-model-trigger[aria-expanded="true"] {
-    background: var(--bg_interaction_tertiary_press);
-    box-shadow: inset 0 0 0 1px var(--border_accent);
+  .webui-model-selector .webui-model-trigger:focus-visible {
+    outline: none;
   }
   .webui-model-trigger-title {
     min-width: 0;
@@ -156,9 +155,8 @@
   .webui-model-effort-trigger:hover:not(:disabled) {
     background: var(--bg_grouped_tertiary);
   }
-  .webui-model-effort-trigger[aria-expanded="true"] {
-    background: var(--bg_interaction_accent_press);
-    box-shadow: inset 0 0 0 1px var(--border_accent);
+  .webui-model-selector .webui-model-effort-trigger:focus-visible {
+    outline: none;
   }
   .webui-model-effort-trigger[data-ultra="true"] {
     color: var(--purple_500);
